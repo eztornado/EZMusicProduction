@@ -3316,6 +3316,234 @@ int cmdChromaticAll(int from = 0, int to = -1)
     return totalWrong > 0 ? 1 : 0;
 }
 
+int cmdEzDrumsShots()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    std::unique_ptr<juce::AudioProcessor> proc(ezdrums::create());
+    std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+    if (editor == nullptr)
+    {
+        std::printf("ezdrmshot: FAIL — sin editor\n");
+        return 1;
+    }
+    editor->setVisible(true);
+
+    int failures = 0;
+    const std::array<std::pair<int, int>, 2> sizes {
+        std::pair { 1120, 720 }, std::pair { 980, 640 }
+    };
+    for (const auto& [width, height] : sizes)
+    {
+        editor->setSize(width, height);
+        for (int page = 0; page < 3; ++page)
+        {
+            ezdrums::setEditorPageForTest(editor.get(), page);
+            juce::Image image(juce::Image::ARGB, editor->getWidth(),
+                              editor->getHeight(), true);
+            juce::Graphics g(image);
+            editor->paintEntireComponent(g, true);
+
+            const auto path = juce::String("/tmp/ezdrums_page")
+                              + juce::String(page) + "_"
+                              + juce::String(width) + "x"
+                              + juce::String(height) + ".png";
+            const juce::File out(path);
+            out.deleteFile();
+            auto stream = out.createOutputStream();
+            juce::PNGImageFormat png;
+            const bool ok = stream != nullptr
+                            && png.writeImageToStream(image, *stream);
+            std::printf("ezdrmshot: page %d -> %s (%dx%d) %s\n", page,
+                        path.toRawUTF8(), image.getWidth(), image.getHeight(),
+                        ok ? "OK" : "FAIL");
+            if (! ok)
+                failures++;
+        }
+    }
+    editor.reset();
+    proc.reset();
+    return failures == 0 ? 0 : 1;
+}
+
+int cmdEzDrumsExport()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    std::unique_ptr<juce::AudioProcessor> proc(ezdrums::create());
+    auto* kit = dynamic_cast<juce::AudioParameterChoice*>(
+        proc->getParameters()[0]);
+    if (kit == nullptr)
+    {
+        std::printf("ezdrmexport: FAIL — sin parámetro de kit\n");
+        return 1;
+    }
+
+    struct Case
+    {
+        const char* name;
+        int kitIndex;
+    };
+    const Case cases[] = { { "synth", 0 }, { "samples", 8 } };
+    int failures = 0;
+    for (const auto& test : cases)
+    {
+        if (test.kitIndex >= kit->choices.size())
+        {
+            std::printf("ezdrmexport: %s omitido (sin sample kits)\n",
+                        test.name);
+            continue;
+        }
+        kit->setValueNotifyingHost(
+            kit->convertTo0to1((float) test.kitIndex));
+        proc->prepareToPlay(44100.0, 512);
+
+        const juce::File out(
+            juce::String("/tmp/ezdrums_export_") + test.name + ".wav");
+        out.deleteFile();
+        juce::String error;
+        if (! ezdrums::renderLoopForTest(proc.get(), out, 2, 120.0, error))
+        {
+            std::printf("ezdrmexport: %s FAIL — %s\n", test.name,
+                        error.toRawUTF8());
+            failures++;
+            continue;
+        }
+
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader(
+            formats.createReaderFor(out));
+        if (reader == nullptr)
+        {
+            std::printf("ezdrmexport: %s FAIL — WAV ilegible\n", test.name);
+            failures++;
+            continue;
+        }
+        const int frames = (int) juce::jmin<std::int64_t>(
+            reader->lengthInSamples, 44100 * 15);
+        juce::AudioBuffer<float> buffer(2, frames);
+        reader->read(&buffer, 0, frames, 0, true, true);
+        float peak = 0.f;
+        double sum = 0.0;
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < frames; ++i)
+            {
+                const float s = buffer.getSample(c, i);
+                peak = juce::jmax(peak, std::abs(s));
+                sum += (double) s * s;
+            }
+        const double seconds = (double) reader->lengthInSamples
+                               / reader->sampleRate;
+        const double rms = std::sqrt(sum / (double) (frames * 2));
+        const bool ok = seconds > 4.0 && peak > 0.02f && peak <= 1.001f;
+        std::printf("ezdrmexport: %-7s %.2fs %.1f kHz peak=%.3f rms=%.4f %s\n",
+                    test.name, seconds, reader->sampleRate / 1000.0, peak, rms,
+                    ok ? "OK" : "FAIL");
+        if (! ok)
+            failures++;
+    }
+    proc.reset();
+    return failures == 0 ? 0 : 1;
+}
+
+int cmdEzDrumsLanes()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    std::unique_ptr<juce::AudioProcessor> proc(ezdrums::create());
+    auto* kit = dynamic_cast<juce::AudioParameterChoice*>(
+        proc->getParameters()[0]);
+    if (kit == nullptr)
+    {
+        std::printf("ezdrmlanes: FAIL — sin parámetro de kit\n");
+        return 1;
+    }
+
+    const int sampleFirst = 8;
+    if (kit->choices.size() > sampleFirst)
+        kit->setValueNotifyingHost(
+            kit->convertTo0to1((float) sampleFirst));
+    proc->prepareToPlay(44100.0, 512);
+
+    const auto sources = ezdrums::laneSourcesForTest(proc.get());
+    int sampled = 0;
+    std::printf("ezdrmlanes: %d lanes\n", sources.size());
+    for (const auto& source : sources)
+    {
+        std::printf("  %s\n", source.toRawUTF8());
+        if (! source.endsWith("|SYNTH"))
+            sampled++;
+    }
+    if (sources.size() != 16 || sampled < 8)
+    {
+        std::printf("ezdrmlanes: FAIL — mapa de lanes incompleto (%d sample)\n",
+                    sampled);
+        return 1;
+    }
+
+    // Find a real sample in the library, load it on the kick pad and verify
+    // that the per-lane override replaces the kit source.
+    juce::Array<juce::File> roots;
+    roots.add(ezdrums::sampleLibraryFolderForTest(proc.get()));
+    const auto home = juce::File::getSpecialLocation(
+        juce::File::userHomeDirectory);
+    roots.add(home.getChildFile("Library/EZMusicProduction/Drums"));
+    roots.add(juce::File::getSpecialLocation(
+                  juce::File::userMusicDirectory)
+                  .getChildFile("EZMusicProduction/Drums"));
+    juce::File sample;
+    for (const auto& root : roots)
+        if (root.isDirectory())
+        {
+            const auto files = root.findChildFiles(
+                juce::File::findFiles, true,
+                "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+            if (! files.isEmpty())
+            {
+                sample = files.getFirst();
+                break;
+            }
+        }
+    if (sample == juce::File{})
+    {
+        std::printf("ezdrmlanes: FAIL — no hay samples en la librería\n");
+        return 1;
+    }
+
+    juce::String error;
+    if (! ezdrums::loadLaneSampleForTest(proc.get(), 0, sample, error))
+    {
+        std::printf("ezdrmlanes: FAIL — %s\n", error.toRawUTF8());
+        return 1;
+    }
+    const auto after = ezdrums::laneSourcesForTest(proc.get());
+    const auto expected = sample.getFileNameWithoutExtension();
+    if (after.size() != 16 || ! after[0].endsWith("|" + expected))
+    {
+        std::printf("ezdrmlanes: FAIL — override no aplicado (%s)\n",
+                    after.isEmpty() ? "" : after[0].toRawUTF8());
+        return 1;
+    }
+    std::printf("ezdrmlanes: kick -> %s OK\n", expected.toRawUTF8());
+
+    // State round-trip: kit choice, pattern, grid and per-lane sample paths
+    // must survive a project reload.
+    juce::MemoryBlock state;
+    proc->getStateInformation(state);
+    std::unique_ptr<juce::AudioProcessor> restored(ezdrums::create());
+    restored->setStateInformation(state.getData(), (int) state.getSize());
+    restored->prepareToPlay(44100.0, 512);
+    const auto restoredSources = ezdrums::laneSourcesForTest(restored.get());
+    if (restoredSources.size() != 16
+        || ! restoredSources[0].endsWith("|" + expected))
+    {
+        std::printf("ezdrmlanes: FAIL — estado no restaura el sample (%s)\n",
+                    restoredSources.isEmpty() ? ""
+                                              : restoredSources[0].toRawUTF8());
+        return 1;
+    }
+    std::printf("ezdrmlanes: state round-trip OK\n");
+    return 0;
+}
+
 int cmdPlugTest(const char* spec, bool asInstrument, bool demoVariant,
                 bool recVariant, bool monVariant = false)
 {
@@ -5178,6 +5406,15 @@ int main(int argc, char** argv)
 
     if (cmd == "ezarptest")
         return cmdEzArpTest();
+
+    if (cmd == "ezdrmshot")
+        return cmdEzDrumsShots();
+
+    if (cmd == "ezdrmexport")
+        return cmdEzDrumsExport();
+
+    if (cmd == "ezdrmlanes")
+        return cmdEzDrumsLanes();
 
     if (cmd == "ezdrmkit")
     {

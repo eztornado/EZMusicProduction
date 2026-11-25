@@ -73,7 +73,7 @@ The library indexes **more than 21,000 free sounds** — loops, drums, percussio
 
 - **EZInstruments** — the whole General MIDI catalogue (128 melodic programs plus a percussion kit) powered by FluidSynth. Pick a sound and play; perfect for turning an idea into music fast.
 - **EZSynth** — a subtractive synth with three oscillators, unison, sub, noise, a multimode ladder filter, two LFOs, glide and a preset bank. Its **LINES** feature lets you draw polyphonic pitch-distortion areas over the piano roll: each note in a chord follows its own path.
-- **EZDrums** — synthesized 808/909-style kits, patterns across styles, tempo-locked looping and configurable time signature. Record it to a real MIDI clip and edit it note by note like any other track.
+- **EZDrums** — a hybrid drum machine with eight synthesized character kits and user sample kits (stereo WAV/AIFF/FLAC/OGG/MP3, five velocity layers, round-robin variants). It has 16 performance pads, a large pattern bank, swing/humanize/accents, a per-lane mixer and WAV loop export. Record it to a real MIDI clip and edit it note by note like any other track. Put sample kits in `~/Music/EZMusicProduction/Drums` (each subfolder is a kit) or load individual samples directly on any pad from the **MEZCLA** page.
 - **EZOrquestra** — an orchestral sampler for Alpine Project-style libraries, with per-note samples, articulations, velocity layers and round-robin variation.
 
 ### Built-in effects

@@ -1,9 +1,10 @@
-// EZDrums — built-in drum machine instrument. Synthesized drum kits
-// (808/909-style, zero assets), a bank of preset patterns across styles,
-// project-tempo-locked looping with configurable time signature, and the
-// generated MIDI exposed to the host: with the track armed (R), recording
-// writes the pattern into a REAL DAW MIDI clip — as if a player had
-// performed it — editable afterwards in the normal piano roll.
+// EZDrums — built-in hybrid drum machine instrument. Eight synthesized
+// character kits plus user sample kits (stereo, velocity layers and
+// round-robin variants), 16 performance lanes, a bank of preset patterns
+// across styles, project-tempo-locked looping with swing, accents and
+// humanisation. The generated MIDI is exposed to the host: with the track
+// armed (R), recording writes the pattern into a REAL DAW MIDI clip, while
+// the editor can also render the current groove to a WAV loop.
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -15,6 +16,16 @@ juce::AudioProcessor* create();
 // Factory and user sample-kit names offered by the instrument, for menus and
 // the AI arranger's instrument catalog.
 juce::StringArray availableKitNames();
+
+// Test hooks used by the CLI/editor smoke tests. Safe to ignore in
+// production code.
+void setEditorPageForTest(juce::AudioProcessorEditor* editor, int page);
+bool renderLoopForTest(juce::AudioProcessor* processor, const juce::File& file,
+                       int loops, double bpm, juce::String& error);
+juce::StringArray laneSourcesForTest(juce::AudioProcessor* processor);
+bool loadLaneSampleForTest(juce::AudioProcessor* processor, int lane,
+                           const juce::File& file, juce::String& error);
+juce::File sampleLibraryFolderForTest(juce::AudioProcessor* processor);
 
 // A processor that COMPOSES its own MIDI (drum patterns) exposes it here:
 // the host drains what the plugin "performed" this block and, while the
