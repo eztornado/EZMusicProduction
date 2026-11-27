@@ -773,6 +773,57 @@ static std::map<juce::String, std::shared_ptr<const SndList>> g_programCache;
 // the default flute (see setProbeProgram in ezorq.h).
 static std::atomic<int> g_probeProgram { -1 };
 
+// Shared, lock-free performance state. The editor writes the parameters;
+// the audio thread copies them here once per block so voices never touch
+// juce::AudioParameter objects directly.
+struct PitchParams
+{
+    std::atomic<float> bendRange { 2.f };
+    std::atomic<float> glide { 0.f };
+    std::atomic<float> glideCurve { 0.f };
+    std::atomic<float> pitchEnvDepth { 0.f };
+    std::atomic<float> pitchEnvTime { 0.2f };
+    std::atomic<float> pitchEnvCurve { 0.f };
+    std::atomic<float> vibratoRate { 5.f };
+    std::atomic<float> vibratoDepth { 0.f };
+    std::atomic<float> vibratoDelay { 0.15f };
+    std::atomic<float> vibratoFade { 0.25f };
+    std::atomic<float> velocityPitch { 0.f };
+    std::atomic<float> pitchBend { 0.f };
+    std::atomic<float> modWheel { 0.f };
+    std::atomic<float> expression { 1.f };
+    std::atomic<bool> mono { false };
+    std::atomic<int> lastNote { -1 };
+};
+
+// Synthesiser with a real mono mode. JUCE's stock Synthesiser always
+// allocates one voice per note; in mono we retrigger a single voice so the
+// portamento/glide engine still has a previous note to start from.
+class OrqSynthesiser : public juce::Synthesiser
+{
+public:
+    void setMono(bool shouldBeMono)
+    {
+        if (shouldBeMono && ! mono_)
+            for (int i = 0; i < getNumVoices(); ++i)
+                if (auto* voice = getVoice(i); voice->isVoiceActive())
+                    stopVoice(voice, 0.f, false);
+        mono_ = shouldBeMono;
+    }
+
+    void noteOn(int channel, int note, float velocity) override
+    {
+        if (mono_)
+            for (int i = 0; i < getNumVoices(); ++i)
+                if (auto* voice = getVoice(i); voice->isVoiceActive())
+                    stopVoice(voice, 0.f, false);
+        juce::Synthesiser::noteOn(channel, note, velocity);
+    }
+
+private:
+    bool mono_ = false;
+};
+
 struct OrqVoice : juce::SynthesiserVoice
 {
     bool canPlaySound(juce::SynthesiserSound*) override { return true; }
@@ -801,6 +852,66 @@ struct OrqVoice : juce::SynthesiserVoice
         ratio_ = std::pow(2.0, (midiNote - current_->rootNote) / 12.0
                                 + current_->tuneCents / 1200.0)
                  * current_->sampleRate / sampleRate_;
+
+        // ---- Portamento / pitch acceleration ----
+        // Only mono performances glide: in poly mode a chord would make
+        // every voice slide from the previously played key, which is not
+        // what an orchestral player expects. `lastNote` is shared, so a
+        // newly started mono voice knows where the previous note was.
+        const float glideTime = pitch_ != nullptr
+                                    ? juce::jmax(0.f, pitch_->glide.load())
+                                    : 0.f;
+        const int previousNote = pitch_ != nullptr
+                                     ? pitch_->lastNote.load()
+                                     : -1;
+        if (pitch_ != nullptr)
+            pitch_->lastNote.store(midiNote);
+        const bool glideNow = pitch_ != nullptr && pitch_->mono.load()
+                              && glideTime > 0.001f && previousNote >= 0;
+        if (glideNow)
+        {
+            glideStart_ = std::pow(
+                              2.0,
+                              (previousNote - current_->rootNote) / 12.0
+                                  + current_->tuneCents / 1200.0)
+                          * current_->sampleRate / sampleRate_;
+            glideTarget_ = ratio_;
+            glideCurrent_ = glideStart_;
+            glideProgress_ = 0.0;
+            glideInc_ = 1.0 / (glideTime * sampleRate_);
+        }
+        else
+        {
+            glideStart_ = ratio_;
+            glideTarget_ = ratio_;
+            glideCurrent_ = ratio_;
+            glideProgress_ = 1.0;
+            glideInc_ = 1.0;
+        }
+
+        // ---- Pitch envelope (scoop / fall-off) ----
+        pitchEnvDepth_ = pitch_ != nullptr ? pitch_->pitchEnvDepth.load() : 0.f;
+        pitchEnvTime_ = pitch_ != nullptr
+                            ? juce::jmax(0.005f, pitch_->pitchEnvTime.load())
+                            : 1.f;
+        pitchEnvCurve_ = pitch_ != nullptr ? pitch_->pitchEnvCurve.load() : 0.f;
+        pitchEnvPhase_ = 0.0;
+        pitchEnvInc_ = 1.0 / (pitchEnvTime_ * sampleRate_);
+
+        // ---- Vibrato ----
+        vibratoRate_ = pitch_ != nullptr ? pitch_->vibratoRate.load() : 5.f;
+        vibratoDepth_ = pitch_ != nullptr ? pitch_->vibratoDepth.load() : 0.f;
+        vibratoDelay_ = pitch_ != nullptr ? pitch_->vibratoDelay.load() : 0.f;
+        vibratoFade_ = pitch_ != nullptr
+                           ? juce::jmax(0.001f, pitch_->vibratoFade.load())
+                           : 0.2f;
+        vibratoPhase_ = 0.0;
+        vibratoAge_ = 0.0;
+        aftertouch_ = 0.f;
+        velocity_ = velocity;
+        pitchCounter_ = 0;
+        pitchMul_ = 1.0;
+
         std::fprintf(stderr,
                      "[ezorq] nota %d vel=%d -> %s root=%d cents=%+.0f "
                      "onset=%d len=%d keys=%d-%d velr=%d-%d\n",
@@ -868,6 +979,7 @@ struct OrqVoice : juce::SynthesiserVoice
     void stopNote(float, bool allowTailOff) override
     {
         releasing_ = true;
+        setKeyBit(false);
         if (! allowTailOff)
         {
             active_ = false;
@@ -875,8 +987,36 @@ struct OrqVoice : juce::SynthesiserVoice
         }
     }
 
-    void pitchWheelMoved(int) override {}
-    void controllerMoved(int, int) override {}
+    void pitchWheelMoved(int newValue) override
+    {
+        if (pitch_ != nullptr)
+            pitch_->pitchBend.store(
+                juce::jlimit(-1.f, 1.f, (float) (newValue - 8192) / 8192.f));
+    }
+
+    void controllerMoved(int controller, int newValue) override
+    {
+        if (pitch_ == nullptr)
+            return;
+        const float norm = juce::jlimit(0.f, 1.f, (float) newValue / 127.f);
+        if (controller == 1)
+            pitch_->modWheel.store(norm);
+        else if (controller == 11)
+            pitch_->expression.store(norm);
+    }
+
+    void aftertouchChanged(int newAftertouchValue) override
+    {
+        aftertouch_ = juce::jlimit(
+            0.f, 1.f, (float) newAftertouchValue / 127.f);
+    }
+
+    void channelPressureChanged(int newChannelPressureValue) override
+    {
+        aftertouch_ = juce::jlimit(
+            0.f, 1.f, (float) newChannelPressureValue / 127.f);
+    }
+
     bool isVoiceActive() const override { return active_; }
 
     void setCurrentPlaybackSampleRate(double rate) override
@@ -900,6 +1040,28 @@ struct OrqVoice : juce::SynthesiserVoice
 
         for (int i = 0; i < numSamples; ++i)
         {
+            // Pitch modulation runs at control rate (~6 kHz at 48 kHz).
+            // Expensive pow/sin calls stay out of the per-sample path.
+            if (glideProgress_ < 1.0)
+                glideProgress_ = juce::jmin(1.0,
+                                            glideProgress_ + glideInc_);
+            if (pitchEnvPhase_ < 1.0)
+                pitchEnvPhase_ = juce::jmin(1.0,
+                                            pitchEnvPhase_ + pitchEnvInc_);
+            vibratoAge_ += 1.0 / sampleRate_;
+            vibratoPhase_ += (pitch_ != nullptr
+                                  ? pitch_->vibratoRate.load()
+                                  : 5.f)
+                             / sampleRate_;
+            if (vibratoPhase_ >= 1.0)
+                vibratoPhase_ -= 1.0;
+            if (--pitchCounter_ <= 0)
+            {
+                pitchCounter_ = 8;
+                updatePitchModulation();
+            }
+            const double ratioNow = glideCurrent_ * pitchMul_;
+
             int ip = (int) pos_;
             // Sustain: while held, wrap back a whole-period length instead
             // of running off the end of the recording.
@@ -910,6 +1072,7 @@ struct OrqVoice : juce::SynthesiserVoice
             }
             if (ip >= len - 1)
             {
+                setKeyBit(false);
                 active_ = false;
                 clearCurrentNote();
                 break;
@@ -929,7 +1092,7 @@ struct OrqVoice : juce::SynthesiserVoice
             sm *= env_ * lvl;
             for (int c = 0; c < out.getNumChannels(); ++c)
                 out.addSample(c, startSample + i, sm);
-            pos_ += ratio_;
+            pos_ += ratioNow;
             // Envelope advance (attack → decay/sustain; release fade).
             if (envPhase_ == 0)
             {
@@ -948,6 +1111,7 @@ struct OrqVoice : juce::SynthesiserVoice
                 env_ *= releaseCoef_;
             if (env_ < 0.0005)
             {
+                setKeyBit(false);
                 active_ = false;
                 clearCurrentNote();
                 break;
@@ -955,6 +1119,84 @@ struct OrqVoice : juce::SynthesiserVoice
         }
     }
 
+private:
+    void updatePitchModulation()
+    {
+        // Pitch envelope: starts at the offset and settles to the true
+        // note. Curve < 0 scoops quickly then eases; > 0 accelerates into
+        // the note. This is the "pitch acceleration" control.
+        const float envDepth = pitch_ != nullptr
+                                   ? pitch_->pitchEnvDepth.load()
+                                   : pitchEnvDepth_;
+        const float envCurve = pitch_ != nullptr
+                                   ? pitch_->pitchEnvCurve.load()
+                                   : pitchEnvCurve_;
+        if (pitch_ != nullptr)
+            pitchEnvInc_ = 1.0
+                           / ((double) juce::jmax(0.005f,
+                                                  pitch_->pitchEnvTime.load())
+                              * sampleRate_);
+        double envSemis = 0.0;
+        if (pitchEnvPhase_ < 1.0 && std::abs(envDepth) > 0.0001f)
+        {
+            const double curveExp = std::exp2((double) envCurve * 2.0);
+            const double settled = 1.0 - std::pow(pitchEnvPhase_, curveExp);
+            envSemis = (double) envDepth * settled;
+        }
+
+        // Glide: interpolate between the previous note and the target.
+        if (pitch_ != nullptr)
+            glideInc_ = 1.0
+                        / ((double) juce::jmax(0.001f, pitch_->glide.load())
+                           * sampleRate_);
+        if (glideProgress_ < 1.0)
+        {
+            const float curve = pitch_ != nullptr
+                                    ? pitch_->glideCurve.load()
+                                    : 0.f;
+            const double curved =
+                std::pow(glideProgress_, std::exp2((double) curve * 2.0));
+            glideCurrent_ =
+                glideStart_ + (glideTarget_ - glideStart_) * curved;
+        }
+        else
+            glideCurrent_ = glideTarget_;
+
+        // Vibrato: delayed fade-in, scaled by mod wheel and pressure.
+        double vibSemis = 0.0;
+        if (pitch_ != nullptr)
+        {
+            const float depthCents = pitch_->vibratoDepth.load();
+            if (depthCents > 0.001f)
+            {
+                const double delay =
+                    juce::jmax(0.f, pitch_->vibratoDelay.load());
+                const double fade =
+                    juce::jmax(0.001f, pitch_->vibratoFade.load());
+                const double fadeIn = juce::jlimit(
+                    0.0, 1.0, (vibratoAge_ - delay) / fade);
+                const double expressive =
+                    1.0 + 1.5 * pitch_->modWheel.load() + 0.5 * aftertouch_;
+                vibSemis = (double) depthCents / 100.0 * fadeIn
+                           * expressive
+                           * std::sin(juce::MathConstants<double>::twoPi
+                                      * vibratoPhase_);
+            }
+        }
+
+        const double bend = pitch_ != nullptr
+                                ? pitch_->pitchBend.load()
+                                      * pitch_->bendRange.load()
+                                : 0.0;
+        const double velPitch = pitch_ != nullptr
+                                    ? (velocity_ * 2.f - 1.f)
+                                          * pitch_->velocityPitch.load()
+                                          / 100.0
+                                    : 0.0;
+        pitchMul_ = std::exp2((bend + envSemis + vibSemis + velPitch) / 12.0);
+    }
+
+public:
     Snd pick(const SndList& sounds, int note, int vel) const
     {
         auto keyDist = [&](const Snd& s) {
@@ -1017,12 +1259,14 @@ struct OrqVoice : juce::SynthesiserVoice
 public:
     void bind(TableRef* tables, const std::atomic<float>* level,
               std::atomic<std::uint64_t>* mask,
-              const std::array<std::atomic<float>, 4>* adsr = nullptr)
+              const std::array<std::atomic<float>, 4>* adsr = nullptr,
+              PitchParams* pitch = nullptr)
     {
         tables_ = tables;
         level_ = level;
         mask_ = mask;
         adsr_ = adsr;
+        pitch_ = pitch;
     }
 
 private:
@@ -1048,6 +1292,19 @@ private:
     TableRef* tables_ = nullptr;
     const std::atomic<float>* level_ = nullptr;
     std::atomic<std::uint64_t>* mask_ = nullptr;
+    PitchParams* pitch_ = nullptr;
+
+    // Portamento / pitch state.
+    double glideStart_ = 1.0, glideTarget_ = 1.0, glideCurrent_ = 1.0;
+    double glideProgress_ = 1.0, glideInc_ = 1.0;
+    double pitchEnvPhase_ = 1.0, pitchEnvInc_ = 0.0;
+    float pitchEnvDepth_ = 0.f, pitchEnvTime_ = 0.2f, pitchEnvCurve_ = 0.f;
+    double vibratoPhase_ = 0.0, vibratoAge_ = 0.0;
+    float vibratoRate_ = 5.f, vibratoDepth_ = 0.f;
+    float vibratoDelay_ = 0.15f, vibratoFade_ = 0.25f;
+    float aftertouch_ = 0.f, velocity_ = 0.8f;
+    double pitchMul_ = 1.0;
+    int pitchCounter_ = 0;
     SndList local_;
     Snd current_;
     int note_ = 60;
@@ -1123,14 +1380,68 @@ public:
             juce::NormalisableRange<float>(0.f, 1.f, 0.01f), 0.85f);
         addParameter(sus_);
         mono_ = new juce::AudioParameterBool(
-            juce::ParameterID{"mono", 1}, u8("Mono legato"), false);
+            juce::ParameterID{"mono", 1}, u8("Mono / glide"), false);
         addParameter(mono_);
+
+        // ---- Pitch Lab: every control is an automatable parameter, so a
+        // DAW can map it to hardware, draw envelopes, or record gestures. ----
+        bendRange_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"bend", 1}, u8("Rango de bend"),
+            juce::NormalisableRange<float>(0.f, 24.f, 0.1f), 2.f);
+        addParameter(bendRange_);
+        glide_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"glide", 1}, u8("Portamento"),
+            juce::NormalisableRange<float>(0.f, 2.f, 0.001f, 0.45f), 0.f);
+        addParameter(glide_);
+        glideCurve_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"gcurve", 1}, u8("Curva de glide"),
+            juce::NormalisableRange<float>(-1.f, 1.f, 0.01f), 0.f);
+        addParameter(glideCurve_);
+        pitchEnv_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"penv", 1}, u8("Profundidad pitch"),
+            juce::NormalisableRange<float>(-24.f, 24.f, 0.1f), 0.f);
+        addParameter(pitchEnv_);
+        pitchTime_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"ptime", 1}, u8("Tiempo pitch"),
+            juce::NormalisableRange<float>(0.005f, 3.f, 0.001f, 0.4f),
+            0.2f);
+        addParameter(pitchTime_);
+        pitchCurve_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"pcurve", 1}, u8("Aceleración pitch"),
+            juce::NormalisableRange<float>(-1.f, 1.f, 0.01f), 0.f);
+        addParameter(pitchCurve_);
+        vibratoRate_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"vrate", 1}, u8("Velocidad vibrato"),
+            juce::NormalisableRange<float>(0.1f, 12.f, 0.01f, 0.5f), 5.f);
+        addParameter(vibratoRate_);
+        vibratoDepth_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"vdepth", 1}, u8("Profundidad vibrato"),
+            juce::NormalisableRange<float>(0.f, 100.f, 0.1f), 0.f);
+        addParameter(vibratoDepth_);
+        vibratoDelay_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"vdelay", 1}, u8("Retardo vibrato"),
+            juce::NormalisableRange<float>(0.f, 2.f, 0.001f, 0.5f), 0.15f);
+        addParameter(vibratoDelay_);
+        vibratoFade_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"vfade", 1}, u8("Entrada vibrato"),
+            juce::NormalisableRange<float>(0.005f, 2.f, 0.001f, 0.5f),
+            0.25f);
+        addParameter(vibratoFade_);
+        velocityPitch_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"v2p", 1}, u8("Velocidad → pitch"),
+            juce::NormalisableRange<float>(-50.f, 50.f, 0.1f), 0.f);
+        addParameter(velocityPitch_);
+        expression_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"expr", 1}, u8("Expresión"),
+            juce::NormalisableRange<float>(0.f, 1.f, 0.001f), 1.f);
+        addParameter(expression_);
 
         synth_.addSound(new AnySound());
         for (int v = 0; v < 16; ++v)
         {
             auto* voice = new OrqVoice();
-            voice->bind(&tableRef_, &voiceLevel_, &activeMask_, &adsr_);
+            voice->bind(&tableRef_, &voiceLevel_, &activeMask_, &adsr_,
+                        &pitch_);
             synth_.addVoice(voice);
         }
         {
@@ -1266,6 +1577,30 @@ public:
     juce::AudioParameterFloat* relParam() { return rel_; }
     juce::AudioParameterFloat* decParam() { return dec_; }
     juce::AudioParameterFloat* susParam() { return sus_; }
+    juce::AudioParameterFloat* bendRangeParam() { return bendRange_; }
+    juce::AudioParameterFloat* glideParam() { return glide_; }
+    juce::AudioParameterFloat* glideCurveParam() { return glideCurve_; }
+    juce::AudioParameterFloat* pitchEnvParam() { return pitchEnv_; }
+    juce::AudioParameterFloat* pitchTimeParam() { return pitchTime_; }
+    juce::AudioParameterFloat* pitchCurveParam() { return pitchCurve_; }
+    juce::AudioParameterFloat* vibratoRateParam() { return vibratoRate_; }
+    juce::AudioParameterFloat* vibratoDepthParam() { return vibratoDepth_; }
+    juce::AudioParameterFloat* vibratoDelayParam() { return vibratoDelay_; }
+    juce::AudioParameterFloat* vibratoFadeParam() { return vibratoFade_; }
+    juce::AudioParameterFloat* velocityPitchParam() { return velocityPitch_; }
+    juce::AudioParameterFloat* expressionParam() { return expression_; }
+    juce::AudioParameterBool* monoParam() { return mono_; }
+    juce::File programsFolder() const
+    {
+        const auto dirs = programsDirs();
+        return dirs.empty() ? juce::File{} : dirs.front();
+    }
+    float midiBend() const { return pitch_.pitchBend.load(); }
+    float midiMod() const { return pitch_.modWheel.load(); }
+    float midiExpression() const
+    {
+        return pitch_.expression.load();
+    }
 
 private:
 
@@ -1310,9 +1645,55 @@ private:
             pendingProgram_.store(want, std::memory_order_relaxed);
         if (want != loadedProgram_.load(std::memory_order_relaxed))
             requestLoad(want);
-        // Expression: CC1 scales the level between 25% and 100%.
-        const float expr = 0.25f
-                           + 0.75f * cc1_.load(std::memory_order_relaxed);
+
+        // MIDI performance controllers. CC1 = mod wheel (vibrato), CC11 =
+        // expression (level). Pitch-bend range stays a host parameter.
+        for (const auto metadata : midi)
+        {
+            const auto m = metadata.getMessage();
+            if (m.isController())
+            {
+                const float norm = (float) m.getControllerValue() / 127.f;
+                if (m.getControllerNumber() == 1)
+                    pitch_.modWheel.store(norm, std::memory_order_relaxed);
+                else if (m.getControllerNumber() == 11)
+                    pitch_.expression.store(norm,
+                                            std::memory_order_relaxed);
+            }
+            else if (m.isPitchWheel())
+                pitch_.pitchBend.store(
+                    juce::jlimit(-1.f, 1.f,
+                                 (float) (m.getPitchWheelValue() - 8192)
+                                     / 8192.f),
+                    std::memory_order_relaxed);
+        }
+
+        pitch_.bendRange.store(bendRange_->get(), std::memory_order_relaxed);
+        pitch_.glide.store(glide_->get(), std::memory_order_relaxed);
+        pitch_.glideCurve.store(glideCurve_->get(),
+                                std::memory_order_relaxed);
+        pitch_.pitchEnvDepth.store(pitchEnv_->get(),
+                                   std::memory_order_relaxed);
+        pitch_.pitchEnvTime.store(pitchTime_->get(),
+                                  std::memory_order_relaxed);
+        pitch_.pitchEnvCurve.store(pitchCurve_->get(),
+                                   std::memory_order_relaxed);
+        pitch_.vibratoRate.store(vibratoRate_->get(),
+                                 std::memory_order_relaxed);
+        pitch_.vibratoDepth.store(vibratoDepth_->get(),
+                                  std::memory_order_relaxed);
+        pitch_.vibratoDelay.store(vibratoDelay_->get(),
+                                  std::memory_order_relaxed);
+        pitch_.vibratoFade.store(vibratoFade_->get(),
+                                 std::memory_order_relaxed);
+        pitch_.velocityPitch.store(velocityPitch_->get(),
+                                   std::memory_order_relaxed);
+        pitch_.mono.store(mono_->get(), std::memory_order_relaxed);
+        synth_.setMono(mono_->get());
+
+        const float expr = juce::jlimit(
+            0.f, 1.f, expression_->get()
+                          * pitch_.expression.load(std::memory_order_relaxed));
         voiceLevel_.store(juce::jmax(0.f, lvl_->get()) * expr,
                           std::memory_order_relaxed);
         adsr_[0].store(atk_->get(), std::memory_order_relaxed);
@@ -1334,6 +1715,18 @@ private:
         x.setAttribute("dec", dec_->get());
         x.setAttribute("sus", sus_->get());
         x.setAttribute("mono", (int) (mono_->get() ? 1 : 0));
+        x.setAttribute("bend", bendRange_->get());
+        x.setAttribute("glide", glide_->get());
+        x.setAttribute("gcurve", glideCurve_->get());
+        x.setAttribute("penv", pitchEnv_->get());
+        x.setAttribute("ptime", pitchTime_->get());
+        x.setAttribute("pcurve", pitchCurve_->get());
+        x.setAttribute("vrate", vibratoRate_->get());
+        x.setAttribute("vdepth", vibratoDepth_->get());
+        x.setAttribute("vdelay", vibratoDelay_->get());
+        x.setAttribute("vfade", vibratoFade_->get());
+        x.setAttribute("v2p", velocityPitch_->get());
+        x.setAttribute("expr", expression_->get());
         copyXmlToBinary(x, dest);
     }
     void setStateInformation(const void* data, int size) override
@@ -1355,6 +1748,18 @@ private:
         set(sus_, x->getDoubleAttribute("sus", 0.85));
         mono_->setValueNotifyingHost(mono_->convertTo0to1(
             (float) x->getIntAttribute("mono", 0)));
+        set(bendRange_, x->getDoubleAttribute("bend", 2.0));
+        set(glide_, x->getDoubleAttribute("glide", 0.0));
+        set(glideCurve_, x->getDoubleAttribute("gcurve", 0.0));
+        set(pitchEnv_, x->getDoubleAttribute("penv", 0.0));
+        set(pitchTime_, x->getDoubleAttribute("ptime", 0.2));
+        set(pitchCurve_, x->getDoubleAttribute("pcurve", 0.0));
+        set(vibratoRate_, x->getDoubleAttribute("vrate", 5.0));
+        set(vibratoDepth_, x->getDoubleAttribute("vdepth", 0.0));
+        set(vibratoDelay_, x->getDoubleAttribute("vdelay", 0.15));
+        set(vibratoFade_, x->getDoubleAttribute("vfade", 0.25));
+        set(velocityPitch_, x->getDoubleAttribute("v2p", 0.0));
+        set(expression_, x->getDoubleAttribute("expr", 1.0));
     }
 
     juce::AudioProcessorEditor* createEditor() override;
@@ -1725,14 +2130,42 @@ private:
     juce::AudioParameterFloat* sus_ = nullptr;
     std::array<std::atomic<float>, 4> adsr_ { { 0.f, 0.35f, 0.85f, 0.15f } };
 
-    juce::Synthesiser synth_;
+    PitchParams pitch_;
+    OrqSynthesiser synth_;
     TableRef tableRef_;
     juce::AudioParameterBool* mono_ = nullptr;
-    std::atomic<float> cc1_ { 1.f };
-    int lastMonoNote_ = -1;
+    juce::AudioParameterFloat* bendRange_ = nullptr;
+    juce::AudioParameterFloat* glide_ = nullptr;
+    juce::AudioParameterFloat* glideCurve_ = nullptr;
+    juce::AudioParameterFloat* pitchEnv_ = nullptr;
+    juce::AudioParameterFloat* pitchTime_ = nullptr;
+    juce::AudioParameterFloat* pitchCurve_ = nullptr;
+    juce::AudioParameterFloat* vibratoRate_ = nullptr;
+    juce::AudioParameterFloat* vibratoDepth_ = nullptr;
+    juce::AudioParameterFloat* vibratoDelay_ = nullptr;
+    juce::AudioParameterFloat* vibratoFade_ = nullptr;
+    juce::AudioParameterFloat* velocityPitch_ = nullptr;
+    juce::AudioParameterFloat* expression_ = nullptr;
 };
 
-// ---- Editor: browser + Kontakt-style keyboard -----------------------------
+// ---- Editor: professional orchestral instrument UI ------------------------
+// Palette: charcoal blue panels, aged-brass accents, mint for performance
+// feedback. The layout is deliberately instrument-like: library on the
+// left, the big pitch gesture in the middle, voice shaping on the right.
+namespace ui {
+static const juce::Colour bg        { 0xff0a0f14 };
+static const juce::Colour panel     { 0xff101820 };
+static const juce::Colour panel2    { 0xff16222c };
+static const juce::Colour panel3    { 0xff1b2a35 };
+static const juce::Colour line      { 0xff253642 };
+static const juce::Colour text      { 0xffe7eef4 };
+static const juce::Colour muted     { 0xff8ba0af };
+static const juce::Colour gold      { 0xffe9b872 };
+static const juce::Colour mint      { 0xff75e0c2 };
+static const juce::Colour blue      { 0xff78aaf7 };
+static const juce::Colour coral     { 0xffe88973 };
+} // namespace ui
+
 struct ProgramRef
 {
     juce::String family, instrument, artic;
@@ -1756,16 +2189,610 @@ ProgramRef parseProgramName(const juce::String& name)
     return r;
 }
 
+static juce::String prettyName(juce::String value)
+{
+    return value.replace("_", " ").trim();
+}
+
+// ---- Look and feel ---------------------------------------------------------
+class OrqLookAndFeel : public juce::LookAndFeel_V4
+{
+public:
+    OrqLookAndFeel()
+    {
+        setColour(juce::Slider::rotarySliderFillColourId, ui::gold);
+        setColour(juce::Slider::rotarySliderOutlineColourId, ui::line);
+        setColour(juce::Slider::thumbColourId, ui::text);
+        setColour(juce::TextButton::buttonColourId, ui::panel2);
+        setColour(juce::TextButton::buttonOnColourId, ui::gold);
+        setColour(juce::TextButton::textColourOffId, ui::muted);
+        setColour(juce::TextButton::textColourOnId, ui::bg);
+        setColour(juce::ComboBox::backgroundColourId, ui::panel2);
+        setColour(juce::ComboBox::outlineColourId, ui::line);
+        setColour(juce::ComboBox::textColourId, ui::text);
+        setColour(juce::PopupMenu::backgroundColourId, ui::panel2);
+        setColour(juce::PopupMenu::textColourId, ui::text);
+        setColour(juce::ScrollBar::thumbColourId, ui::line.brighter(0.25f));
+        setColour(juce::ScrollBar::backgroundColourId, juce::Colours::transparentBlack);
+    }
+
+    void drawRotarySlider(juce::Graphics& g, int x, int y, int width,
+                          int height, float pos, float startAngle,
+                          float endAngle, juce::Slider& slider) override
+    {
+        const auto bounds = juce::Rectangle<int>(x, y, width, height)
+                                .toFloat().reduced(4.f);
+        const float radius = juce::jmin(bounds.getWidth(),
+                                        bounds.getHeight()) * 0.5f;
+        const auto centre = bounds.getCentre();
+        const float angle = startAngle + pos * (endAngle - startAngle);
+        const auto accent = slider.findColour(
+            juce::Slider::rotarySliderFillColourId);
+
+        juce::Path track;
+        track.addCentredArc(centre.x, centre.y, radius, radius, 0.f,
+                            startAngle, endAngle, true);
+        g.setColour(ui::line);
+        g.strokePath(track, juce::PathStrokeType(2.4f,
+            juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        juce::Path value;
+        value.addCentredArc(centre.x, centre.y, radius, radius, 0.f,
+                            startAngle, angle, true);
+        g.setColour(accent);
+        g.strokePath(value, juce::PathStrokeType(2.6f,
+            juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        const auto body = juce::Rectangle<float>(
+            centre.x - radius * 0.68f, centre.y - radius * 0.68f,
+            radius * 1.36f, radius * 1.36f);
+        juce::ColourGradient gradient(ui::panel3.brighter(0.10f),
+                                      body.getTopLeft(),
+                                      ui::panel2.darker(0.15f),
+                                      body.getBottomRight(), false);
+        g.setGradientFill(gradient);
+        g.fillEllipse(body);
+        g.setColour(ui::line.brighter(0.10f));
+        g.drawEllipse(body, 1.f);
+
+        juce::Path pointer;
+        pointer.startNewSubPath(centre);
+        pointer.lineTo(centre.x + std::cos(angle - juce::MathConstants<float>::halfPi)
+                                      * radius * 0.54f,
+                       centre.y + std::sin(angle - juce::MathConstants<float>::halfPi)
+                                      * radius * 0.54f);
+        g.setColour(accent);
+        g.strokePath(pointer, juce::PathStrokeType(
+                          1.8f, juce::PathStrokeType::curved,
+                          juce::PathStrokeType::rounded));
+        g.setColour(accent.brighter(0.65f));
+        g.fillEllipse(centre.x - 2.0f, centre.y - 2.0f, 4.0f, 4.0f);
+    }
+
+    void drawButtonBackground(juce::Graphics& g, juce::Button& b,
+                              const juce::Colour& background,
+                              bool highlighted, bool down) override
+    {
+        auto area = b.getLocalBounds().toFloat().reduced(0.5f);
+        const bool on = b.getToggleState();
+        auto fill = on ? ui::gold : background;
+        if (down) fill = fill.brighter(0.12f);
+        else if (highlighted) fill = fill.brighter(0.07f);
+        g.setColour(fill);
+        g.fillRoundedRectangle(area, 5.f);
+        g.setColour(on ? ui::gold.brighter(0.25f) : ui::line);
+        g.drawRoundedRectangle(area, 5.f, 1.f);
+    }
+
+    void drawToggleButton(juce::Graphics& g, juce::ToggleButton& b,
+                          bool highlighted, bool down) override
+    {
+        auto area = b.getLocalBounds().toFloat().reduced(0.5f);
+        const bool on = b.getToggleState();
+        g.setColour(on ? ui::gold.withAlpha(0.18f) : ui::panel2);
+        g.fillRoundedRectangle(area, 5.f);
+        g.setColour(on ? ui::gold : ui::line);
+        g.drawRoundedRectangle(area, 5.f, 1.f);
+        auto dot = area.removeFromLeft(22.f).reduced(6.f);
+        g.setColour(on ? ui::gold : ui::muted);
+        g.fillEllipse(dot);
+        g.setColour(on ? ui::bg : ui::muted);
+        g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
+        g.drawText(b.getButtonText(), area.reduced(3.f, 0.f),
+                   juce::Justification::centredLeft);
+        juce::ignoreUnused(highlighted, down);
+    }
+
+    juce::Font getTextButtonFont(juce::TextButton&, int height) override
+    {
+        return juce::FontOptions(juce::jmin(12.0f, (float) height * 0.52f))
+            .withStyle("Bold");
+    }
+};
+
+// ---- Small widgets ---------------------------------------------------------
+class Card : public juce::Component
+{
+public:
+    Card(juce::String title, juce::Colour accent)
+        : title_(std::move(title)), accent_(accent) {}
+
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced(0.5f);
+        g.setColour(ui::panel);
+        g.fillRoundedRectangle(r, 9.f);
+        g.setColour(ui::line);
+        g.drawRoundedRectangle(r, 9.f, 1.f);
+
+        g.setColour(accent_.withAlpha(0.85f));
+        g.fillRoundedRectangle(r.getX() + 13.f, r.getY() + 12.f, 3.f, 13.f,
+                               1.5f);
+        g.setColour(ui::muted);
+        g.setFont(juce::FontOptions(10.5f).withStyle("Bold"));
+        g.drawText(title_, getLocalBounds().reduced(24, 0)
+                              .removeFromTop(34),
+                   juce::Justification::centredLeft);
+    }
+
+private:
+    juce::String title_;
+    juce::Colour accent_;
+};
+
+class Knob : public juce::Component
+{
+public:
+    Knob()
+    {
+        addAndMakeVisible(slider_);
+        slider_.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        slider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        slider_.setMouseDragSensitivity(180);
+        slider_.setColour(juce::Slider::rotarySliderFillColourId, accent_);
+        slider_.setColour(juce::Slider::rotarySliderOutlineColourId, ui::line);
+        slider_.onValueChange = [this] {
+            refreshValueText();
+            if (onChange_)
+                onChange_((float) slider_.getValue());
+        };
+        slider_.onDragStart = [this] {
+            if (onDragStart_)
+                onDragStart_();
+        };
+        slider_.onDragEnd = [this] {
+            if (onDragEnd_)
+                onDragEnd_();
+        };
+    }
+
+    void setTitle(juce::String title)
+    {
+        title_ = std::move(title);
+        repaint();
+    }
+    void setAccent(juce::Colour accent)
+    {
+        accent_ = accent;
+        slider_.setColour(juce::Slider::rotarySliderFillColourId, accent_);
+        repaint();
+    }
+    void setRange(double lo, double hi, double step, double skew)
+    {
+        slider_.setRange(lo, hi, step > 0.0 ? step : 0.001);
+        if (skew > 0.0 && skew != 1.0)
+            slider_.setSkewFactor(skew);
+    }
+    void setValue(double value, bool notify = false)
+    {
+        slider_.setValue(value, notify ? juce::sendNotificationSync
+                                       : juce::dontSendNotification);
+        refreshValueText();
+    }
+    double getValue() const { return slider_.getValue(); }
+    void setDecimals(int decimals) { decimals_ = decimals; refreshValueText(); }
+    void setSuffix(juce::String suffix)
+    {
+        suffix_ = std::move(suffix);
+        refreshValueText();
+    }
+    void setFormat(std::function<juce::String(double)> format)
+    {
+        format_ = std::move(format);
+        refreshValueText();
+    }
+    void setOnChange(std::function<void(float)> callback)
+    {
+        onChange_ = std::move(callback);
+    }
+    void setOnDragStart(std::function<void()> callback)
+    {
+        onDragStart_ = std::move(callback);
+    }
+    void setOnDragEnd(std::function<void()> callback)
+    {
+        onDragEnd_ = std::move(callback);
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        g.setColour(ui::muted);
+        g.setFont(juce::FontOptions(9.0f).withStyle("Bold"));
+        g.drawText(title_.toUpperCase(), getLocalBounds().removeFromTop(12),
+                   juce::Justification::centred);
+        g.setColour(accent_);
+        g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
+        g.drawText(valueText_, getLocalBounds().removeFromBottom(13),
+                   juce::Justification::centred);
+    }
+
+    void resized() override
+    {
+        slider_.setBounds(getLocalBounds().withTrimmedTop(11)
+                              .withTrimmedBottom(13).reduced(2));
+    }
+
+private:
+    void refreshValueText()
+    {
+        auto value = slider_.getValue();
+        if (std::abs(value) < 0.0005)
+            value = 0.0;
+        valueText_ = format_ ? format_(value)
+                             : juce::String(value, decimals_) + suffix_;
+        repaint();
+    }
+
+    juce::Slider slider_;
+    juce::String title_, valueText_, suffix_;
+    juce::Colour accent_ { ui::gold };
+    int decimals_ = 2;
+    std::function<juce::String(double)> format_;
+    std::function<void(float)> onChange_;
+    std::function<void()> onDragStart_, onDragEnd_;
+
+    friend class EzOrqEditor;
+    friend class PitchLab;
+    friend class EnvelopeCanvas;
+};
+
+// Interactive pitch gesture. Drag in the plot to set depth (vertical) and
+// duration (horizontal). The result is written to host parameters, so it
+// can be automated or mapped exactly like the knobs.
+class PitchLab : public juce::Component
+{
+public:
+    explicit PitchLab(ezorq::EzOrqProcessor& proc) : proc_(proc)
+    {
+        setMouseCursor(juce::MouseCursor::CrosshairCursor);
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour(ui::panel2);
+        g.fillRoundedRectangle(r, 7.f);
+        g.setColour(ui::line);
+        g.drawRoundedRectangle(r, 7.f, 1.f);
+
+        auto plot = getPlot();
+        const float x0 = plot.getX();
+        const float x1 = plot.getRight();
+        const float y0 = plot.getY();
+        const float y1 = plot.getBottom();
+
+        // Grid.
+        g.setColour(ui::line.withAlpha(0.55f));
+        for (int semi = -24; semi <= 24; semi += 12)
+        {
+            const float y = yForDepth((float) semi);
+            g.drawHorizontalLine((int) std::round(y), x0, x1);
+            g.setFont(juce::FontOptions(8.5f));
+            g.setColour(ui::muted.withAlpha(0.65f));
+            g.drawText(juce::String(semi > 0 ? "+" : "") + juce::String(semi),
+                       (int) x0 - 23, (int) y - 7, 20, 14,
+                       juce::Justification::centredRight);
+            g.setColour(ui::line.withAlpha(0.55f));
+        }
+        const float zeroY = yForDepth(0.f);
+        g.setColour(ui::muted.withAlpha(0.55f));
+        g.drawHorizontalLine((int) std::round(zeroY), x0, x1);
+        for (float t : { 0.005f, 0.02f, 0.05f, 0.1f, 0.2f, 0.5f, 1.f, 2.f, 3.f })
+        {
+            const float x = xForTime(t);
+            if (x > x1)
+                continue;
+            g.setColour(ui::line.withAlpha(0.30f));
+            g.drawVerticalLine((int) std::round(x), y0, y1);
+        }
+
+        const auto depth = proc_.pitchEnvParam()->get();
+        const auto time = proc_.pitchTimeParam()->get();
+        const auto curve = proc_.pitchCurveParam()->get();
+        const auto glide = proc_.glideParam()->get();
+        const auto gcurve = proc_.glideCurveParam()->get();
+        const auto vibDepth = proc_.vibratoDepthParam()->get();
+        const auto vibRate = proc_.vibratoRateParam()->get();
+
+        // Pitch envelope path.
+        juce::Path env;
+        env.startNewSubPath(x0, yForDepth(depth));
+        for (int i = 1; i <= 80; ++i)
+        {
+            const float t = (float) i / 80.f;
+            const float phase = juce::jlimit(0.f, 1.f, t * time / 3.f);
+            const float settled = 1.f - std::pow(
+                juce::jmax(0.0001f, phase), std::exp2(curve * 2.f));
+            const float semis = depth * settled;
+            const float x = x0 + (xForTime(juce::jmax(0.005f, time)) - x0) * t;
+            env.lineTo(x, yForDepth(semis));
+        }
+        juce::Path fill(env);
+        fill.lineTo(x1, zeroY);
+        fill.lineTo(x0, zeroY);
+        fill.closeSubPath();
+        g.setColour(ui::gold.withAlpha(0.10f));
+        g.fillPath(fill);
+        g.setColour(ui::gold);
+        g.strokePath(env, juce::PathStrokeType(
+                             2.2f, juce::PathStrokeType::curved,
+                             juce::PathStrokeType::rounded));
+
+        // Portamento preview (represented as a musical 7-semitone slide).
+        juce::Path glidePath;
+        if (glide > 0.001f)
+        {
+            glidePath.startNewSubPath(x0, yForDepth(7.f));
+            for (int i = 1; i <= 64; ++i)
+            {
+                const float t = (float) i / 64.f;
+                const float curved = std::pow(t, std::exp2(gcurve * 2.f));
+                const float x = x0 + (xForTime(glide) - x0) * t;
+                glidePath.lineTo(x, yForDepth(7.f - 7.f * curved));
+            }
+            g.setColour(ui::mint.withAlpha(0.9f));
+            g.strokePath(glidePath, juce::PathStrokeType(
+                                      1.7f, juce::PathStrokeType::curved,
+                                      juce::PathStrokeType::rounded));
+        }
+        else
+        {
+            g.setColour(ui::mint.withAlpha(0.35f));
+            g.drawHorizontalLine((int) std::round(zeroY), x0, x1);
+        }
+
+        // Vibrato waveform in the lower strip.
+        auto vib = getVibratoStrip();
+        g.setColour(ui::blue.withAlpha(0.12f));
+        g.fillRoundedRectangle(vib, 4.f);
+        juce::Path wave;
+        const float amp = vib.getHeight() * 0.30f
+                          * juce::jlimit(0.f, 1.f, vibDepth / 100.f);
+        wave.startNewSubPath(vib.getX(), vib.getCentreY());
+        for (int i = 0; i <= 160; ++i)
+        {
+            const float t = (float) i / 160.f;
+            wave.lineTo(vib.getX() + t * vib.getWidth(),
+                        vib.getCentreY()
+                            + std::sin(t * juce::MathConstants<float>::twoPi
+                                       * juce::jmax(1.f, vibRate) * 0.55f)
+                                  * amp);
+        }
+        g.setColour(ui::blue.withAlpha(0.9f));
+        g.strokePath(wave, juce::PathStrokeType(
+                               1.2f, juce::PathStrokeType::curved,
+                               juce::PathStrokeType::rounded));
+        g.setColour(ui::muted);
+        g.setFont(juce::FontOptions(8.5f));
+        g.drawText("VIBRATO", vib.getX() + 6, vib.getY(),
+                   vib.getWidth() - 12, (int) vib.getHeight(),
+                   juce::Justification::centredLeft);
+
+        // Handle.
+        const auto handle = juce::Point<float>(
+            xForTime(juce::jmax(0.005f, time)), yForDepth(depth));
+        g.setColour(ui::gold.withAlpha(0.25f));
+        g.fillEllipse(handle.x - 8.f, handle.y - 8.f, 16.f, 16.f);
+        g.setColour(ui::gold);
+        g.fillEllipse(handle.x - 3.5f, handle.y - 3.5f, 7.f, 7.f);
+
+        // Readout. Keep it compact when the card is narrow so it never
+        // collides with the "drag to draw" hint.
+        g.setColour(ui::text);
+        g.setFont(juce::FontOptions(9.0f).withStyle("Bold"));
+        const bool roomy = getWidth() > 380;
+        const auto readout = roomy
+            ? "DEPTH " + juce::String(depth, 1) + " st   TIME "
+                  + formatTime(time) + "   CURVE " + juce::String(curve, 2)
+            : "D " + juce::String(depth, 1) + "  T " + formatTime(time)
+                  + "  C " + juce::String(curve, 2);
+        g.drawText(readout, 12, 8, getWidth() - 24, 14,
+                   juce::Justification::centredRight);
+        g.setColour(ui::muted);
+        g.setFont(juce::FontOptions(8.0f));
+        g.drawText(roomy ? "ARRASTRA PARA DIBUJAR EL GESTO"
+                         : "ARRASTRA",
+                   12, 8, getWidth() - 24, 14,
+                   juce::Justification::centredLeft);
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        if (! getPlot().contains(e.position))
+            return;
+        dragging_ = true;
+        proc_.pitchEnvParam()->beginChangeGesture();
+        proc_.pitchTimeParam()->beginChangeGesture();
+        updateFromMouse(e.position);
+    }
+
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        if (dragging_)
+            updateFromMouse(e.position);
+    }
+
+    void mouseUp(const juce::MouseEvent&) override
+    {
+        if (! dragging_)
+            return;
+        dragging_ = false;
+        proc_.pitchEnvParam()->endChangeGesture();
+        proc_.pitchTimeParam()->endChangeGesture();
+    }
+
+private:
+    juce::Rectangle<float> getPlot() const
+    {
+        auto r = getLocalBounds().toFloat().reduced(12.f);
+        r.removeFromTop(18.f);
+        r.removeFromBottom(38.f);
+        r.reduce(22.f, 0.f);
+        return r;
+    }
+    juce::Rectangle<float> getVibratoStrip() const
+    {
+        auto r = getLocalBounds().toFloat().reduced(12.f);
+        return r.removeFromBottom(28.f);
+    }
+    float xForTime(float time) const
+    {
+        const auto plot = getPlot();
+        const float lo = 0.005f, hi = 3.f;
+        const float norm = std::log(juce::jmax(lo, time) / lo)
+                           / std::log(hi / lo);
+        return plot.getX() + norm * plot.getWidth();
+    }
+    float yForDepth(float semis) const
+    {
+        const auto plot = getPlot();
+        return plot.getCentreY()
+               - juce::jlimit(-24.f, 24.f, semis) / 24.f
+                     * plot.getHeight() * 0.5f;
+    }
+    void updateFromMouse(juce::Point<float> point)
+    {
+        const auto plot = getPlot();
+        const float xNorm = juce::jlimit(0.f, 1.f,
+            (point.x - plot.getX()) / juce::jmax(1.f, plot.getWidth()));
+        const float yNorm = juce::jlimit(0.f, 1.f,
+            (point.y - plot.getY()) / juce::jmax(1.f, plot.getHeight()));
+        const float time = 0.005f * std::pow(3.f / 0.005f, xNorm);
+        const float depth = (0.5f - yNorm) * 48.f;
+        proc_.pitchTimeParam()->setValueNotifyingHost(
+            proc_.pitchTimeParam()->convertTo0to1(time));
+        proc_.pitchEnvParam()->setValueNotifyingHost(
+            proc_.pitchEnvParam()->convertTo0to1(depth));
+        repaint();
+    }
+    static juce::String formatTime(float seconds)
+    {
+        return seconds < 1.f ? juce::String(juce::roundToInt(seconds * 1000.f))
+                                 + " ms"
+                             : juce::String(seconds, 2) + " s";
+    }
+
+    ezorq::EzOrqProcessor& proc_;
+    bool dragging_ = false;
+};
+
+class EnvelopeCanvas : public juce::Component
+{
+public:
+    explicit EnvelopeCanvas(ezorq::EzOrqProcessor& proc) : proc_(proc) {}
+
+    void paint(juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour(ui::panel2);
+        g.fillRoundedRectangle(r, 7.f);
+        g.setColour(ui::line);
+        g.drawRoundedRectangle(r, 7.f, 1.f);
+
+        auto plot = getPlot();
+        const float a = proc_.atkParam()->get();
+        const float d = proc_.decParam()->get();
+        const float s = proc_.susParam()->get();
+        const float rel = proc_.relParam()->get();
+        const float total = a + d + rel + 0.05f;
+        const float aw = a / total * plot.getWidth();
+        const float dw = d / total * plot.getWidth();
+        const float rw = rel / total * plot.getWidth();
+
+        g.setColour(ui::line.withAlpha(0.45f));
+        for (int i = 1; i < 4; ++i)
+            g.drawVerticalLine((int) (plot.getX() + plot.getWidth() * i / 4.f),
+                               plot.getY(), plot.getBottom());
+        g.setColour(ui::muted.withAlpha(0.45f));
+        g.drawHorizontalLine((int) plot.getBottom(), plot.getX(),
+                             plot.getRight());
+
+        const float susY = plot.getBottom() - s * (plot.getHeight() - 5.f) - 3.f;
+        juce::Path path;
+        path.startNewSubPath(plot.getX(), plot.getBottom());
+        path.lineTo(plot.getX() + aw, plot.getY() + 3.f);
+        path.quadraticTo(plot.getX() + aw + dw * 0.22f,
+                         plot.getY() + 3.f + (susY - plot.getY()) * 0.60f,
+                         plot.getX() + aw + dw, susY);
+        path.lineTo(plot.getRight() - rw, susY);
+        path.quadraticTo(plot.getRight() - rw * 0.36f,
+                         plot.getBottom() - (plot.getBottom() - susY) * 0.20f,
+                         plot.getRight(), plot.getBottom());
+
+        juce::Path fill(path);
+        fill.lineTo(plot.getRight(), plot.getBottom());
+        fill.lineTo(plot.getX(), plot.getBottom());
+        fill.closeSubPath();
+        g.setColour(ui::gold.withAlpha(0.12f));
+        g.fillPath(fill);
+        g.setColour(ui::gold);
+        g.strokePath(path, juce::PathStrokeType(
+                              2.1f, juce::PathStrokeType::curved,
+                              juce::PathStrokeType::rounded));
+
+        g.setColour(ui::muted);
+        g.setFont(juce::FontOptions(8.5f));
+        g.drawText("A", (int) plot.getX(), (int) plot.getBottom() + 2, 20, 12,
+                   juce::Justification::centredLeft);
+        g.drawText("D", (int) (plot.getX() + aw + 2), (int) plot.getBottom() + 2,
+                   20, 12, juce::Justification::centredLeft);
+        g.drawText("S", (int) (plot.getX() + aw + dw + 2),
+                   (int) plot.getBottom() + 2, 20, 12,
+                   juce::Justification::centredLeft);
+        g.drawText("R", (int) (plot.getRight() - rw + 2),
+                   (int) plot.getBottom() + 2, 20, 12,
+                   juce::Justification::centredLeft);
+    }
+
+private:
+    juce::Rectangle<float> getPlot() const
+    {
+        return getLocalBounds().toFloat().reduced(12.f)
+            .withTrimmedTop(8.f).withTrimmedBottom(16.f);
+    }
+    ezorq::EzOrqProcessor& proc_;
+};
+
+// ---- Keyboard --------------------------------------------------------------
 class PianoKeys : public juce::Component
 {
 public:
-    PianoKeys(ezorq::EzOrqProcessor& proc) : proc_(proc) {}
+    explicit PianoKeys(ezorq::EzOrqProcessor& proc) : proc_(proc)
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    ~PianoKeys() override
+    {
+        if (previewing_ >= 0)
+            proc_.previewNote(previewing_, false);
+    }
 
     void paint(juce::Graphics& g) override
     {
         const float w = (float) getWidth();
         const float h = (float) getHeight();
-        constexpr int kLo = 36, kHi = 107; // C2..B7
+        constexpr int kLo = 36, kHi = 107;
 
         const int rlo = proc_.rangeLo(), rhi = proc_.rangeHi();
         const std::uint64_t mask = proc_.activeMask();
@@ -1784,45 +2811,110 @@ public:
         const float ww = w / (float) whiteCount;
         const float bw = ww * 0.62f;
 
-        // White keys. Keys without their own sample are dimmed: they still
-        // play (resampled from the nearest sample) but with borrowed tone.
+        g.setColour(ui::panel2);
+        g.fillRoundedRectangle(getLocalBounds().toFloat(), 7.f);
+        g.setColour(ui::line);
+        g.drawRoundedRectangle(getLocalBounds().toFloat(), 7.f, 1.f);
+
+        // White keys.
         int wi = 0;
         for (int n = kLo; n <= kHi; ++n)
         {
             if (juce::MidiMessage::isMidiNoteBlack(n))
                 continue;
-            auto base = inRange(n) ? juce::Colour(0xFFE9ECEF)
-                                   : juce::Colour(0xFF848892);
+            auto base = inRange(n) ? juce::Colour(0xffdfe6ec)
+                                   : juce::Colour(0xff737d87);
             if (! hasOwn(n) && inRange(n))
-                base = juce::Colour(0xFFC2C7D0);
+                base = juce::Colour(0xffb5bec8);
             if (lit(n))
-                base = juce::Colour(0xFF4D9DF7);
-            g.setColour(base);
-            g.fillRect(wi * ww, 0.f, ww - 1.f, h);
+                base = ui::gold;
+            const auto key = juce::Rectangle<float>(
+                wi * ww + 0.5f, 9.f, ww - 1.f, h - 10.f);
+            juce::ColourGradient grad(base.brighter(0.06f), key.getTopLeft(),
+                                      base.darker(0.12f), key.getBottomLeft(),
+                                      false);
+            g.setGradientFill(grad);
+            g.fillRoundedRectangle(key, 2.5f);
+            g.setColour(ui::bg.withAlpha(0.55f));
+            g.drawRoundedRectangle(key, 2.5f, 0.6f);
+            if (hasOwn(n) && inRange(n))
+            {
+                g.setColour(ui::gold.withAlpha(0.85f));
+                g.fillEllipse(key.getCentreX() - 1.5f, key.getBottom() - 9.f,
+                              3.f, 3.f);
+            }
+            if (n % 12 == 0)
+            {
+                g.setColour(inRange(n) ? ui::muted.darker(0.30f)
+                                       : ui::muted.withAlpha(0.55f));
+                g.setFont(juce::FontOptions(7.5f).withStyle("Bold"));
+                g.drawText(juce::MidiMessage::getMidiNoteName(n, true, true, 3),
+                           (int) key.getX(), (int) key.getBottom() - 13,
+                           (int) key.getWidth(), 11,
+                           juce::Justification::centred);
+            }
             ++wi;
         }
-        // Black keys, aligned to the boundary between their neighbours.
+
+        // Black keys.
         for (int n = kLo; n <= kHi; ++n)
         {
             if (! juce::MidiMessage::isMidiNoteBlack(n))
                 continue;
             const float x = (float) whiteKeysBelow(n) * ww - bw * 0.5f;
-            auto base = inRange(n) ? juce::Colour(0xFF22252C)
-                                   : juce::Colour(0xFF4A4E58);
+            auto base = inRange(n) ? juce::Colour(0xff1b252d)
+                                   : juce::Colour(0xff424d57);
             if (! hasOwn(n) && inRange(n))
-                base = juce::Colour(0xFF33363E);
+                base = juce::Colour(0xff2a343c);
             if (lit(n))
-                base = juce::Colour(0xFF2E7CD6);
-            g.setColour(base);
-            g.fillRect(x, 0.f, bw, h * 0.62f);
+                base = ui::gold.darker(0.35f);
+            const auto key = juce::Rectangle<float>(
+                x, 9.f, bw, h * 0.60f);
+            juce::ColourGradient grad(base.brighter(0.22f), key.getTopLeft(),
+                                      base.darker(0.35f), key.getBottomLeft(),
+                                      false);
+            g.setGradientFill(grad);
+            g.fillRoundedRectangle(key, 2.f);
+            g.setColour(ui::bg.withAlpha(0.65f));
+            g.drawRoundedRectangle(key, 2.f, 0.7f);
         }
-        // Range extent strip along the top.
+
+        // Root-range bracket.
         if (rlo >= 0 && rhi >= rlo)
         {
             const float x0 = xOfNote(rlo, ww);
             const float x1 = xOfNote(rhi, ww) + ww * 0.5f;
-            g.setColour(juce::Colour(0xFF7FE8C8));
-            g.fillRect(x0, 0.f, juce::jmax(2.f, x1 - x0), 3.f);
+            g.setColour(ui::mint);
+            g.fillRoundedRectangle(x0, 3.f,
+                                   juce::jmax(3.f, x1 - x0), 2.5f, 1.25f);
+            g.setColour(ui::mint.withAlpha(0.65f));
+            g.setFont(juce::FontOptions(7.5f).withStyle("Bold"));
+            g.drawText("RANGO " + juce::MidiMessage::getMidiNoteName(
+                           rlo, true, true, 3) + "–"
+                           + juce::MidiMessage::getMidiNoteName(
+                               rhi, true, true, 3),
+                       (int) x0, 2, juce::jmax(80, (int) (x1 - x0)), 10,
+                       juce::Justification::centredLeft);
+        }
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        startPreview(noteAt(e.position));
+    }
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        const int note = noteAt(e.position);
+        if (note != previewing_)
+            startPreview(note);
+    }
+    void mouseUp(const juce::MouseEvent&) override
+    {
+        if (previewing_ >= 0)
+        {
+            proc_.previewNote(previewing_, false);
+            previewing_ = -1;
+            repaint();
         }
     }
 
@@ -1839,291 +2931,592 @@ private:
     {
         return (float) whiteKeysBelow(note) * ww;
     }
+    void startPreview(int note)
+    {
+        if (note == previewing_)
+            return;
+        if (previewing_ >= 0)
+            proc_.previewNote(previewing_, false);
+        previewing_ = note;
+        if (previewing_ >= 0)
+            proc_.previewNote(previewing_, true);
+        repaint();
+    }
+    int noteAt(juce::Point<float> point) const
+    {
+        constexpr int kLo = 36, kHi = 107;
+        if (point.y < 9.f || point.y >= (float) getHeight())
+            return -1;
+        const int whiteCount = whiteKeysBelow(kHi + 1);
+        const float ww = (float) getWidth() / (float) whiteCount;
+        const float bw = ww * 0.62f;
+        if (point.y < 9.f + (getHeight() - 10.f) * 0.60f)
+        {
+            for (int n = kLo; n <= kHi; ++n)
+            {
+                if (! juce::MidiMessage::isMidiNoteBlack(n))
+                    continue;
+                const float x = (float) whiteKeysBelow(n) * ww - bw * 0.5f;
+                if (point.x >= x && point.x < x + bw)
+                    return n;
+            }
+        }
+        int wi = (int) std::floor(point.x / juce::jmax(1.f, ww));
+        wi = juce::jlimit(0, whiteCount - 1, wi);
+        int count = 0;
+        for (int n = kLo; n <= kHi; ++n)
+        {
+            if (juce::MidiMessage::isMidiNoteBlack(n))
+                continue;
+            if (count == wi)
+                return n;
+            ++count;
+        }
+        return -1;
+    }
 
     ezorq::EzOrqProcessor& proc_;
+    int previewing_ = -1;
 };
 
+// ---- Main editor -----------------------------------------------------------
 class EzOrqEditor : public juce::AudioProcessorEditor,
                     private juce::AudioProcessorParameter::Listener,
                     private juce::Timer
 {
 public:
     explicit EzOrqEditor(ezorq::EzOrqProcessor& proc)
-        : juce::AudioProcessorEditor(&proc), proc_(proc)
+        : juce::AudioProcessorEditor(&proc), proc_(proc),
+          browserCard_(u8("BIBLIOTECA"), ui::blue),
+          pitchCard_(u8("PITCH LAB"), ui::gold),
+          motionCard_(u8("MODULACIÓN"), ui::mint),
+          voiceCard_(u8("VOZ · AMPLITUD"), ui::coral),
+          pitchLab_(proc), envCanvas_(proc), keys_(proc)
     {
-        for (int k = 0; k < 6; ++k)
-            param(k)->addListener(this);
+        setLookAndFeel(&lookAndFeel_);
+        setOpaque(true);
+        setResizable(true, true);
+        setResizeLimits(1000, 640, 1800, 1200);
 
-        titleLabel_.setText(u8("EZOrquestra"),
-                            juce::dontSendNotification);
-        titleLabel_.setFont(juce::FontOptions(15.0f).withStyle("Bold"));
-        titleLabel_.setColour(juce::Label::textColourId,
-                              juce::Colour(0xFFE8EAEE));
-        addAndMakeVisible(titleLabel_);
-        status_.setFont(juce::FontOptions(11.0f));
-        status_.setColour(juce::Label::textColourId, juce::Colour(0xFF9AA2B1));
+        params_ = {
+            proc_.programParam(), proc_.lvlParam(), proc_.atkParam(),
+            proc_.relParam(), proc_.decParam(), proc_.susParam(),
+            proc_.bendRangeParam(), proc_.glideParam(),
+            proc_.glideCurveParam(), proc_.pitchEnvParam(),
+            proc_.pitchTimeParam(), proc_.pitchCurveParam(),
+            proc_.vibratoRateParam(), proc_.vibratoDepthParam(),
+            proc_.vibratoDelayParam(), proc_.vibratoFadeParam(),
+            proc_.velocityPitchParam(), proc_.expressionParam(),
+            proc_.monoParam()
+        };
+        for (auto* p : params_)
+            p->addListener(this);
+
+        // Header.
+        brand_.setText(u8("EZORQUESTRA"), juce::dontSendNotification);
+        brand_.setFont(juce::FontOptions(23.0f).withStyle("Bold"));
+        brand_.setColour(juce::Label::textColourId, ui::text);
+        addAndMakeVisible(brand_);
+        subtitle_.setText(u8("ORCHESTRAL SAMPLER · PITCH LAB"),
+                          juce::dontSendNotification);
+        subtitle_.setFont(juce::FontOptions(9.5f).withStyle("Bold"));
+        subtitle_.setColour(juce::Label::textColourId, ui::gold);
+        addAndMakeVisible(subtitle_);
+        programLabel_.setFont(juce::FontOptions(10.0f));
+        programLabel_.setColour(juce::Label::textColourId, ui::muted);
+        programLabel_.setJustificationType(juce::Justification::centredRight);
+        addAndMakeVisible(programLabel_);
+        status_.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
+        status_.setColour(juce::Label::textColourId, ui::mint);
+        status_.setJustificationType(juce::Justification::centredRight);
         addAndMakeVisible(status_);
 
-        famList_.setModel(&famModel_);
-        insList_.setModel(&insModel_);
-        artList_.setModel(&artModel_);
+        // Cards.
+        for (auto* c : { &browserCard_, &pitchCard_, &motionCard_, &voiceCard_ })
+            addAndMakeVisible(*c);
+
+        // Browser.
+        search_.setFont(juce::FontOptions(11.5f));
+        search_.setColour(juce::TextEditor::backgroundColourId, ui::panel2);
+        search_.setColour(juce::TextEditor::outlineColourId, ui::line);
+        search_.setColour(juce::TextEditor::focusedOutlineColourId, ui::blue);
+        search_.setColour(juce::TextEditor::textColourId, ui::text);
+        search_.setColour(juce::TextEditor::highlightColourId,
+                          ui::blue.withAlpha(0.30f));
+        search_.setTextToShowWhenEmpty(u8("Buscar programa…"), ui::muted);
+        search_.onTextChange = [this] { applyFilter(); };
+        addAndMakeVisible(search_);
+
+        reloadButton_.setButtonText(u8("RECARGAR"));
+        reloadButton_.onClick = [this] {
+            allNames_ = proc_.programNames();
+            search_.clear();
+            applyFilter();
+            updateFromParam();
+        };
+        addAndMakeVisible(reloadButton_);
+        folderButton_.setButtonText(u8("CARPETA"));
+        folderButton_.onClick = [this] {
+            const auto folder = proc_.programsFolder();
+            if (folder.isDirectory())
+                folder.revealToUser();
+        };
+        addAndMakeVisible(folderButton_);
+
         for (auto* l : { &famList_, &insList_, &artList_ })
         {
-            l->setRowHeight(18);
+            l->setRowHeight(21);
             l->setColour(juce::ListBox::backgroundColourId,
-                         juce::Colour(0xFF1B1D22));
+                         juce::Colours::transparentBlack);
+            l->setColour(juce::ListBox::outlineColourId, ui::line);
+            l->setOutlineThickness(1);
+            l->setMultipleSelectionEnabled(false);
             addAndMakeVisible(*l);
         }
         famModel_.e = this;
         insModel_.e = this;
         artModel_.e = this;
+        famList_.setModel(&famModel_);
+        insList_.setModel(&insModel_);
+        artList_.setModel(&artModel_);
 
-        rebuildFamilies();
+        sectionLabels_[0].setText(u8("FAMILIA"), juce::dontSendNotification);
+        sectionLabels_[1].setText(u8("INSTRUMENTO"), juce::dontSendNotification);
+        sectionLabels_[2].setText(u8("ARTICULACIÓN"), juce::dontSendNotification);
+        for (auto& label : sectionLabels_)
+        {
+            label.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
+            label.setColour(juce::Label::textColourId, ui::muted);
+            addAndMakeVisible(label);
+        }
+        libraryInfo_.setFont(juce::FontOptions(8.5f));
+        libraryInfo_.setColour(juce::Label::textColourId, ui::muted);
+        addAndMakeVisible(libraryInfo_);
 
-        styleCell(lvlL_, lvlS_, u8("Nivel"), 0.0, 2.0, 1.0);
-        styleCell(atkL_, atkS_, u8("Ataque"), 0.0, 1.0, 1.0);
-        styleCell(decL_, decS_, u8("Decay"), 0.01, 3.0, 0.4);
-        styleCell(susL_, susS_, u8("Sustain"), 0.0, 1.0, 1.0);
-        styleCell(relL_, relS_, u8("Release"), 0.01, 4.0, 0.3);
-        wire(lvlS_, proc_.lvlParam());
-        wire(atkS_, proc_.atkParam());
-        wire(decS_, proc_.decParam());
-        wire(susS_, proc_.susParam());
-        wire(relS_, proc_.relParam());
-        addAndMakeVisible(adsrCanvas_);
+        // Pitch card.
+        addAndMakeVisible(pitchLab_);
+        setupKnob(bendKnob_, u8("BEND"), ui::gold,
+                  proc_.bendRangeParam(), 1, " st");
+        setupKnob(glideKnob_, u8("GLIDE"), ui::mint,
+                  proc_.glideParam(), 0, " s",
+                  [](double v) { return formatTime((float) v); });
+        setupKnob(glideCurveKnob_, u8("CURVA"), ui::mint,
+                  proc_.glideCurveParam(), 2, "");
+        setupKnob(pitchDepthKnob_, u8("DEPTH"), ui::gold,
+                  proc_.pitchEnvParam(), 1, " st");
+        setupKnob(pitchTimeKnob_, u8("TIEMPO"), ui::gold,
+                  proc_.pitchTimeParam(), 0, " s",
+                  [](double v) { return formatTime((float) v); });
+        setupKnob(pitchCurveKnob_, u8("ACEL."), ui::gold,
+                  proc_.pitchCurveParam(), 2, "");
+
+        // Motion card.
+        setupKnob(vibRateKnob_, u8("VIB RATE"), ui::blue,
+                  proc_.vibratoRateParam(), 2, " Hz");
+        setupKnob(vibDepthKnob_, u8("VIB DEPTH"), ui::blue,
+                  proc_.vibratoDepthParam(), 0, " ct");
+        setupKnob(vibDelayKnob_, u8("VIB DELAY"), ui::blue,
+                  proc_.vibratoDelayParam(), 0, " s",
+                  [](double v) { return formatTime((float) v); });
+        setupKnob(vibFadeKnob_, u8("VIB FADE"), ui::blue,
+                  proc_.vibratoFadeParam(), 0, " s",
+                  [](double v) { return formatTime((float) v); });
+        setupKnob(velPitchKnob_, u8("VEL → PITCH"), ui::mint,
+                  proc_.velocityPitchParam(), 0, " ct");
+
+        // Voice card.
+        addAndMakeVisible(envCanvas_);
+        setupKnob(levelKnob_, u8("NIVEL"), ui::coral,
+                  proc_.lvlParam(), 2, "");
+        setupKnob(exprKnob_, u8("EXPRESIÓN"), ui::coral,
+                  proc_.expressionParam(), 2, "");
+        setupKnob(atkKnob_, u8("ATAQUE"), ui::coral,
+                  proc_.atkParam(), 0, " s",
+                  [](double v) { return formatTime((float) v); });
+        setupKnob(decKnob_, u8("DECAY"), ui::coral,
+                  proc_.decParam(), 0, " s",
+                  [](double v) { return formatTime((float) v); });
+        setupKnob(susKnob_, u8("SUSTAIN"), ui::coral,
+                  proc_.susParam(), 2, "");
+        setupKnob(relKnob_, u8("RELEASE"), ui::coral,
+                  proc_.relParam(), 0, " s",
+                  [](double v) { return formatTime((float) v); });
+        monoButton_.setButtonText(u8("MONO / GLIDE"));
+        monoButton_.setClickingTogglesState(true);
+        monoButton_.onClick = [this] {
+            auto* p = proc_.monoParam();
+            p->setValueNotifyingHost(p->convertTo0to1(
+                monoButton_.getToggleState() ? 1.f : 0.f));
+        };
+        addAndMakeVisible(monoButton_);
 
         addAndMakeVisible(keys_);
+        hints_.setFont(juce::FontOptions(8.5f));
+        hints_.setColour(juce::Label::textColourId, ui::muted);
+        addAndMakeVisible(hints_);
 
+        allNames_ = proc_.programNames();
+        applyFilter();
         updateFromParam();
+        status_.setText(u8("LISTO · ") + juce::String(allNames_.size())
+                            + u8(" PROGRAMAS"),
+                        juce::dontSendNotification);
+        hints_.setText(u8("BEND 0.0 st   ·   MOD 0%   ·   EXPR 100%"
+                          "      CC1 vibrato · CC11 expresión · "
+                          "todos los controles son automatizables"),
+                       juce::dontSendNotification);
         startTimerHz(30);
-        setSize(940, 560);
+        setSize(1120, 720);
     }
 
     ~EzOrqEditor() override
     {
         stopTimer();
-        for (int k = 0; k < 6; ++k)
-            param(k)->removeListener(this);
+        for (auto* p : params_)
+            p->removeListener(this);
+        setLookAndFeel(nullptr);
     }
 
     void parameterValueChanged(int, float) override
     {
-        juce::MessageManager::callAsync([this] { updateFromParam(); });
+        juce::Component::SafePointer<EzOrqEditor> safe(this);
+        juce::MessageManager::callAsync([safe] {
+            if (safe != nullptr)
+                safe->updateFromParam();
+        });
     }
     void parameterGestureChanged(int, bool) override {}
 
     void timerCallback() override
     {
-        keys_.repaint();
         const bool loading = proc_.isLoading();
-        const juce::String st =
-            loading ? u8("Cargando programa…")
-                    : (proc_.loadedIndex() >= 0 ? u8("Listo")
-                                                : u8("Sin programa"));
-        if (st != status_.getText())
-            status_.setText(st, juce::dontSendNotification);
+        const auto state = loading ? u8("DECODIFICANDO…")
+                                   : u8("LISTO · ")
+                                         + juce::String(allNames_.size())
+                                         + u8(" PROGRAMAS");
+        if (status_.getText() != state)
+        {
+            status_.setText(state, juce::dontSendNotification);
+            status_.setColour(juce::Label::textColourId,
+                              loading ? ui::gold : ui::mint);
+        }
+        const float bend = proc_.midiBend() * proc_.bendRangeParam()->get();
+        const int mod = juce::roundToInt(proc_.midiMod() * 100.f);
+        const int expr = juce::roundToInt(proc_.midiExpression() * 100.f);
+        hints_.setText(u8("BEND ") + juce::String(bend, 1)
+                           + u8(" st   ·   MOD ") + juce::String(mod)
+                           + u8("%   ·   EXPR ") + juce::String(expr)
+                           + u8("%      CC1 vibrato · CC11 expresión · "
+                                "todos los controles son automatizables"),
+                       juce::dontSendNotification);
+        pitchLab_.repaint();
+        envCanvas_.repaint();
+        keys_.repaint();
     }
 
     void paint(juce::Graphics& g) override
     {
-        g.fillAll(juce::Colour(0xFF16171B));
+        juce::ColourGradient gradient(ui::bg, 0.f, 0.f,
+                                      ui::bg.brighter(0.22f),
+                                      (float) getWidth(), (float) getHeight(),
+                                      false);
+        g.setGradientFill(gradient);
+        g.fillAll();
+        g.setColour(ui::gold.withAlpha(0.035f));
+        g.fillEllipse((float) getWidth() * 0.62f, -150.f,
+                      520.f, 300.f);
+
+        auto header = getLocalBounds().removeFromTop(66);
+        g.setColour(ui::line);
+        g.drawHorizontalLine(header.getBottom() - 1,
+                             (float) header.getX() + 14.f,
+                             (float) header.getRight() - 14.f);
+        g.setColour(ui::gold);
+        g.fillRoundedRectangle(16.f, 62.f, 44.f, 2.f, 1.f);
     }
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced(10);
-        auto header = area.removeFromTop(26);
-        titleLabel_.setBounds(header.removeFromLeft(150));
-        status_.setBounds(header.removeFromRight(200));
+        auto area = getLocalBounds();
+        auto header = area.removeFromTop(66);
+        auto brandArea = header.removeFromLeft(320).reduced(16, 9);
+        brand_.setBounds(brandArea.removeFromTop(27));
+        subtitle_.setBounds(brandArea);
+        status_.setBounds(header.removeFromRight(228).reduced(10, 10));
+        programLabel_.setBounds(header.removeFromRight(330).reduced(12, 10));
 
-        auto body = area;
-        keys_.setBounds(body.removeFromBottom(120));
-        body.removeFromTop(6);
+        auto footer = area.removeFromBottom(24);
+        hints_.setBounds(footer.reduced(16, 0));
+        auto keyboard = area.removeFromBottom(
+            juce::jlimit(104, 132, (int) (getHeight() * 0.17f)));
+        keys_.setBounds(keyboard.reduced(14, 7));
 
-        const int listW = (body.getWidth() - 170) / 3;
-        famList_.setBounds(body.removeFromLeft(listW));
-        insList_.setBounds(body.removeFromLeft(listW));
-        artList_.setBounds(body.removeFromLeft(listW));
-        auto settings = body.removeFromLeft(190).reduced(6, 0);
-        adsrCanvas_.setBounds(settings.removeFromTop(96));
-        settings.removeFromTop(4);
-        layoutCol(settings, lvlL_, lvlS_);
-        layoutCol(settings, atkL_, atkS_);
-        layoutCol(settings, decL_, decS_);
-        layoutCol(settings, susL_, susS_);
-        layoutCol(settings, relL_, relS_);
+        auto main = area.reduced(14, 7);
+        const int leftW = juce::jlimit(224, 274, (int) (getWidth() * 0.235f));
+        const int rightW = juce::jlimit(254, 292, (int) (getWidth() * 0.255f));
+        browserCard_.setBounds(main.removeFromLeft(leftW));
+        main.removeFromLeft(10);
+        auto right = main.removeFromRight(rightW);
+        main.removeFromRight(10);
+        auto center = main;
+        const int topH = juce::jlimit(250, 304,
+                                      (int) (center.getHeight() * 0.56f));
+        pitchCard_.setBounds(center.removeFromTop(topH));
+        center.removeFromTop(10);
+        motionCard_.setBounds(center);
+        voiceCard_.setBounds(right);
+
+        layoutBrowser();
+        layoutPitch();
+        layoutMotion();
+        layoutVoice();
     }
 
 private:
-    juce::AudioProcessorParameter* param(int k)
-    {
-        static juce::AudioProcessorParameter* const table[6] = {
-            proc_.programParam(), proc_.lvlParam(), proc_.atkParam(),
-            proc_.relParam(), proc_.decParam(), proc_.susParam()
-        };
-        return table[(size_t) k];
-    }
-
     static juce::String u8(const char* s)
     {
         return juce::String::fromUTF8(s);
     }
-
-    void styleCell(juce::Label& l, juce::Slider& s, const juce::String& title,
-                   double lo, double hi, double skew)
+    static juce::String formatTime(float seconds)
     {
-        l.setText(title, juce::dontSendNotification);
-        l.setFont(juce::FontOptions(11.0f));
-        l.setColour(juce::Label::textColourId, juce::Colour(0xFF9AA2B1));
-        addAndMakeVisible(l);
-        s.setSliderStyle(juce::Slider::LinearBar);
-        s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 18);
-        s.setRange(lo, hi, 0.01);
-        s.setSkewFactor(skew);
-        addAndMakeVisible(s);
-    }
-    void wire(juce::Slider& s, auto* p)
-    {
-        s.onValueChange = [this, &s, p] {
-            p->setValueNotifyingHost(p->convertTo0to1((float) s.getValue()));
-        };
-    }
-    void layoutCol(juce::Rectangle<int> c, juce::Label& l, juce::Slider& s)
-    {
-        l.setBounds(c.removeFromTop(14));
-        s.setBounds(c.removeFromTop(24).reduced(0, 4));
+        return seconds < 1.f ? juce::String(juce::roundToInt(seconds * 1000.f))
+                                 + " ms"
+                             : juce::String(seconds, 2) + " s";
     }
 
-    // ---- ADSR curve canvas ----
-    struct AdsrCanvas : juce::Component
+    void setupKnob(Knob& knob, const juce::String& title,
+                   juce::Colour accent, juce::AudioParameterFloat* param,
+                   int decimals, const juce::String& suffix,
+                   std::function<juce::String(double)> format = {})
     {
-        explicit AdsrCanvas(ezorq::EzOrqProcessor& proc) : p(proc) {}
-        void paint(juce::Graphics& g) override
+        knob.setTitle(title);
+        knob.setAccent(accent);
+        const auto& range = param->getNormalisableRange();
+        knob.setRange(range.start, range.end,
+                      range.interval > 0.f ? range.interval : 0.001f,
+                      range.skew);
+        knob.setDecimals(decimals);
+        knob.setSuffix(suffix);
+        if (format)
+            knob.setFormat(std::move(format));
+        knob.setValue(param->get(), false);
+        knob.setOnChange([param](float value) {
+            param->setValueNotifyingHost(param->convertTo0to1(value));
+        });
+        knob.setOnDragStart([param] { param->beginChangeGesture(); });
+        knob.setOnDragEnd([param] { param->endChangeGesture(); });
+        addAndMakeVisible(knob);
+    }
+
+    void layoutGrid(juce::Rectangle<int> area,
+                    std::initializer_list<Knob*> knobs, int columns)
+    {
+        const int count = (int) knobs.size();
+        const int rows = (count + columns - 1) / columns;
+        const int cw = area.getWidth() / juce::jmax(1, columns);
+        const int rh = area.getHeight() / juce::jmax(1, rows);
+        int i = 0;
+        for (auto* knob : knobs)
         {
-            g.fillAll(juce::Colour(0xFF1B1D22));
-            const float a = p.atkParam()->get();
-            const float d = p.decParam()->get();
-            const float su = p.susParam()->get();
-            const float r = p.relParam()->get();
-            // Time axis: A+D+R share the width; log-ish scaling.
-            const float total = a + d + r + 0.05f;
-            auto w = (float) getWidth();
-            auto h = (float) getHeight();
-            const float ax = a / total * w;
-            const float dx = d / total * w;
-            const float rx = r / total * w;
-            juce::Path path;
-            path.startNewSubPath(0, h);
-            path.lineTo(ax, 2);
-            // exponential-ish decay to the sustain level
-            const float susY = h - su * (h - 6) - 2;
-            path.quadraticTo(ax + dx * 0.3f, 2 + (susY - 2) * 0.55f,
-                             ax + dx, susY);
-            const float sx = ax + dx;
-            path.lineTo(w - rx, susY);
-            path.quadraticTo(w - rx * 0.4f, h - (h - susY) * 0.2f, w, h);
-            g.setColour(juce::Colour(0xFFE8A33D));
-            g.strokePath(path, juce::PathStrokeType(2.f));
-            g.setColour(juce::Colour(0xFFE8A33D).withAlpha(0.18f));
-            juce::Path fill(path);
-            fill.lineTo(w, h);
-            fill.lineTo(0, h);
-            fill.closeSubPath();
-            g.fillPath(fill);
-            g.setColour(juce::Colour(0xFF3A404A));
-            g.drawRect(getLocalBounds(), 1);
+            const int row = i / columns;
+            const int col = i % columns;
+            knob->setBounds(area.getX() + col * cw,
+                            area.getY() + row * rh, cw, rh);
+            ++i;
         }
-        ezorq::EzOrqProcessor& p;
-    };
+    }
 
-    juce::Label decL_, susL_;
-    juce::Slider decS_, susS_;
-
-    // ---- browser model ----
-    juce::StringArray names_;      // all program names (raw, with underscores)
-    juce::StringArray families_;
-    juce::StringArray instruments_; // display (prettified)
-    juce::StringArray artics_;      // display (prettified)
-    juce::StringArray instrumentsRaw_;
-    juce::StringArray articsRaw_;
-    juce::String curFamily_, curInstrument_, curArtic_;
-    bool updating_ = false;        // suppress model callbacks during syncs
-    static juce::String pretty(juce::String v)
+    void layoutBrowser()
     {
-        return v.replace("_", " ");
+        auto inner = browserCard_.getBounds().reduced(13);
+        inner.removeFromTop(24);
+        search_.setBounds(inner.removeFromTop(27));
+        inner.removeFromTop(6);
+        auto buttons = inner.removeFromTop(24);
+        reloadButton_.setBounds(buttons.removeFromLeft(
+            juce::jmax(70, buttons.getWidth() / 2 - 3)));
+        buttons.removeFromLeft(6);
+        folderButton_.setBounds(buttons);
+        inner.removeFromTop(5);
+        libraryInfo_.setBounds(inner.removeFromBottom(15));
+
+        const int gap = 6;
+        const int blockH = juce::jmax(36, (inner.getHeight() - 2 * gap) / 3);
+        for (int i = 0; i < 3; ++i)
+        {
+            auto block = inner.removeFromTop(blockH);
+            sectionLabels_[(size_t) i].setBounds(block.removeFromTop(13));
+            (i == 0 ? famList_ : i == 1 ? insList_ : artList_)
+                .setBounds(block);
+            if (i < 2)
+                inner.removeFromTop(gap);
+        }
+    }
+
+    void layoutPitch()
+    {
+        auto inner = pitchCard_.getBounds().reduced(13);
+        inner.removeFromTop(24);
+        const int knobW = juce::jlimit(154, 194,
+                                       (int) (inner.getWidth() * 0.33f));
+        auto knobArea = inner.removeFromRight(knobW);
+        inner.removeFromRight(8);
+        pitchLab_.setBounds(inner);
+        layoutGrid(knobArea,
+                   { &bendKnob_, &glideKnob_, &glideCurveKnob_,
+                     &pitchDepthKnob_, &pitchTimeKnob_, &pitchCurveKnob_ },
+                   3);
+    }
+
+    void layoutMotion()
+    {
+        auto inner = motionCard_.getBounds().reduced(13);
+        inner.removeFromTop(24);
+        layoutGrid(inner,
+                   { &vibRateKnob_, &vibDepthKnob_, &vibDelayKnob_,
+                     &vibFadeKnob_, &velPitchKnob_ },
+                   3);
+    }
+
+    void layoutVoice()
+    {
+        auto inner = voiceCard_.getBounds().reduced(13);
+        inner.removeFromTop(24);
+        auto monoArea = inner.removeFromBottom(25);
+        monoButton_.setBounds(monoArea);
+        inner.removeFromBottom(8);
+        envCanvas_.setBounds(inner.removeFromTop(
+            juce::jlimit(104, 160, (int) (inner.getHeight() * 0.30f))));
+        inner.removeFromTop(8);
+        layoutGrid(inner,
+                   { &levelKnob_, &exprKnob_, &atkKnob_, &decKnob_,
+                     &susKnob_, &relKnob_ },
+                   2);
+    }
+
+    // ---- Library / browser ----
+    void applyFilter()
+    {
+        const auto query = search_.getText().trim();
+        names_.clear();
+        for (const auto& name : allNames_)
+            if (query.isEmpty()
+                || prettyName(name).containsIgnoreCase(query)
+                || name.containsIgnoreCase(query))
+                names_.add(name);
+        rebuildFamilies();
+        libraryInfo_.setText(
+            juce::String(names_.size()) + u8(" de ")
+                + juce::String(allNames_.size()) + u8(" programas"),
+            juce::dontSendNotification);
     }
 
     void rebuildFamilies()
     {
-        names_ = proc_.programNames();
         families_.clear();
-        for (const auto& n : names_)
+        for (const auto& name : names_)
         {
-            const auto r = parseProgramName(n);
-            if (! families_.contains(r.family))
-                families_.add(r.family);
+            const auto ref = parseProgramName(name);
+            if (! families_.contains(ref.family))
+                families_.add(ref.family);
         }
+        if (! families_.contains(curFamily_))
+            curFamily_ = families_.isEmpty() ? juce::String{}
+                                             : families_[0];
         famList_.updateContent();
-        if (families_.size() > 0)
+        const int row = families_.indexOf(curFamily_);
         {
-            const int row = juce::jmax(0, families_.indexOf(curFamily_));
-            famList_.selectRow(row, true, true);
+            juce::ScopedValueSetter<bool> guard(updating_, true);
+            if (row >= 0)
+                famList_.selectRow(row, true, true);
+            else
+                famList_.deselectAllRows();
         }
+        rebuildInstruments();
     }
 
     void rebuildInstruments()
     {
         instruments_.clear();
         instrumentsRaw_.clear();
-        for (const auto& n : names_)
+        for (const auto& name : names_)
         {
-            const auto r = parseProgramName(n);
-            if (r.family == curFamily_
-                && ! instrumentsRaw_.contains(r.instrument))
+            const auto ref = parseProgramName(name);
+            if (ref.family == curFamily_
+                && ! instrumentsRaw_.contains(ref.instrument))
             {
-                instrumentsRaw_.add(r.instrument);
-                instruments_.add(pretty(r.instrument));
+                instrumentsRaw_.add(ref.instrument);
+                instruments_.add(prettyName(ref.instrument));
             }
         }
+        if (! instrumentsRaw_.contains(curInstrument_))
+            curInstrument_ = instrumentsRaw_.isEmpty()
+                                 ? juce::String{}
+                                 : instrumentsRaw_[0];
         insList_.updateContent();
         const int row = instrumentsRaw_.indexOf(curInstrument_);
-        if (row >= 0)
-            insList_.selectRow(row, true, true);
+        {
+            juce::ScopedValueSetter<bool> guard(updating_, true);
+            if (row >= 0)
+                insList_.selectRow(row, true, true);
+            else
+                insList_.deselectAllRows();
+        }
+        rebuildArtics();
     }
 
     void rebuildArtics()
     {
         artics_.clear();
         articsRaw_.clear();
-        for (const auto& n : names_)
+        for (const auto& name : names_)
         {
-            const auto r = parseProgramName(n);
-            if (r.family == curFamily_ && r.instrument == curInstrument_)
+            const auto ref = parseProgramName(name);
+            if (ref.family == curFamily_ && ref.instrument == curInstrument_)
             {
-                articsRaw_.add(r.artic);
-                artics_.add(pretty(r.artic));
+                articsRaw_.add(ref.artic);
+                artics_.add(prettyName(ref.artic));
             }
         }
+        if (! articsRaw_.contains(curArtic_))
+            curArtic_ = articsRaw_.isEmpty() ? juce::String{}
+                                             : articsRaw_[0];
         artList_.updateContent();
         const int row = articsRaw_.indexOf(curArtic_);
+        juce::ScopedValueSetter<bool> guard(updating_, true);
         if (row >= 0)
             artList_.selectRow(row, true, true);
+        else
+            artList_.deselectAllRows();
     }
 
-    void chooseProgram(const juce::String& family,
-                       const juce::String& instrument,
-                       const juce::String& artic)
+    void chooseCurrentProgram()
     {
-        const juce::String target = family + "_" + instrument + "_" + artic;
-        const auto names = proc_.programNames();
-        for (int i = 0; i < names.size(); ++i)
-            if (names[i] == target)
+        if (curFamily_.isEmpty() || curInstrument_.isEmpty()
+            || curArtic_.isEmpty())
+            return;
+        const auto target =
+            curFamily_ + "_" + curInstrument_ + "_" + curArtic_;
+        for (int i = 0; i < names_.size(); ++i)
+            if (names_[i] == target)
             {
                 auto* p = proc_.programParam();
                 p->beginChangeGesture();
                 p->setValueNotifyingHost(p->convertTo0to1((float) i));
                 p->endChangeGesture();
-                break;
+                return;
+            }
+        // The filtered list may not contain the selected program because
+        // the parameter index refers to the unfiltered library.
+        const auto all = proc_.programNames();
+        for (int i = 0; i < all.size(); ++i)
+            if (all[i] == target)
+            {
+                auto* p = proc_.programParam();
+                p->beginChangeGesture();
+                p->setValueNotifyingHost(p->convertTo0to1((float) i));
+                p->endChangeGesture();
+                return;
             }
     }
 
@@ -2131,29 +3524,55 @@ private:
     {
         if (updating_)
             return;
-        juce::ScopedValueSetter<bool> guard { updating_, true };
-        const auto names = proc_.programNames();
-        const int idx = juce::jlimit(0, juce::jmax(0, names.size() - 1),
-                                     proc_.programParam()->getIndex());
-        if (names.isEmpty())
+        juce::ScopedValueSetter<bool> guard(updating_, true);
+
+        knobValue(levelKnob_, proc_.lvlParam());
+        knobValue(exprKnob_, proc_.expressionParam());
+        knobValue(atkKnob_, proc_.atkParam());
+        knobValue(decKnob_, proc_.decParam());
+        knobValue(susKnob_, proc_.susParam());
+        knobValue(relKnob_, proc_.relParam());
+        knobValue(bendKnob_, proc_.bendRangeParam());
+        knobValue(glideKnob_, proc_.glideParam());
+        knobValue(glideCurveKnob_, proc_.glideCurveParam());
+        knobValue(pitchDepthKnob_, proc_.pitchEnvParam());
+        knobValue(pitchTimeKnob_, proc_.pitchTimeParam());
+        knobValue(pitchCurveKnob_, proc_.pitchCurveParam());
+        knobValue(vibRateKnob_, proc_.vibratoRateParam());
+        knobValue(vibDepthKnob_, proc_.vibratoDepthParam());
+        knobValue(vibDelayKnob_, proc_.vibratoDelayParam());
+        knobValue(vibFadeKnob_, proc_.vibratoFadeParam());
+        knobValue(velPitchKnob_, proc_.velocityPitchParam());
+        monoButton_.setToggleState(proc_.monoParam()->get(),
+                                   juce::dontSendNotification);
+
+        const auto& all = allNames_;
+        if (all.isEmpty())
+        {
+            programLabel_.setText(u8("SIN PROGRAMAS"), juce::dontSendNotification);
             return;
-        const auto r = parseProgramName(names[idx]);
-        curFamily_ = r.family;
-        curInstrument_ = r.instrument;
-        curArtic_ = r.artic;
-        rebuildInstruments();
-        rebuildArtics();
-        lvlS_.setValue(proc_.lvlParam()->get(), juce::dontSendNotification);
-        atkS_.setValue(proc_.atkParam()->get(), juce::dontSendNotification);
-        decS_.setValue(proc_.decParam()->get(), juce::dontSendNotification);
-        susS_.setValue(proc_.susParam()->get(), juce::dontSendNotification);
-        relS_.setValue(proc_.relParam()->get(), juce::dontSendNotification);
-        adsrCanvas_.repaint();
-        famList_.repaint();
-        insList_.repaint();
-        artList_.repaint();
+        }
+        const int index = juce::jlimit(0, all.size() - 1,
+                                       proc_.programParam()->getIndex());
+        const auto ref = parseProgramName(all[index]);
+        curFamily_ = ref.family;
+        curInstrument_ = ref.instrument;
+        curArtic_ = ref.artic;
+        programLabel_.setText(prettyName(ref.family) + u8("  /  ")
+                                  + prettyName(ref.instrument) + u8("  /  ")
+                                  + prettyName(ref.artic),
+                              juce::dontSendNotification);
+        rebuildFamilies();
+        pitchLab_.repaint();
+        envCanvas_.repaint();
     }
 
+    static void knobValue(Knob& knob, juce::AudioParameterFloat* param)
+    {
+        knob.setValue(param->get(), false);
+    }
+
+    // ---- List models ----
     struct FamModel : juce::ListBoxModel
     {
         EzOrqEditor* e = nullptr;
@@ -2162,28 +3581,38 @@ private:
             return e != nullptr ? e->families_.size() : 0;
         }
         void paintListBoxItem(int row, juce::Graphics& g, int w, int h,
-                              bool sel) override
+                              bool selected) override
         {
             if (e == nullptr || row >= e->families_.size())
                 return;
-            if (sel)
-            {
-                g.setColour(juce::Colour(0xFF4D9DF7));
-                g.fillRect(0, 0, w, h);
-            }
-            g.setColour(sel ? juce::Colours::white : juce::Colour(0xFFC7CBD4));
-            g.setFont(juce::FontOptions(12.0f));
-            g.drawText(e->families_[row], 6, 0, w - 8, h,
-                       juce::Justification::centredLeft);
+            paintRow(g, w, h, selected, e->families_[row], ui::blue);
         }
         void selectedRowsChanged(int row) override
         {
-            if (e == nullptr || row < 0 || e->updating_)
+            if (e == nullptr || row < 0 || e->updating_
+                || row >= e->families_.size())
                 return;
             e->curFamily_ = e->families_[row];
-            e->curInstrument_ = "";
-            e->curArtic_ = "";
+            e->curInstrument_.clear();
+            e->curArtic_.clear();
             e->rebuildInstruments();
+            e->rebuildArtics();
+            e->chooseCurrentProgram();
+        }
+        static void paintRow(juce::Graphics& g, int w, int h, bool selected,
+                             const juce::String& text, juce::Colour accent)
+        {
+            if (selected)
+            {
+                g.setColour(accent.withAlpha(0.16f));
+                g.fillRoundedRectangle(0.f, 0.f, (float) w, (float) h, 3.f);
+                g.setColour(accent);
+                g.fillRoundedRectangle(0.f, 3.f, 2.f, (float) h - 6.f, 1.f);
+            }
+            g.setColour(selected ? ui::text : ui::muted);
+            g.setFont(juce::FontOptions(11.0f));
+            g.drawText(text, 9, 0, w - 12, h,
+                       juce::Justification::centredLeft);
         }
     } famModel_;
 
@@ -2195,27 +3624,22 @@ private:
             return e != nullptr ? e->instruments_.size() : 0;
         }
         void paintListBoxItem(int row, juce::Graphics& g, int w, int h,
-                              bool sel) override
+                              bool selected) override
         {
             if (e == nullptr || row >= e->instruments_.size())
                 return;
-            if (sel)
-            {
-                g.setColour(juce::Colour(0xFF4D9DF7));
-                g.fillRect(0, 0, w, h);
-            }
-            g.setColour(sel ? juce::Colours::white : juce::Colour(0xFFC7CBD4));
-            g.setFont(juce::FontOptions(12.0f));
-            g.drawText(e->instruments_[row], 6, 0, w - 8, h,
-                       juce::Justification::centredLeft);
+            FamModel::paintRow(g, w, h, selected, e->instruments_[row],
+                              ui::blue);
         }
         void selectedRowsChanged(int row) override
         {
-            if (e == nullptr || row < 0 || e->updating_)
+            if (e == nullptr || row < 0 || e->updating_
+                || row >= e->instrumentsRaw_.size())
                 return;
             e->curInstrument_ = e->instrumentsRaw_[row];
-            e->curArtic_ = "";
+            e->curArtic_.clear();
             e->rebuildArtics();
+            e->chooseCurrentProgram();
         }
     } insModel_;
 
@@ -2227,50 +3651,50 @@ private:
             return e != nullptr ? e->artics_.size() : 0;
         }
         void paintListBoxItem(int row, juce::Graphics& g, int w, int h,
-                              bool sel) override
+                              bool selected) override
         {
             if (e == nullptr || row >= e->artics_.size())
                 return;
-            if (sel)
-            {
-                g.setColour(juce::Colour(0xFF7FE8C8));
-                g.fillRect(0, 0, w, h);
-            }
-            g.setColour(sel ? juce::Colour(0xFF101318)
-                            : juce::Colour(0xFFC7CBD4));
-            g.setFont(juce::FontOptions(12.0f));
-            g.drawText(e->artics_[row], 6, 0, w - 8, h,
-                       juce::Justification::centredLeft);
+            FamModel::paintRow(g, w, h, selected, e->artics_[row], ui::mint);
         }
         void selectedRowsChanged(int row) override
         {
-            if (e == nullptr || row < 0 || row >= e->artics_.size()
-                || e->updating_)
+            if (e == nullptr || row < 0 || e->updating_
+                || row >= e->articsRaw_.size())
                 return;
             e->curArtic_ = e->articsRaw_[row];
-            e->chooseProgram(e->curFamily_, e->curInstrument_, e->curArtic_);
+            e->chooseCurrentProgram();
         }
     } artModel_;
 
     ezorq::EzOrqProcessor& proc_;
-    // MUST be declared after proc_: the canvas binds the reference at
-    // construction (member init order follows declaration order — an
-    // earlier declaration captured garbage and crashed on paint).
-    AdsrCanvas adsrCanvas_ { proc_ };
-    juce::Label titleLabel_, status_;
+    OrqLookAndFeel lookAndFeel_;
+    juce::Label brand_, subtitle_, programLabel_, status_, hints_;
+    juce::Label sectionLabels_[3], libraryInfo_;
+    juce::TextEditor search_;
+    juce::TextButton reloadButton_, folderButton_;
+    juce::ToggleButton monoButton_;
+    Card browserCard_, pitchCard_, motionCard_, voiceCard_;
+    PitchLab pitchLab_;
+    EnvelopeCanvas envCanvas_;
+    PianoKeys keys_;
+
+    Knob bendKnob_, glideKnob_, glideCurveKnob_;
+    Knob pitchDepthKnob_, pitchTimeKnob_, pitchCurveKnob_;
+    Knob vibRateKnob_, vibDepthKnob_, vibDelayKnob_, vibFadeKnob_;
+    Knob velPitchKnob_;
+    Knob levelKnob_, exprKnob_, atkKnob_, decKnob_, susKnob_, relKnob_;
+
     juce::ListBox famList_, insList_, artList_;
-    juce::Slider lvlS_, atkS_, relS_;
-    juce::Label lvlL_, atkL_, relL_;
-    PianoKeys keys_ { proc_ };
+    juce::StringArray allNames_, names_;
+    juce::StringArray families_, instruments_, instrumentsRaw_;
+    juce::StringArray artics_, articsRaw_;
+    juce::String curFamily_, curInstrument_, curArtic_;
+    bool updating_ = false;
+    std::vector<juce::AudioProcessorParameter*> params_;
 };
 
-
-
-
-
 } // namespace
-
-
 
 void waitProgramsLoaded()
 {
