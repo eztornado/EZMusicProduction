@@ -2846,13 +2846,13 @@ int cmdEzorqTest()
     };
 
     // Brass-style: C4/E4/G4 with dynamics (parseable names).
-    writeSine(root.getChildFile("Brass/Samples/ATestTrumpet Samples/atesttrumpet C4 f.wav"),
+    writeSine(root.getChildFile("Brass/Samples/ATestTrumpet/atesttrumpet C4 f.wav"),
               261.63);
-    writeSine(root.getChildFile("Brass/Samples/ATestTrumpet Samples/atesttrumpet C4 ff.wav"),
+    writeSine(root.getChildFile("Brass/Samples/ATestTrumpet/atesttrumpet C4 ff.wav"),
               261.63);
-    writeSine(root.getChildFile("Brass/Samples/ATestTrumpet Samples/atesttrumpet E4 f.wav"),
+    writeSine(root.getChildFile("Brass/Samples/ATestTrumpet/atesttrumpet E4 f.wav"),
               329.63);
-    writeSine(root.getChildFile("Brass/Samples/ATestTrumpet Samples/atesttrumpet G4 ff.wav"),
+    writeSine(root.getChildFile("Brass/Samples/ATestTrumpet/atesttrumpet G4 ff.wav"),
               392.0);
     // Strings-style: freesound names, no note (pitch detection must nail it).
     writeSine(root.getChildFile("Strings/Samples/ATestViolin/atestviolin 1.wav"),
@@ -2904,9 +2904,10 @@ int cmdEzorqTest()
     // reference once (declaration order) — crashing only on PAINT, which
     // no CLI test exercised until now.
     {
+        juce::ScopedJuceInitialiser_GUI init;
         std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
         std::unique_ptr<juce::AudioProcessorEditor> ed(proc->createEditor());
-        ed->setSize(940, 560);
+        ed->setSize(1120, 720);
         auto snap = ed->createComponentSnapshot(ed->getLocalBounds(), false);
         float peak = 0.f;
         for (int y = 0; y < snap.getHeight(); y += 7)
@@ -2924,6 +2925,276 @@ int cmdEzorqTest()
                                                "*ATestTrumpet*.json"))
         f.deleteFile();
     return pass ? 0 : 1;
+}
+
+
+int cmdEzOrqPitch()
+{
+    using juce::String;
+    const auto root = juce::File("/tmp/ezorq_pitch_lib");
+    root.deleteRecursively();
+    root.createDirectory();
+
+    // One clean sine at A4 (440 Hz), long enough to sustain through the
+    // whole measurement window.
+    const auto pitchDir = root.getChildFile("Brass/Samples/APitchTest");
+    pitchDir.createDirectory();
+    for (const char* layer : { "f", "ff" })
+    {
+        const auto sampleFile = pitchDir.getChildFile(
+            juce::String("apitchtest A4 ") + layer + ".wav");
+        constexpr double sr = 44100.0;
+        const int n = (int) (sr * 2.0);
+        std::vector<float> samples((size_t) n);
+        for (int i = 0; i < n; ++i)
+            samples[(size_t) i] = (float) (0.5 * std::sin(
+                juce::MathConstants<double>::twoPi * 440.0 * i / sr));
+        const float* chans[1] = { samples.data() };
+        sampleFile.deleteFile();
+        auto stream = std::unique_ptr<juce::OutputStream>(
+            sampleFile.createOutputStream());
+        juce::AudioFormatWriterOptions o;
+        o = o.withSampleRate(sr).withNumChannels(1).withBitsPerSample(16);
+        juce::WavAudioFormat wav;
+        auto writer = wav.createWriterFor(stream, o);
+        if (writer == nullptr)
+        {
+            std::printf("ezorqpitch: FAIL — no se pudo crear el WAV\n");
+            return 1;
+        }
+        writer->writeFromFloatArrays(chans, 1, n);
+        writer.reset();
+        if (stream != nullptr)
+            stream->flush();
+    }
+
+    const auto outDir = juce::File::getSpecialLocation(
+                            juce::File::userApplicationDataDirectory)
+                            .getChildFile("EZMusicProduction/Orchestra");
+    if (ezorq::scanLibrary(root, outDir) < 1)
+    {
+        std::printf("ezorqpitch: FAIL — scan sin programas\n");
+        return 1;
+    }
+
+    const auto names = ezorq::availablePrograms();
+    int index = -1;
+    for (int i = 0; i < names.size(); ++i)
+        if (names[i].containsIgnoreCase("APitchTest")
+            && ! names[i].endsWithIgnoreCase("_St"))
+            index = i;
+    if (index < 0)
+    {
+        std::printf("ezorqpitch: FAIL — programa de prueba no encontrado\n");
+        return 1;
+    }
+    ezorq::setProbeProgram(index);
+    ezorq::clearProgramCache();
+
+    auto findFloat = [](juce::AudioProcessor& proc, const char* id)
+        -> juce::AudioParameterFloat* {
+        for (auto* param : proc.getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param);
+                ranged != nullptr && ranged->getParameterID() == id)
+                return dynamic_cast<juce::AudioParameterFloat*>(param);
+        return nullptr;
+    };
+
+    // Automation/state audit: every pitch control must be a real host
+    // parameter and survive a save/load round-trip.
+    const std::pair<const char*, float> pitchParams[] = {
+        { "bend", 7.f }, { "glide", 0.45f }, { "gcurve", 0.30f },
+        { "penv", -5.f }, { "ptime", 0.60f }, { "pcurve", -0.25f },
+        { "vrate", 6.5f }, { "vdepth", 18.f }, { "vdelay", 0.22f },
+        { "vfade", 0.35f }, { "v2p", 7.f }, { "expr", 0.80f }
+    };
+    bool paramsOk = true;
+    {
+        std::unique_ptr<juce::AudioProcessor> a(ezorq::create());
+        for (const auto& [id, value] : pitchParams)
+        {
+            auto* p = findFloat(*a, id);
+            if (p == nullptr || ! p->isAutomatable())
+            {
+                std::printf("ezorqpitch: parámetro %s NO automatizable\n", id);
+                paramsOk = false;
+                continue;
+            }
+            p->setValueNotifyingHost(p->convertTo0to1(value));
+        }
+        juce::MemoryBlock state;
+        a->getStateInformation(state);
+        std::unique_ptr<juce::AudioProcessor> b(ezorq::create());
+        b->setStateInformation(state.getData(), (int) state.getSize());
+        for (const auto& [id, value] : pitchParams)
+        {
+            auto* p = findFloat(*b, id);
+            if (p == nullptr || std::abs(p->get() - value) > 0.001f)
+            {
+                std::printf("ezorqpitch: estado perdió %s (%.3f)\n", id,
+                            p != nullptr ? p->get() : -999.f);
+                paramsOk = false;
+            }
+        }
+    }
+    std::printf("ezorqpitch: 12 parámetros de pitch %s\n",
+                paramsOk ? "automatizables + estado OK" : "CON FALLOS");
+
+    auto measure = [&](float bendRange, float pitchDepth, float pitchTime,
+                       int wheel, double windowStart, double windowLen,
+                       double renderSeconds = 1.2) {
+        std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
+        proc->setPlayConfigDetails(0, 2, 44100.0, 512);
+        if (auto* p = findFloat(*proc, "bend"))
+            p->setValueNotifyingHost(p->convertTo0to1(bendRange));
+        if (auto* p = findFloat(*proc, "penv"))
+            p->setValueNotifyingHost(p->convertTo0to1(pitchDepth));
+        if (auto* p = findFloat(*proc, "ptime"))
+            p->setValueNotifyingHost(p->convertTo0to1(pitchTime));
+        proc->prepareToPlay(44100.0, 512);
+        ezorq::waitProgramsLoaded();
+
+        constexpr double sr = 44100.0;
+        const int total = (int) (sr * renderSeconds);
+        juce::AudioBuffer<float> buffer(2, total);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, wheel), 0);
+        midi.addEvent(juce::MidiMessage::noteOn(1, 69, 0.9f), 1);
+        proc->processBlock(buffer, midi);
+        const int start = juce::jlimit(0, total - 1,
+                                       (int) (windowStart * sr));
+        const int count = juce::jlimit(1, total - start,
+                                       (int) (windowLen * sr));
+        return ezorq::detectPitchHz(buffer.getReadPointer(0) + start,
+                                    count, sr);
+    };
+
+    auto findBool = [](juce::AudioProcessor& proc, const char* id)
+        -> juce::AudioParameterBool* {
+        for (auto* param : proc.getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param);
+                ranged != nullptr && ranged->getParameterID() == id)
+                return dynamic_cast<juce::AudioParameterBool*>(param);
+        return nullptr;
+    };
+
+    // Portamento: play A4, then A5 in mono. The second note must start at
+    // the old pitch and arrive at the new one after the glide time.
+    auto measureGlide = [&]() {
+        std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
+        proc->setPlayConfigDetails(0, 2, 44100.0, 512);
+        if (auto* p = findFloat(*proc, "glide"))
+            p->setValueNotifyingHost(p->convertTo0to1(0.4f));
+        if (auto* p = findBool(*proc, "mono"))
+            p->setValueNotifyingHost(1.f);
+        proc->prepareToPlay(44100.0, 512);
+        ezorq::waitProgramsLoaded();
+
+        constexpr double sr = 44100.0;
+        juce::AudioBuffer<float> first(2, (int) (sr * 0.25));
+        juce::MidiBuffer m1;
+        m1.addEvent(juce::MidiMessage::noteOn(1, 69, 0.9f), 0);
+        proc->processBlock(first, m1);
+
+        juce::AudioBuffer<float> second(2, (int) (sr * 1.0));
+        juce::MidiBuffer m2;
+        m2.addEvent(juce::MidiMessage::noteOn(1, 81, 0.9f), 0);
+        proc->processBlock(second, m2);
+        const int earlyStart = (int) (sr * 0.04);
+        const int lateStart = (int) (sr * 0.62);
+        return std::pair {
+            ezorq::detectPitchHz(second.getReadPointer(0) + earlyStart,
+                                 (int) (sr * 0.16), sr),
+            ezorq::detectPitchHz(second.getReadPointer(0) + lateStart,
+                                 (int) (sr * 0.25), sr)
+        };
+    };
+
+    const double base = measure(12.f, 0.f, 0.2f, 8192, 0.2, 0.5);
+    const double up = measure(12.f, 0.f, 0.2f, 16383, 0.2, 0.5);
+    const double down = measure(12.f, 0.f, 0.2f, 1, 0.2, 0.5);
+    const double envEarly = measure(12.f, -12.f, 2.0f, 8192, 0.06, 0.30,
+                                    2.8);
+    const double envLate = measure(12.f, -12.f, 2.0f, 8192, 2.25, 0.30,
+                                   2.8);
+    const double upRatio = base > 1.0 ? up / base : 0.0;
+    const double downRatio = base > 1.0 ? down / base : 0.0;
+    const double earlyRatio = base > 1.0 ? envEarly / base : 0.0;
+    const double lateRatio = base > 1.0 ? envLate / base : 0.0;
+    const auto [glideEarly, glideLate] = measureGlide();
+    const double glideEarlyRatio = base > 1.0 ? glideEarly / base : 0.0;
+    const double glideLateRatio = base > 1.0 ? glideLate / base : 0.0;
+
+    const bool passBend = upRatio > 1.85 && upRatio < 2.15
+                          && downRatio > 0.42 && downRatio < 0.58;
+    const bool passEnv = earlyRatio < 0.85
+                         && lateRatio > 0.92 && lateRatio < 1.08;
+    const bool passGlide = glideEarlyRatio > 0.90
+                           && glideEarlyRatio < 1.45
+                           && glideLateRatio > 1.85
+                           && glideLateRatio < 2.15;
+    std::printf("ezorqpitch: base=%.1f Hz  bend +12=%.1f Hz (x%.3f)  "
+                "bend -12=%.1f Hz (x%.3f) %s\n",
+                base, up, upRatio, down, downRatio,
+                passBend ? "OK" : "FAIL");
+    std::printf("ezorqpitch: pitch env -12st  early=%.1f Hz (x%.3f)  "
+                "late=%.1f Hz (x%.3f) %s\n",
+                envEarly, earlyRatio, envLate, lateRatio,
+                passEnv ? "OK" : "FAIL");
+    std::printf("ezorqpitch: portamento A4→A5 early=%.1f Hz (x%.3f)  "
+                "late=%.1f Hz (x%.3f) %s\n",
+                glideEarly, glideEarlyRatio, glideLate, glideLateRatio,
+                passGlide ? "OK" : "FAIL");
+
+    for (const auto& f : outDir.findChildFiles(juce::File::findFiles, false,
+                                               "*APitchTest*.json"))
+        f.deleteFile();
+    ezorq::setProbeProgram(-1);
+    return passBend && passEnv && passGlide && paramsOk ? 0 : 1;
+}
+
+
+int cmdEzOrqShots()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
+    std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+    if (editor == nullptr)
+    {
+        std::printf("ezorqshot: FAIL — sin editor\n");
+        return 1;
+    }
+    editor->setVisible(true);
+
+    int failures = 0;
+    const std::array<std::pair<int, int>, 2> sizes {
+        std::pair { 1120, 720 }, std::pair { 1000, 640 }
+    };
+    for (const auto& [width, height] : sizes)
+    {
+        editor->setSize(width, height);
+        juce::Image image(juce::Image::ARGB, editor->getWidth(),
+                          editor->getHeight(), true);
+        juce::Graphics g(image);
+        editor->paintEntireComponent(g, true);
+        const auto path = juce::String("/tmp/ezorq_")
+                          + juce::String(width) + "x"
+                          + juce::String(height) + ".png";
+        const juce::File out(path);
+        out.deleteFile();
+        auto stream = out.createOutputStream();
+        juce::PNGImageFormat png;
+        const bool ok = stream != nullptr
+                        && png.writeImageToStream(image, *stream);
+        std::printf("ezorqshot: %s (%dx%d) %s\n", path.toRawUTF8(),
+                    image.getWidth(), image.getHeight(),
+                    ok ? "OK" : "FAIL");
+        if (! ok)
+            failures++;
+    }
+    editor.reset();
+    proc.reset();
+    return failures == 0 ? 0 : 1;
 }
 
 
@@ -5276,8 +5547,11 @@ int main(int argc, char** argv)
     if (cmd == "ezorqtest")
         return cmdEzorqTest();
 
-    if (cmd == "ezorqtest")
-        return cmdEzorqTest();
+    if (cmd == "ezorqshot")
+        return cmdEzOrqShots();
+
+    if (cmd == "ezorqpitch")
+        return cmdEzOrqPitch();
 
     if (cmd == "orqlive" && argc >= 3)
         return cmdOrqLive(argv[2]);

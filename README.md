@@ -76,7 +76,7 @@ The library indexes **more than 21,000 free sounds** — loops, drums, percussio
 - **EZInstruments** — the whole General MIDI catalogue (128 melodic programs plus a percussion kit) powered by FluidSynth. Pick a sound and play; perfect for turning an idea into music fast.
 - **EZSynth** — a subtractive synth with three oscillators, unison, sub, noise, a multimode ladder filter, two LFOs, glide and a preset bank. Its **LINES** feature lets you draw polyphonic pitch-distortion areas over the piano roll: each note in a chord follows its own path.
 - **EZDrums** — a hybrid drum machine with eight synthesized character kits and user sample kits (stereo WAV/AIFF/FLAC/OGG/MP3, five velocity layers, round-robin variants). It has 16 performance pads, a large pattern bank, swing/humanize/accents, a per-lane mixer and WAV loop export. Record it to a real MIDI clip and edit it note by note like any other track. Put sample kits in `~/Music/EZMusicProduction/Drums` (each subfolder is a kit) or load individual samples directly on any pad from the **MEZCLA** page.
-- **EZOrquestra** — an orchestral sampler for Alpine Project-style libraries, with per-note samples, articulations, velocity layers and round-robin variation.
+- **EZOrquestra** — an orchestral sampler for Alpine Project-style libraries, with per-note samples, articulations, velocity layers and round-robin variation. Its **Pitch Lab** adds automatable bend range, portamento with an acceleration curve, a drawn pitch envelope, delayed vibrato and velocity→pitch, plus real pitch-wheel, CC1 vibrato and CC11 expression handling.
 
 ### Built-in effects
 
@@ -657,7 +657,7 @@ Creado por **EzTornado — Iván Pastor Simarro**.
 - **EZInstruments** — FluidSynthによるGeneral MIDIカタログ全体（メロディック128音色＋パーカッションキット）。音色を選んですぐ弾けるので、アイデアを素早く形にできます。
 - **EZSynth** — 3オシレーター、ユニゾン、サブ、ノイズ、マルチモードラダーフィルター、2基のLFO、グライド、プリセットバンクを備えたサブトラクティブシンセ。**LINES**機能では、ピアノロール上にポリフォニックなピッチディストーション領域を描けます。和音の各音がそれぞれの経路をたどります。
 - **EZDrums** — 8種類のシンセキットとユーザーサンプルキット（ステレオWAV/AIFF/FLAC/OGG/MP3、5段階のベロシティレイヤー、ラウンドロビン）を備えたハイブリッドドラムマシン。16パッド、豊富なパターン、スウィング／ヒューマナイズ／アクセント、レーンごとのミキサー、WAVループ書き出しに対応。実際のMIDIクリップとして録音し、ほかのトラックと同じようにノート単位で編集できます。サンプルキットは `~/Music/EZMusicProduction/Drums` に配置（各サブフォルダーが1キット）、または**MEZCLA**ページで各パッドに個別サンプルを読み込めます。
-- **EZOrquestra** — Alpine Project形式のライブラリに対応したオーケストラサンプラー。音ごとのサンプル、奏法、ベロシティレイヤー、ラウンドロビンに対応します。
+- **EZOrquestra** — Alpine Project形式のライブラリに対応したオーケストラサンプラー。音ごとのサンプル、奏法、ベロシティレイヤー、ラウンドロビンに対応します。**Pitch Lab**では、オートメーション可能なベンド幅、加速度カーブ付きポルタメント、描画できるピッチエンベロープ、ディレイ付きビブラート、ベロシティ→ピッチを搭載。ピッチホイール、CC1（ビブラート）、CC11（エクスプレッション）にも対応します。
 
 #### 内蔵エフェクト
 
