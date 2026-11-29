@@ -961,6 +961,7 @@ int cmdEditorTest()
 
     int synthIndex = -1;
     int drumsIndex = -1;
+    int orchestraIndex = -1;
     for (int i = 0; i < engine.pluginCount(); ++i)
     {
         const juce::String name(engine.pluginNameAt(i));
@@ -968,8 +969,10 @@ int cmdEditorTest()
             synthIndex = i;
         else if (name == "EZDrums")
             drumsIndex = i;
+        else if (name == "EZOrquestra")
+            orchestraIndex = i;
     }
-    if (synthIndex < 0 || drumsIndex < 0)
+    if (synthIndex < 0 || drumsIndex < 0 || orchestraIndex < 0)
     {
         std::printf("editortest: skipped — built-in instruments not found\n");
         return 0;
@@ -982,8 +985,17 @@ int cmdEditorTest()
     };
 
     bool ok = open(synthIndex);
-    ok = open(drumsIndex) && ok; // replaces the live EZSynth editor
+    ok = open(orchestraIndex) && ok;
+    ok = open(drumsIndex) && ok; // replaces the live EZOrquestra editor
     ok = open(synthIndex) && ok; // replaces the live EZDrums editor
+
+    // Let queued retirement, timer and state-release work run. Before the
+    // editor was owned by its window, replacing EZOrquestra left its 30 Hz
+    // timer alive against a freed processor and this pump crashed.
+    juce::Timer::callAfterDelay(700, [] {
+        juce::MessageManager::getInstance()->stopDispatchLoop();
+    });
+    juce::MessageManager::getInstance()->runDispatchLoop();
 
     std::printf("editortest: instrument editor replacement — %s\n",
                 ok ? "ok" : "FAIL");
@@ -2936,7 +2948,8 @@ int cmdEzOrqPitch()
     root.createDirectory();
 
     // One clean sine at A4 (440 Hz), long enough to sustain through the
-    // whole measurement window.
+    // whole measurement window. Two dynamic layers let us verify that
+    // velocity really changes loudness.
     const auto pitchDir = root.getChildFile("Brass/Samples/APitchTest");
     pitchDir.createDirectory();
     for (const char* layer : { "f", "ff" })
@@ -2959,7 +2972,7 @@ int cmdEzOrqPitch()
         auto writer = wav.createWriterFor(stream, o);
         if (writer == nullptr)
         {
-            std::printf("ezorqpitch: FAIL — no se pudo crear el WAV\n");
+            std::printf("ezorqorc: FAIL — no se pudo crear el WAV\n");
             return 1;
         }
         writer->writeFromFloatArrays(chans, 1, n);
@@ -2973,7 +2986,7 @@ int cmdEzOrqPitch()
                             .getChildFile("EZMusicProduction/Orchestra");
     if (ezorq::scanLibrary(root, outDir) < 1)
     {
-        std::printf("ezorqpitch: FAIL — scan sin programas\n");
+        std::printf("ezorqorc: FAIL — scan sin programas\n");
         return 1;
     }
 
@@ -2985,7 +2998,7 @@ int cmdEzOrqPitch()
             index = i;
     if (index < 0)
     {
-        std::printf("ezorqpitch: FAIL — programa de prueba no encontrado\n");
+        std::printf("ezorqorc: FAIL — programa de prueba no encontrado\n");
         return 1;
     }
     ezorq::setProbeProgram(index);
@@ -3000,23 +3013,23 @@ int cmdEzOrqPitch()
         return nullptr;
     };
 
-    // Automation/state audit: every pitch control must be a real host
-    // parameter and survive a save/load round-trip.
-    const std::pair<const char*, float> pitchParams[] = {
-        { "bend", 7.f }, { "glide", 0.45f }, { "gcurve", 0.30f },
-        { "penv", -5.f }, { "ptime", 0.60f }, { "pcurve", -0.25f },
-        { "vrate", 6.5f }, { "vdepth", 18.f }, { "vdelay", 0.22f },
-        { "vfade", 0.35f }, { "v2p", 7.f }, { "expr", 0.80f }
+    // Every orchestral control must be a real host parameter and survive a
+    // save/load round-trip. The old pitch-modulation parameters are gone:
+    // EZOrquestra is a sampled instrument, not a synth.
+    const std::pair<const char*, float> controls[] = {
+        { "lvl", 0.72f }, { "atk", 0.05f }, { "rel", 0.30f },
+        { "vel", 82.f }, { "expr", 0.80f }, { "rmix", 0.42f },
+        { "rsize", 0.73f }, { "rdamp", 0.41f }
     };
     bool paramsOk = true;
     {
         std::unique_ptr<juce::AudioProcessor> a(ezorq::create());
-        for (const auto& [id, value] : pitchParams)
+        for (const auto& [id, value] : controls)
         {
             auto* p = findFloat(*a, id);
             if (p == nullptr || ! p->isAutomatable())
             {
-                std::printf("ezorqpitch: parámetro %s NO automatizable\n", id);
+                std::printf("ezorqorc: parámetro %s NO automatizable\n", id);
                 paramsOk = false;
                 continue;
             }
@@ -3026,131 +3039,111 @@ int cmdEzOrqPitch()
         a->getStateInformation(state);
         std::unique_ptr<juce::AudioProcessor> b(ezorq::create());
         b->setStateInformation(state.getData(), (int) state.getSize());
-        for (const auto& [id, value] : pitchParams)
+        for (const auto& [id, value] : controls)
         {
             auto* p = findFloat(*b, id);
             if (p == nullptr || std::abs(p->get() - value) > 0.001f)
             {
-                std::printf("ezorqpitch: estado perdió %s (%.3f)\n", id,
+                std::printf("ezorqorc: estado perdió %s (%.3f)\n", id,
                             p != nullptr ? p->get() : -999.f);
                 paramsOk = false;
             }
         }
     }
-    std::printf("ezorqpitch: 12 parámetros de pitch %s\n",
+    std::printf("ezorqorc: %d controles orquestales %s\n",
+                (int) std::size(controls),
                 paramsOk ? "automatizables + estado OK" : "CON FALLOS");
 
-    auto measure = [&](float bendRange, float pitchDepth, float pitchTime,
-                       int wheel, double windowStart, double windowLen,
-                       double renderSeconds = 1.2) {
+    constexpr double sr = 44100.0;
+    auto render = [&](int wheel, float velocity, float reverbMix,
+                      bool releaseNote, double seconds) {
         std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
-        proc->setPlayConfigDetails(0, 2, 44100.0, 512);
-        if (auto* p = findFloat(*proc, "bend"))
-            p->setValueNotifyingHost(p->convertTo0to1(bendRange));
-        if (auto* p = findFloat(*proc, "penv"))
-            p->setValueNotifyingHost(p->convertTo0to1(pitchDepth));
-        if (auto* p = findFloat(*proc, "ptime"))
-            p->setValueNotifyingHost(p->convertTo0to1(pitchTime));
-        proc->prepareToPlay(44100.0, 512);
+        proc->setPlayConfigDetails(0, 2, sr, 512);
+        if (auto* p = findFloat(*proc, "rmix"))
+            p->setValueNotifyingHost(p->convertTo0to1(reverbMix));
+        proc->prepareToPlay(sr, 512);
         ezorq::waitProgramsLoaded();
 
-        constexpr double sr = 44100.0;
-        const int total = (int) (sr * renderSeconds);
-        juce::AudioBuffer<float> buffer(2, total);
+        juce::AudioBuffer<float> buffer(2, (int) (sr * seconds));
         juce::MidiBuffer midi;
         midi.addEvent(juce::MidiMessage::pitchWheel(1, wheel), 0);
-        midi.addEvent(juce::MidiMessage::noteOn(1, 69, 0.9f), 1);
+        midi.addEvent(juce::MidiMessage::noteOn(1, 69, velocity), 1);
+        if (releaseNote)
+            midi.addEvent(juce::MidiMessage::noteOff(1, 69, 0.0f),
+                          (int) (sr * 0.30));
         proc->processBlock(buffer, midi);
-        const int start = juce::jlimit(0, total - 1,
-                                       (int) (windowStart * sr));
-        const int count = juce::jlimit(1, total - start,
-                                       (int) (windowLen * sr));
-        return ezorq::detectPitchHz(buffer.getReadPointer(0) + start,
-                                    count, sr);
+        return buffer;
     };
 
-    auto findBool = [](juce::AudioProcessor& proc, const char* id)
-        -> juce::AudioParameterBool* {
-        for (auto* param : proc.getParameters())
-            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param);
-                ranged != nullptr && ranged->getParameterID() == id)
-                return dynamic_cast<juce::AudioParameterBool*>(param);
-        return nullptr;
+    auto rms = [](const juce::AudioBuffer<float>& b, double start,
+                  double len) {
+        const int first = juce::jlimit(0, b.getNumSamples() - 1,
+                                       (int) (start * sr));
+        const int count = juce::jlimit(1, b.getNumSamples() - first,
+                                       (int) (len * sr));
+        double sum = 0.0;
+        for (int c = 0; c < b.getNumChannels(); ++c)
+            for (int i = 0; i < count; ++i)
+            {
+                const double v = b.getSample(c, first + i);
+                sum += v * v;
+            }
+        return std::sqrt(sum / (double) (count * b.getNumChannels()));
     };
 
-    // Portamento: play A4, then A5 in mono. The second note must start at
-    // the old pitch and arrive at the new one after the glide time.
-    auto measureGlide = [&]() {
-        std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
-        proc->setPlayConfigDetails(0, 2, 44100.0, 512);
-        if (auto* p = findFloat(*proc, "glide"))
-            p->setValueNotifyingHost(p->convertTo0to1(0.4f));
-        if (auto* p = findBool(*proc, "mono"))
-            p->setValueNotifyingHost(1.f);
-        proc->prepareToPlay(44100.0, 512);
-        ezorq::waitProgramsLoaded();
-
-        constexpr double sr = 44100.0;
-        juce::AudioBuffer<float> first(2, (int) (sr * 0.25));
-        juce::MidiBuffer m1;
-        m1.addEvent(juce::MidiMessage::noteOn(1, 69, 0.9f), 0);
-        proc->processBlock(first, m1);
-
-        juce::AudioBuffer<float> second(2, (int) (sr * 1.0));
-        juce::MidiBuffer m2;
-        m2.addEvent(juce::MidiMessage::noteOn(1, 81, 0.9f), 0);
-        proc->processBlock(second, m2);
-        const int earlyStart = (int) (sr * 0.04);
-        const int lateStart = (int) (sr * 0.62);
-        return std::pair {
-            ezorq::detectPitchHz(second.getReadPointer(0) + earlyStart,
-                                 (int) (sr * 0.16), sr),
-            ezorq::detectPitchHz(second.getReadPointer(0) + lateStart,
-                                 (int) (sr * 0.25), sr)
-        };
+    auto pitchOf = [&](const juce::AudioBuffer<float>& b, double start,
+                       double len) {
+        const int first = juce::jlimit(0, b.getNumSamples() - 1,
+                                       (int) (start * sr));
+        const int count = juce::jlimit(1, b.getNumSamples() - first,
+                                       (int) (len * sr));
+        return ezorq::detectPitchHz(b.getReadPointer(0) + first, count, sr);
     };
 
-    const double base = measure(12.f, 0.f, 0.2f, 8192, 0.2, 0.5);
-    const double up = measure(12.f, 0.f, 0.2f, 16383, 0.2, 0.5);
-    const double down = measure(12.f, 0.f, 0.2f, 1, 0.2, 0.5);
-    const double envEarly = measure(12.f, -12.f, 2.0f, 8192, 0.06, 0.30,
-                                    2.8);
-    const double envLate = measure(12.f, -12.f, 2.0f, 8192, 2.25, 0.30,
-                                   2.8);
+    // Fixed ±2 semitone bend: 2^(2/12) = 1.1225 up, 0.8909 down.
+    const auto dryBase = render(8192, 0.9f, 0.f, false, 1.2);
+    const auto dryUp = render(16383, 0.9f, 0.f, false, 1.2);
+    const auto dryDown = render(1, 0.9f, 0.f, false, 1.2);
+    const double base = pitchOf(dryBase, 0.2, 0.5);
+    const double up = pitchOf(dryUp, 0.2, 0.5);
+    const double down = pitchOf(dryDown, 0.2, 0.5);
     const double upRatio = base > 1.0 ? up / base : 0.0;
     const double downRatio = base > 1.0 ? down / base : 0.0;
-    const double earlyRatio = base > 1.0 ? envEarly / base : 0.0;
-    const double lateRatio = base > 1.0 ? envLate / base : 0.0;
-    const auto [glideEarly, glideLate] = measureGlide();
-    const double glideEarlyRatio = base > 1.0 ? glideEarly / base : 0.0;
-    const double glideLateRatio = base > 1.0 ? glideLate / base : 0.0;
+    const bool passBend = upRatio > 1.10 && upRatio < 1.15
+                          && downRatio > 0.87 && downRatio < 0.91;
 
-    const bool passBend = upRatio > 1.85 && upRatio < 2.15
-                          && downRatio > 0.42 && downRatio < 0.58;
-    const bool passEnv = earlyRatio < 0.85
-                         && lateRatio > 0.92 && lateRatio < 1.08;
-    const bool passGlide = glideEarlyRatio > 0.90
-                           && glideEarlyRatio < 1.45
-                           && glideLateRatio > 1.85
-                           && glideLateRatio < 2.15;
-    std::printf("ezorqpitch: base=%.1f Hz  bend +12=%.1f Hz (x%.3f)  "
-                "bend -12=%.1f Hz (x%.3f) %s\n",
+    // Velocity must change loudness, not only the sample layer.
+    const auto soft = render(8192, 0.22f, 0.f, false, 1.0);
+    const auto loud = render(8192, 1.0f, 0.f, false, 1.0);
+    const double softRms = rms(soft, 0.15, 0.5);
+    const double loudRms = rms(loud, 0.15, 0.5);
+    const bool passVelocity = loudRms > softRms * 1.45;
+
+    // Reverb must leave an audible tail after the dry note has released.
+    const auto dryTail = render(8192, 0.9f, 0.f, true, 2.0);
+    const auto wetTail = render(8192, 0.9f, 0.9f, true, 2.0);
+    const double dryTailRms = rms(dryTail, 1.15, 0.6);
+    const double wetTailRms = rms(wetTail, 1.15, 0.6);
+    const bool passReverb = wetTailRms > 0.0002
+                            && wetTailRms > dryTailRms * 2.0;
+
+    std::printf("ezorqorc: base=%.1f Hz  bend +2=%.1f (x%.3f)  "
+                "bend -2=%.1f (x%.3f) %s\n",
                 base, up, upRatio, down, downRatio,
                 passBend ? "OK" : "FAIL");
-    std::printf("ezorqpitch: pitch env -12st  early=%.1f Hz (x%.3f)  "
-                "late=%.1f Hz (x%.3f) %s\n",
-                envEarly, earlyRatio, envLate, lateRatio,
-                passEnv ? "OK" : "FAIL");
-    std::printf("ezorqpitch: portamento A4→A5 early=%.1f Hz (x%.3f)  "
-                "late=%.1f Hz (x%.3f) %s\n",
-                glideEarly, glideEarlyRatio, glideLate, glideLateRatio,
-                passGlide ? "OK" : "FAIL");
+    std::printf("ezorqorc: vel 22%%=%.4f  vel 100%%=%.4f (x%.2f) %s\n",
+                softRms, loudRms,
+                softRms > 0.0 ? loudRms / softRms : 0.0,
+                passVelocity ? "OK" : "FAIL");
+    std::printf("ezorqorc: cola dry=%.5f  reverb=%.5f %s\n",
+                dryTailRms, wetTailRms,
+                passReverb ? "OK" : "FAIL");
 
     for (const auto& f : outDir.findChildFiles(juce::File::findFiles, false,
                                                "*APitchTest*.json"))
         f.deleteFile();
     ezorq::setProbeProgram(-1);
-    return passBend && passEnv && passGlide && paramsOk ? 0 : 1;
+    return passBend && passVelocity && passReverb && paramsOk ? 0 : 1;
 }
 
 

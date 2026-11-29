@@ -832,7 +832,11 @@ public:
         setUsingNativeTitleBar(true);
         if (auto* editor = proc_->createEditorIfNeeded())
         {
-            setContentNonOwned(editor, true);
+            // The host owns plugin editors. Keeping this content non-owned
+            // leaked the editor (and its 30 Hz timer) after a project switch
+            // destroyed the processor, leaving the timer to read freed memory.
+            editor_ = editor;
+            setContentOwned(editor, true);
             // Minimum viable size: small editors (built-ins) would otherwise
             // open at near-zero dimensions.
             centreWithSize(juce::jmax(600, editor->getWidth()),
@@ -847,10 +851,23 @@ public:
         setVisible(true);
     }
 
+    ~PluginEditorWindow() override
+    {
+        // Delete the editor while proc_ is still alive, and clear the
+        // processor's activeEditor safe pointer first. Members are destroyed
+        // before the DocumentWindow base, so clearing content here is the
+        // only way to guarantee the editor never outlives its processor.
+        if (proc_ != nullptr && editor_ != nullptr)
+            proc_->editorBeingDeleted(editor_);
+        clearContentComponent();
+        editor_ = nullptr;
+    }
+
     void closeButtonPressed() override { setVisible(false); }
 
 private:
     std::shared_ptr<juce::AudioProcessor> proc_;
+    juce::AudioProcessorEditor* editor_ = nullptr;
 };
 
 } // namespace

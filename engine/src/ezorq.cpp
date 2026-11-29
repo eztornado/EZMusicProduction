@@ -776,52 +776,17 @@ static std::atomic<int> g_probeProgram { -1 };
 // Shared, lock-free performance state. The editor writes the parameters;
 // the audio thread copies them here once per block so voices never touch
 // juce::AudioParameter objects directly.
-struct PitchParams
+//
+// EZOrquestra is a sampled orchestral instrument, not a synth: only the
+// controllers a real player uses are kept here. Pitch bend is a fixed
+// ±2 semitone performance gesture; there is no glide, pitch envelope or
+// synthetic vibrato. Those effects fought the recorded performances and
+// made sustained notes sound artificial.
+struct PerformanceParams
 {
-    std::atomic<float> bendRange { 2.f };
-    std::atomic<float> glide { 0.f };
-    std::atomic<float> glideCurve { 0.f };
-    std::atomic<float> pitchEnvDepth { 0.f };
-    std::atomic<float> pitchEnvTime { 0.2f };
-    std::atomic<float> pitchEnvCurve { 0.f };
-    std::atomic<float> vibratoRate { 5.f };
-    std::atomic<float> vibratoDepth { 0.f };
-    std::atomic<float> vibratoDelay { 0.15f };
-    std::atomic<float> vibratoFade { 0.25f };
-    std::atomic<float> velocityPitch { 0.f };
     std::atomic<float> pitchBend { 0.f };
-    std::atomic<float> modWheel { 0.f };
     std::atomic<float> expression { 1.f };
-    std::atomic<bool> mono { false };
-    std::atomic<int> lastNote { -1 };
-};
-
-// Synthesiser with a real mono mode. JUCE's stock Synthesiser always
-// allocates one voice per note; in mono we retrigger a single voice so the
-// portamento/glide engine still has a previous note to start from.
-class OrqSynthesiser : public juce::Synthesiser
-{
-public:
-    void setMono(bool shouldBeMono)
-    {
-        if (shouldBeMono && ! mono_)
-            for (int i = 0; i < getNumVoices(); ++i)
-                if (auto* voice = getVoice(i); voice->isVoiceActive())
-                    stopVoice(voice, 0.f, false);
-        mono_ = shouldBeMono;
-    }
-
-    void noteOn(int channel, int note, float velocity) override
-    {
-        if (mono_)
-            for (int i = 0; i < getNumVoices(); ++i)
-                if (auto* voice = getVoice(i); voice->isVoiceActive())
-                    stopVoice(voice, 0.f, false);
-        juce::Synthesiser::noteOn(channel, note, velocity);
-    }
-
-private:
-    bool mono_ = false;
+    std::atomic<float> velocitySensitivity { 0.65f };
 };
 
 struct OrqVoice : juce::SynthesiserVoice
@@ -853,64 +818,16 @@ struct OrqVoice : juce::SynthesiserVoice
                                 + current_->tuneCents / 1200.0)
                  * current_->sampleRate / sampleRate_;
 
-        // ---- Portamento / pitch acceleration ----
-        // Only mono performances glide: in poly mode a chord would make
-        // every voice slide from the previously played key, which is not
-        // what an orchestral player expects. `lastNote` is shared, so a
-        // newly started mono voice knows where the previous note was.
-        const float glideTime = pitch_ != nullptr
-                                    ? juce::jmax(0.f, pitch_->glide.load())
-                                    : 0.f;
-        const int previousNote = pitch_ != nullptr
-                                     ? pitch_->lastNote.load()
-                                     : -1;
-        if (pitch_ != nullptr)
-            pitch_->lastNote.store(midiNote);
-        const bool glideNow = pitch_ != nullptr && pitch_->mono.load()
-                              && glideTime > 0.001f && previousNote >= 0;
-        if (glideNow)
-        {
-            glideStart_ = std::pow(
-                              2.0,
-                              (previousNote - current_->rootNote) / 12.0
-                                  + current_->tuneCents / 1200.0)
-                          * current_->sampleRate / sampleRate_;
-            glideTarget_ = ratio_;
-            glideCurrent_ = glideStart_;
-            glideProgress_ = 0.0;
-            glideInc_ = 1.0 / (glideTime * sampleRate_);
-        }
-        else
-        {
-            glideStart_ = ratio_;
-            glideTarget_ = ratio_;
-            glideCurrent_ = ratio_;
-            glideProgress_ = 1.0;
-            glideInc_ = 1.0;
-        }
-
-        // ---- Pitch envelope (scoop / fall-off) ----
-        pitchEnvDepth_ = pitch_ != nullptr ? pitch_->pitchEnvDepth.load() : 0.f;
-        pitchEnvTime_ = pitch_ != nullptr
-                            ? juce::jmax(0.005f, pitch_->pitchEnvTime.load())
-                            : 1.f;
-        pitchEnvCurve_ = pitch_ != nullptr ? pitch_->pitchEnvCurve.load() : 0.f;
-        pitchEnvPhase_ = 0.0;
-        pitchEnvInc_ = 1.0 / (pitchEnvTime_ * sampleRate_);
-
-        // ---- Vibrato ----
-        vibratoRate_ = pitch_ != nullptr ? pitch_->vibratoRate.load() : 5.f;
-        vibratoDepth_ = pitch_ != nullptr ? pitch_->vibratoDepth.load() : 0.f;
-        vibratoDelay_ = pitch_ != nullptr ? pitch_->vibratoDelay.load() : 0.f;
-        vibratoFade_ = pitch_ != nullptr
-                           ? juce::jmax(0.001f, pitch_->vibratoFade.load())
-                           : 0.2f;
-        vibratoPhase_ = 0.0;
-        vibratoAge_ = 0.0;
-        aftertouch_ = 0.f;
-        velocity_ = velocity;
-        pitchCounter_ = 0;
-        pitchMul_ = 1.0;
+        // Velocity is part of the performance, not just a sample selector.
+        // Soft playing must be quieter, not only darker. `velSens` lets the
+        // player choose how much MIDI velocity controls loudness.
+        velocity_ = juce::jlimit(0.f, 1.f, velocity);
+        const float velSens = perf_ != nullptr
+                                  ? juce::jlimit(0.f, 1.f,
+                                                 perf_->velocitySensitivity.load())
+                                  : 0.65f;
+        velocityGain_ = (1.f - velSens)
+                        + velSens * std::pow(velocity_, 1.35f);
 
         std::fprintf(stderr,
                      "[ezorq] nota %d vel=%d -> %s root=%d cents=%+.0f "
@@ -927,30 +844,23 @@ struct OrqVoice : juce::SynthesiserVoice
         pos_ = current_->onset;
         active_ = true;
         releasing_ = false;
-        // ADSR: attack ramps 0→1 linearly, decay settles exponentially on
-        // the sustain level, release fades from wherever the env is. Short
-        // (staccato) programs override the sustain target to 0 with a fast
-        // tau — the recording dies like a real staccato take.
+        // Only a short attack fade-in and the release are applied. The
+        // recording keeps its own natural decay, vibrato and dynamics; a
+        // synthetic sustain/decay on top of a real orchestral take is what
+        // made the instrument sound like a synthesiser.
         if (adsr_ != nullptr)
         {
             const float atk = juce::jmax(0.001f, (*adsr_)[0].load());
-            const float dec = juce::jmax(0.005f, (*adsr_)[1].load());
-            const float sus = juce::jlimit(0.f, 1.f, (*adsr_)[2].load());
-            const float rel = juce::jmax(0.005f, (*adsr_)[3].load());
+            const float rel = juce::jmax(0.005f, (*adsr_)[1].load());
             env_ = 0.f;
-            envPhase_ = 0; // attack
+            attacking_ = true;
             atkRate_ = 1.f / (atk * (float) sampleRate_);
-            decCoef_ = std::exp(-1.0 / (dec * 0.35 * sampleRate_));
-            susTarget_ = current_->shortMode ? 0.f : sus;
-            shortCoef_ = current_->shortMode
-                             ? std::exp(-1.0 / (0.15 * sampleRate_))
-                             : 1.0f;
             releaseCoef_ = std::exp(-1.0 / (rel * sampleRate_));
         }
         else
         {
             env_ = 1.0;
-            envPhase_ = 2; // straight sustain
+            attacking_ = false;
             releaseCoef_ =
                 std::exp(-1.0 / (0.08 * juce::jmax(1.0, sampleRate_)));
         }
@@ -989,32 +899,17 @@ struct OrqVoice : juce::SynthesiserVoice
 
     void pitchWheelMoved(int newValue) override
     {
-        if (pitch_ != nullptr)
-            pitch_->pitchBend.store(
+        if (perf_ != nullptr)
+            perf_->pitchBend.store(
                 juce::jlimit(-1.f, 1.f, (float) (newValue - 8192) / 8192.f));
     }
 
     void controllerMoved(int controller, int newValue) override
     {
-        if (pitch_ == nullptr)
+        if (perf_ == nullptr || controller != 11)
             return;
-        const float norm = juce::jlimit(0.f, 1.f, (float) newValue / 127.f);
-        if (controller == 1)
-            pitch_->modWheel.store(norm);
-        else if (controller == 11)
-            pitch_->expression.store(norm);
-    }
-
-    void aftertouchChanged(int newAftertouchValue) override
-    {
-        aftertouch_ = juce::jlimit(
-            0.f, 1.f, (float) newAftertouchValue / 127.f);
-    }
-
-    void channelPressureChanged(int newChannelPressureValue) override
-    {
-        aftertouch_ = juce::jlimit(
-            0.f, 1.f, (float) newChannelPressureValue / 127.f);
+        perf_->expression.store(
+            juce::jlimit(0.f, 1.f, (float) newValue / 127.f));
     }
 
     bool isVoiceActive() const override { return active_; }
@@ -1038,30 +933,16 @@ struct OrqVoice : juce::SynthesiserVoice
         // doesn't end abruptly. This is how a wind player runs out of air.
         const int fadeStart = juce::jmax(0, len - (int) sampleRate_);
 
+        // Pitch bend is the only pitch gesture. Fixed ±2 semitones, sampled
+        // once per block: no synthetic vibrato or pitch envelope fighting
+        // the recorded performance.
+        const double bendSemis = perf_ != nullptr
+                                     ? perf_->pitchBend.load() * 2.0
+                                     : 0.0;
+        const double ratioNow = ratio_ * std::exp2(bendSemis / 12.0);
+
         for (int i = 0; i < numSamples; ++i)
         {
-            // Pitch modulation runs at control rate (~6 kHz at 48 kHz).
-            // Expensive pow/sin calls stay out of the per-sample path.
-            if (glideProgress_ < 1.0)
-                glideProgress_ = juce::jmin(1.0,
-                                            glideProgress_ + glideInc_);
-            if (pitchEnvPhase_ < 1.0)
-                pitchEnvPhase_ = juce::jmin(1.0,
-                                            pitchEnvPhase_ + pitchEnvInc_);
-            vibratoAge_ += 1.0 / sampleRate_;
-            vibratoPhase_ += (pitch_ != nullptr
-                                  ? pitch_->vibratoRate.load()
-                                  : 5.f)
-                             / sampleRate_;
-            if (vibratoPhase_ >= 1.0)
-                vibratoPhase_ -= 1.0;
-            if (--pitchCounter_ <= 0)
-            {
-                pitchCounter_ = 8;
-                updatePitchModulation();
-            }
-            const double ratioNow = glideCurrent_ * pitchMul_;
-
             int ip = (int) pos_;
             // Sustain: while held, wrap back a whole-period length instead
             // of running off the end of the recording.
@@ -1089,24 +970,22 @@ struct OrqVoice : juce::SynthesiserVoice
             if (ip >= fadeStart)
                 tail = (float) (len - ip) / (float) (len - fadeStart);
             sm *= tail;
-            sm *= env_ * lvl;
+            sm *= env_ * lvl * velocityGain_;
             for (int c = 0; c < out.getNumChannels(); ++c)
                 out.addSample(c, startSample + i, sm);
             pos_ += ratioNow;
-            // Envelope advance (attack → decay/sustain; release fade).
-            if (envPhase_ == 0)
+            // Only two envelope edges: a short attack to avoid a click and
+            // the release when the key is lifted. The recording itself
+            // supplies decay, sustain and vibrato.
+            if (attacking_)
             {
                 env_ += atkRate_;
                 if (env_ >= 1.f)
                 {
                     env_ = 1.f;
-                    envPhase_ = 1;
+                    attacking_ = false;
                 }
             }
-            else if (envPhase_ == 1)
-                env_ = susTarget_ + (env_ - susTarget_) * decCoef_;
-            if (shortCoef_ < 1.f)
-                env_ *= shortCoef_;
             if (releasing_)
                 env_ *= releaseCoef_;
             if (env_ < 0.0005)
@@ -1117,83 +996,6 @@ struct OrqVoice : juce::SynthesiserVoice
                 break;
             }
         }
-    }
-
-private:
-    void updatePitchModulation()
-    {
-        // Pitch envelope: starts at the offset and settles to the true
-        // note. Curve < 0 scoops quickly then eases; > 0 accelerates into
-        // the note. This is the "pitch acceleration" control.
-        const float envDepth = pitch_ != nullptr
-                                   ? pitch_->pitchEnvDepth.load()
-                                   : pitchEnvDepth_;
-        const float envCurve = pitch_ != nullptr
-                                   ? pitch_->pitchEnvCurve.load()
-                                   : pitchEnvCurve_;
-        if (pitch_ != nullptr)
-            pitchEnvInc_ = 1.0
-                           / ((double) juce::jmax(0.005f,
-                                                  pitch_->pitchEnvTime.load())
-                              * sampleRate_);
-        double envSemis = 0.0;
-        if (pitchEnvPhase_ < 1.0 && std::abs(envDepth) > 0.0001f)
-        {
-            const double curveExp = std::exp2((double) envCurve * 2.0);
-            const double settled = 1.0 - std::pow(pitchEnvPhase_, curveExp);
-            envSemis = (double) envDepth * settled;
-        }
-
-        // Glide: interpolate between the previous note and the target.
-        if (pitch_ != nullptr)
-            glideInc_ = 1.0
-                        / ((double) juce::jmax(0.001f, pitch_->glide.load())
-                           * sampleRate_);
-        if (glideProgress_ < 1.0)
-        {
-            const float curve = pitch_ != nullptr
-                                    ? pitch_->glideCurve.load()
-                                    : 0.f;
-            const double curved =
-                std::pow(glideProgress_, std::exp2((double) curve * 2.0));
-            glideCurrent_ =
-                glideStart_ + (glideTarget_ - glideStart_) * curved;
-        }
-        else
-            glideCurrent_ = glideTarget_;
-
-        // Vibrato: delayed fade-in, scaled by mod wheel and pressure.
-        double vibSemis = 0.0;
-        if (pitch_ != nullptr)
-        {
-            const float depthCents = pitch_->vibratoDepth.load();
-            if (depthCents > 0.001f)
-            {
-                const double delay =
-                    juce::jmax(0.f, pitch_->vibratoDelay.load());
-                const double fade =
-                    juce::jmax(0.001f, pitch_->vibratoFade.load());
-                const double fadeIn = juce::jlimit(
-                    0.0, 1.0, (vibratoAge_ - delay) / fade);
-                const double expressive =
-                    1.0 + 1.5 * pitch_->modWheel.load() + 0.5 * aftertouch_;
-                vibSemis = (double) depthCents / 100.0 * fadeIn
-                           * expressive
-                           * std::sin(juce::MathConstants<double>::twoPi
-                                      * vibratoPhase_);
-            }
-        }
-
-        const double bend = pitch_ != nullptr
-                                ? pitch_->pitchBend.load()
-                                      * pitch_->bendRange.load()
-                                : 0.0;
-        const double velPitch = pitch_ != nullptr
-                                    ? (velocity_ * 2.f - 1.f)
-                                          * pitch_->velocityPitch.load()
-                                          / 100.0
-                                    : 0.0;
-        pitchMul_ = std::exp2((bend + envSemis + vibSemis + velPitch) / 12.0);
     }
 
 public:
@@ -1259,14 +1061,14 @@ public:
 public:
     void bind(TableRef* tables, const std::atomic<float>* level,
               std::atomic<std::uint64_t>* mask,
-              const std::array<std::atomic<float>, 4>* adsr = nullptr,
-              PitchParams* pitch = nullptr)
+              const std::array<std::atomic<float>, 2>* adsr = nullptr,
+              PerformanceParams* perf = nullptr)
     {
         tables_ = tables;
         level_ = level;
         mask_ = mask;
         adsr_ = adsr;
-        pitch_ = pitch;
+        perf_ = perf;
     }
 
 private:
@@ -1284,27 +1086,17 @@ private:
     double pos_ = 0.0, ratio_ = 1.0;
     int loopLen_ = 0, loopEnd_ = 0;
     float env_ = 1.0f, releaseCoef_ = 0.999f;
-    float atkRate_ = 0.f, decCoef_ = 0.999f, susTarget_ = 1.f;
-    float shortCoef_ = 1.f;
-    int envPhase_ = 2; // 0 attack, 1 decay/sustain, 2 plain
-    const std::array<std::atomic<float>, 4>* adsr_ = nullptr;
+    float atkRate_ = 0.f;
+    bool attacking_ = false;
+    const std::array<std::atomic<float>, 2>* adsr_ = nullptr;
     float stacDecay_ = 1.0f;
     TableRef* tables_ = nullptr;
     const std::atomic<float>* level_ = nullptr;
     std::atomic<std::uint64_t>* mask_ = nullptr;
-    PitchParams* pitch_ = nullptr;
+    PerformanceParams* perf_ = nullptr;
 
-    // Portamento / pitch state.
-    double glideStart_ = 1.0, glideTarget_ = 1.0, glideCurrent_ = 1.0;
-    double glideProgress_ = 1.0, glideInc_ = 1.0;
-    double pitchEnvPhase_ = 1.0, pitchEnvInc_ = 0.0;
-    float pitchEnvDepth_ = 0.f, pitchEnvTime_ = 0.2f, pitchEnvCurve_ = 0.f;
-    double vibratoPhase_ = 0.0, vibratoAge_ = 0.0;
-    float vibratoRate_ = 5.f, vibratoDepth_ = 0.f;
-    float vibratoDelay_ = 0.15f, vibratoFade_ = 0.25f;
-    float aftertouch_ = 0.f, velocity_ = 0.8f;
-    double pitchMul_ = 1.0;
-    int pitchCounter_ = 0;
+    float velocity_ = 0.8f;
+    float velocityGain_ = 1.f;
     SndList local_;
     Snd current_;
     int note_ = 60;
@@ -1330,6 +1122,13 @@ public:
         return loadedProgram_.load(std::memory_order_relaxed)
                == pendingProgram_.load(std::memory_order_relaxed);
     }
+
+    // Editors can outlive their processor if the host destroys the plugin
+    // instance before the native window (project switches do exactly that).
+    // The token is independent of the processor allocation, so a timer or a
+    // queued parameter callback can check it without touching freed memory.
+    std::shared_ptr<std::atomic<bool>> lifeToken() const { return life_; }
+
     EzOrqProcessor()
         : AudioProcessor(BusesProperties().withOutput(
               "Output", juce::AudioChannelSet::stereo(), true))
@@ -1371,77 +1170,36 @@ public:
             juce::ParameterID{"rel", 1}, u8("Release"),
             juce::NormalisableRange<float>(0.01f, 4.f, 0.01f, 0.3f), 0.15f);
         addParameter(rel_);
-        dec_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"dec", 1}, u8("Decay"),
-            juce::NormalisableRange<float>(0.01f, 3.f, 0.01f, 0.4f), 0.35f);
-        addParameter(dec_);
-        sus_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"sus", 1}, u8("Sustain"),
-            juce::NormalisableRange<float>(0.f, 1.f, 0.01f), 0.85f);
-        addParameter(sus_);
-        mono_ = new juce::AudioParameterBool(
-            juce::ParameterID{"mono", 1}, u8("Mono / glide"), false);
-        addParameter(mono_);
-
-        // ---- Pitch Lab: every control is an automatable parameter, so a
-        // DAW can map it to hardware, draw envelopes, or record gestures. ----
-        bendRange_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"bend", 1}, u8("Rango de bend"),
-            juce::NormalisableRange<float>(0.f, 24.f, 0.1f), 2.f);
-        addParameter(bendRange_);
-        glide_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"glide", 1}, u8("Portamento"),
-            juce::NormalisableRange<float>(0.f, 2.f, 0.001f, 0.45f), 0.f);
-        addParameter(glide_);
-        glideCurve_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"gcurve", 1}, u8("Curva de glide"),
-            juce::NormalisableRange<float>(-1.f, 1.f, 0.01f), 0.f);
-        addParameter(glideCurve_);
-        pitchEnv_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"penv", 1}, u8("Profundidad pitch"),
-            juce::NormalisableRange<float>(-24.f, 24.f, 0.1f), 0.f);
-        addParameter(pitchEnv_);
-        pitchTime_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"ptime", 1}, u8("Tiempo pitch"),
-            juce::NormalisableRange<float>(0.005f, 3.f, 0.001f, 0.4f),
-            0.2f);
-        addParameter(pitchTime_);
-        pitchCurve_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"pcurve", 1}, u8("Aceleración pitch"),
-            juce::NormalisableRange<float>(-1.f, 1.f, 0.01f), 0.f);
-        addParameter(pitchCurve_);
-        vibratoRate_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"vrate", 1}, u8("Velocidad vibrato"),
-            juce::NormalisableRange<float>(0.1f, 12.f, 0.01f, 0.5f), 5.f);
-        addParameter(vibratoRate_);
-        vibratoDepth_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"vdepth", 1}, u8("Profundidad vibrato"),
-            juce::NormalisableRange<float>(0.f, 100.f, 0.1f), 0.f);
-        addParameter(vibratoDepth_);
-        vibratoDelay_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"vdelay", 1}, u8("Retardo vibrato"),
-            juce::NormalisableRange<float>(0.f, 2.f, 0.001f, 0.5f), 0.15f);
-        addParameter(vibratoDelay_);
-        vibratoFade_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"vfade", 1}, u8("Entrada vibrato"),
-            juce::NormalisableRange<float>(0.005f, 2.f, 0.001f, 0.5f),
-            0.25f);
-        addParameter(vibratoFade_);
-        velocityPitch_ = new juce::AudioParameterFloat(
-            juce::ParameterID{"v2p", 1}, u8("Velocidad → pitch"),
-            juce::NormalisableRange<float>(-50.f, 50.f, 0.1f), 0.f);
-        addParameter(velocityPitch_);
+        // ---- Orchestral controls. Everything here maps to a real
+        // performance decision: loudness, bow/breath force, room, and the
+        // two envelope edges that prevent clicks. No modulation effects. ----
+        velSens_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"vel", 1}, u8("Sensibilidad a velocidad"),
+            juce::NormalisableRange<float>(0.f, 100.f, 0.1f), 65.f);
+        addParameter(velSens_);
         expression_ = new juce::AudioParameterFloat(
             juce::ParameterID{"expr", 1}, u8("Expresión"),
             juce::NormalisableRange<float>(0.f, 1.f, 0.001f), 1.f);
         addParameter(expression_);
+        reverbMix_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"rmix", 1}, u8("Reverb"),
+            juce::NormalisableRange<float>(0.f, 1.f, 0.001f), 0.18f);
+        addParameter(reverbMix_);
+        reverbSize_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"rsize", 1}, u8("Tamaño de sala"),
+            juce::NormalisableRange<float>(0.f, 1.f, 0.001f), 0.68f);
+        addParameter(reverbSize_);
+        reverbDamp_ = new juce::AudioParameterFloat(
+            juce::ParameterID{"rdamp", 1}, u8("Absorción"),
+            juce::NormalisableRange<float>(0.f, 1.f, 0.001f), 0.38f);
+        addParameter(reverbDamp_);
 
         synth_.addSound(new AnySound());
         for (int v = 0; v < 16; ++v)
         {
             auto* voice = new OrqVoice();
             voice->bind(&tableRef_, &voiceLevel_, &activeMask_, &adsr_,
-                        &pitch_);
+                        &perf_);
             synth_.addVoice(voice);
         }
         {
@@ -1450,8 +1208,8 @@ public:
         }
         loader_ = std::thread([this] { loaderLoop(); });
 
-        // Default to the verified flute program — set on the PARAM too, or
-        // the first mismatch would load whatever sorts first. Tests can
+        // Default to the string section (the heart of an orchestra), with
+        // the flute as a fallback for libraries without violins. Tests can
         // override with setProbeProgram().
         const int probeIdx = g_probeProgram.load(std::memory_order_relaxed);
         bool chosen = false;
@@ -1462,6 +1220,21 @@ public:
                 program_->convertTo0to1((float) probeIdx));
             chosen = true;
         }
+        auto chooseByName = [&](const juce::String& target) {
+            for (int i = 0; i < names.size(); ++i)
+                if (names[i] == target)
+                {
+                    pendingProgram_.store(i, std::memory_order_relaxed);
+                    program_->setValueNotifyingHost(
+                        program_->convertTo0to1((float) i));
+                    return true;
+                }
+            return false;
+        };
+        if (! chosen)
+            chosen = chooseByName("Cuerdas_Violins_Ensemble_Arco");
+        if (! chosen)
+            chosen = chooseByName("Cuerdas_Violins_Arco");
         if (! chosen)
             for (int i = 0; i < names.size(); ++i)
                 if (names[i].containsIgnoreCase("Flute")
@@ -1480,6 +1253,8 @@ public:
     std::atomic<int> loadedProgram_ { -1 };
     std::atomic<int> pendingProgram_ { 0 };
     std::atomic<bool> loading_ { false };
+    std::shared_ptr<std::atomic<bool>> life_
+        = std::make_shared<std::atomic<bool>>(true);
     std::atomic<float> voiceLevel_ { 0.9f };
     std::atomic<std::uint64_t> activeMask_ { 0 };
     std::atomic<int> rangeLo_ { -1 };
@@ -1496,6 +1271,8 @@ public:
 
     ~EzOrqProcessor() override
     {
+        if (life_ != nullptr)
+            life_->store(false, std::memory_order_release);
         {
             juce::SpinLock::ScopedLockType lk(liveLock());
             std::erase(liveList(), this);
@@ -1575,31 +1352,20 @@ public:
     juce::AudioParameterFloat* lvlParam() { return lvl_; }
     juce::AudioParameterFloat* atkParam() { return atk_; }
     juce::AudioParameterFloat* relParam() { return rel_; }
-    juce::AudioParameterFloat* decParam() { return dec_; }
-    juce::AudioParameterFloat* susParam() { return sus_; }
-    juce::AudioParameterFloat* bendRangeParam() { return bendRange_; }
-    juce::AudioParameterFloat* glideParam() { return glide_; }
-    juce::AudioParameterFloat* glideCurveParam() { return glideCurve_; }
-    juce::AudioParameterFloat* pitchEnvParam() { return pitchEnv_; }
-    juce::AudioParameterFloat* pitchTimeParam() { return pitchTime_; }
-    juce::AudioParameterFloat* pitchCurveParam() { return pitchCurve_; }
-    juce::AudioParameterFloat* vibratoRateParam() { return vibratoRate_; }
-    juce::AudioParameterFloat* vibratoDepthParam() { return vibratoDepth_; }
-    juce::AudioParameterFloat* vibratoDelayParam() { return vibratoDelay_; }
-    juce::AudioParameterFloat* vibratoFadeParam() { return vibratoFade_; }
-    juce::AudioParameterFloat* velocityPitchParam() { return velocityPitch_; }
+    juce::AudioParameterFloat* velSensParam() { return velSens_; }
     juce::AudioParameterFloat* expressionParam() { return expression_; }
-    juce::AudioParameterBool* monoParam() { return mono_; }
+    juce::AudioParameterFloat* reverbMixParam() { return reverbMix_; }
+    juce::AudioParameterFloat* reverbSizeParam() { return reverbSize_; }
+    juce::AudioParameterFloat* reverbDampParam() { return reverbDamp_; }
     juce::File programsFolder() const
     {
         const auto dirs = programsDirs();
         return dirs.empty() ? juce::File{} : dirs.front();
     }
-    float midiBend() const { return pitch_.pitchBend.load(); }
-    float midiMod() const { return pitch_.modWheel.load(); }
+    float midiBend() const { return perf_.pitchBend.load(); }
     float midiExpression() const
     {
-        return pitch_.expression.load();
+        return perf_.expression.load();
     }
 
 private:
@@ -1617,11 +1383,13 @@ private:
     void prepareToPlay(double sr, int) override
     {
         synth_.setCurrentPlaybackSampleRate(sr);
+        reverb_.setSampleRate(sr > 0.0 ? sr : 48000.0);
+        limiterGain_ = 1.f;
         // Decoding must NEVER run on the UI/audio threads (a program is
         // tens of MB of WAV): the loader thread does it.
         requestLoad(pendingProgram_.load());
     }
-    void releaseResources() override {}
+    void releaseResources() override { reverb_.reset(); }
 
     bool isBusesLayoutSupported(const BusesLayout& l) const override
     {
@@ -1646,64 +1414,89 @@ private:
         if (want != loadedProgram_.load(std::memory_order_relaxed))
             requestLoad(want);
 
-        // MIDI performance controllers. CC1 = mod wheel (vibrato), CC11 =
-        // expression (level). Pitch-bend range stays a host parameter.
+        // MIDI performance controllers. CC1 (mod wheel) and CC11
+        // (expression) both control orchestral dynamics; pitch wheel is a
+        // fixed ±2 semitone bend. No CC is mapped to a modulation effect.
         for (const auto metadata : midi)
         {
             const auto m = metadata.getMessage();
             if (m.isController())
             {
-                const float norm = (float) m.getControllerValue() / 127.f;
-                if (m.getControllerNumber() == 1)
-                    pitch_.modWheel.store(norm, std::memory_order_relaxed);
-                else if (m.getControllerNumber() == 11)
-                    pitch_.expression.store(norm,
-                                            std::memory_order_relaxed);
+                const auto cc = m.getControllerNumber();
+                if (cc == 1 || cc == 11)
+                {
+                    const float norm =
+                        juce::jlimit(0.f, 1.f,
+                                     (float) m.getControllerValue() / 127.f);
+                    perf_.expression.store(norm, std::memory_order_relaxed);
+                }
             }
             else if (m.isPitchWheel())
-                pitch_.pitchBend.store(
+                perf_.pitchBend.store(
                     juce::jlimit(-1.f, 1.f,
                                  (float) (m.getPitchWheelValue() - 8192)
                                      / 8192.f),
                     std::memory_order_relaxed);
         }
 
-        pitch_.bendRange.store(bendRange_->get(), std::memory_order_relaxed);
-        pitch_.glide.store(glide_->get(), std::memory_order_relaxed);
-        pitch_.glideCurve.store(glideCurve_->get(),
-                                std::memory_order_relaxed);
-        pitch_.pitchEnvDepth.store(pitchEnv_->get(),
-                                   std::memory_order_relaxed);
-        pitch_.pitchEnvTime.store(pitchTime_->get(),
-                                  std::memory_order_relaxed);
-        pitch_.pitchEnvCurve.store(pitchCurve_->get(),
-                                   std::memory_order_relaxed);
-        pitch_.vibratoRate.store(vibratoRate_->get(),
-                                 std::memory_order_relaxed);
-        pitch_.vibratoDepth.store(vibratoDepth_->get(),
-                                  std::memory_order_relaxed);
-        pitch_.vibratoDelay.store(vibratoDelay_->get(),
-                                  std::memory_order_relaxed);
-        pitch_.vibratoFade.store(vibratoFade_->get(),
-                                 std::memory_order_relaxed);
-        pitch_.velocityPitch.store(velocityPitch_->get(),
-                                   std::memory_order_relaxed);
-        pitch_.mono.store(mono_->get(), std::memory_order_relaxed);
-        synth_.setMono(mono_->get());
-
+        perf_.velocitySensitivity.store(velSens_->get() / 100.f,
+                                        std::memory_order_relaxed);
         const float expr = juce::jlimit(
             0.f, 1.f, expression_->get()
-                          * pitch_.expression.load(std::memory_order_relaxed));
+                          * perf_.expression.load(std::memory_order_relaxed));
         voiceLevel_.store(juce::jmax(0.f, lvl_->get()) * expr,
                           std::memory_order_relaxed);
         adsr_[0].store(atk_->get(), std::memory_order_relaxed);
-        adsr_[1].store(dec_->get(), std::memory_order_relaxed);
-        adsr_[2].store(sus_->get(), std::memory_order_relaxed);
-        adsr_[3].store(rel_->get(), std::memory_order_relaxed);
+        adsr_[1].store(rel_->get(), std::memory_order_relaxed);
         synth_.renderNextBlock(buffer, midi, 0, buffer.getNumSamples());
+
+        // ---- Orchestral room. This is a real hall reverb, not a
+        // modulation effect: it restores the space the close samples were
+        // recorded without. ----
+        const float mix = juce::jlimit(0.f, 1.f, reverbMix_->get());
+        if (mix > 0.0001f && buffer.getNumChannels() > 0)
+        {
+            juce::Reverb::Parameters rp;
+            rp.roomSize = juce::jlimit(0.f, 1.f, reverbSize_->get());
+            rp.damping = juce::jlimit(0.f, 1.f, reverbDamp_->get());
+            rp.wetLevel = mix;
+            rp.dryLevel = 1.f - 0.35f * mix;
+            rp.width = 1.f;
+            rp.freezeMode = 0.f;
+            reverb_.setParameters(rp);
+            if (buffer.getNumChannels() >= 2)
+                reverb_.processStereo(buffer.getWritePointer(0),
+                                      buffer.getWritePointer(1),
+                                      buffer.getNumSamples());
+            else
+                reverb_.processMono(buffer.getWritePointer(0),
+                                    buffer.getNumSamples());
+        }
+
+        // Transparent peak limiter: chords and reverb tails must never
+        // hard-clip the interface. Instant attack, slow release, no
+        // waveshaping — this is safety headroom, not distortion.
+        const int n = buffer.getNumSamples();
+        const int channels = buffer.getNumChannels();
+        for (int i = 0; i < n; ++i)
+        {
+            float peak = 0.f;
+            for (int c = 0; c < channels; ++c)
+                peak = juce::jmax(peak,
+                                  std::abs(buffer.getSample(c, i)));
+            const float target = peak > 0.98f ? 0.98f / peak : 1.f;
+            if (target < limiterGain_)
+                limiterGain_ = target;
+            else
+                limiterGain_ += (1.f - limiterGain_) * 0.0005f;
+            limiterGain_ = juce::jlimit(0.f, 1.f, limiterGain_);
+            for (int c = 0; c < channels; ++c)
+                buffer.setSample(c, i,
+                                 buffer.getSample(c, i) * limiterGain_);
+        }
     }
 
-    // ---- state: program index + level (ADSR live per block) ----
+    // ---- state: program name + orchestral controls ----
     void getStateInformation(juce::MemoryBlock& dest) override
     {
         juce::XmlElement x("EZORQ");
@@ -1712,21 +1505,11 @@ private:
         x.setAttribute("lvl", lvl_->get());
         x.setAttribute("atk", atk_->get());
         x.setAttribute("rel", rel_->get());
-        x.setAttribute("dec", dec_->get());
-        x.setAttribute("sus", sus_->get());
-        x.setAttribute("mono", (int) (mono_->get() ? 1 : 0));
-        x.setAttribute("bend", bendRange_->get());
-        x.setAttribute("glide", glide_->get());
-        x.setAttribute("gcurve", glideCurve_->get());
-        x.setAttribute("penv", pitchEnv_->get());
-        x.setAttribute("ptime", pitchTime_->get());
-        x.setAttribute("pcurve", pitchCurve_->get());
-        x.setAttribute("vrate", vibratoRate_->get());
-        x.setAttribute("vdepth", vibratoDepth_->get());
-        x.setAttribute("vdelay", vibratoDelay_->get());
-        x.setAttribute("vfade", vibratoFade_->get());
-        x.setAttribute("v2p", velocityPitch_->get());
+        x.setAttribute("vel", velSens_->get());
         x.setAttribute("expr", expression_->get());
+        x.setAttribute("rmix", reverbMix_->get());
+        x.setAttribute("rsize", reverbSize_->get());
+        x.setAttribute("rdamp", reverbDamp_->get());
         copyXmlToBinary(x, dest);
     }
     void setStateInformation(const void* data, int size) override
@@ -1737,29 +1520,31 @@ private:
         auto set = [](auto* p, double v) {
             p->setValueNotifyingHost(p->convertTo0to1((float) v));
         };
+
+        // Prefer the program NAME. The library gained violins, so old
+        // project files that stored only an index would otherwise load the
+        // wrong instrument. The index remains a fallback for legacy files.
+        int programIndex = x->getIntAttribute("prog", 0);
+        const auto savedName = x->getStringAttribute("progname");
+        if (savedName.isNotEmpty())
+        {
+            const int named = program_->choices.indexOf(savedName);
+            if (named >= 0)
+                programIndex = named;
+        }
         program_->setValueNotifyingHost(program_->convertTo0to1(
             (float) juce::jlimit(
                 0, juce::jmax(0, (int) program_->choices.size() - 1),
-                x->getIntAttribute("prog", 0))));
+                programIndex)));
+
         set(lvl_, x->getDoubleAttribute("lvl", 1.0));
         set(atk_, x->getDoubleAttribute("atk", 0.0));
         set(rel_, x->getDoubleAttribute("rel", 0.15));
-        set(dec_, x->getDoubleAttribute("dec", 0.35));
-        set(sus_, x->getDoubleAttribute("sus", 0.85));
-        mono_->setValueNotifyingHost(mono_->convertTo0to1(
-            (float) x->getIntAttribute("mono", 0)));
-        set(bendRange_, x->getDoubleAttribute("bend", 2.0));
-        set(glide_, x->getDoubleAttribute("glide", 0.0));
-        set(glideCurve_, x->getDoubleAttribute("gcurve", 0.0));
-        set(pitchEnv_, x->getDoubleAttribute("penv", 0.0));
-        set(pitchTime_, x->getDoubleAttribute("ptime", 0.2));
-        set(pitchCurve_, x->getDoubleAttribute("pcurve", 0.0));
-        set(vibratoRate_, x->getDoubleAttribute("vrate", 5.0));
-        set(vibratoDepth_, x->getDoubleAttribute("vdepth", 0.0));
-        set(vibratoDelay_, x->getDoubleAttribute("vdelay", 0.15));
-        set(vibratoFade_, x->getDoubleAttribute("vfade", 0.25));
-        set(velocityPitch_, x->getDoubleAttribute("v2p", 0.0));
+        set(velSens_, x->getDoubleAttribute("vel", 65.0));
         set(expression_, x->getDoubleAttribute("expr", 1.0));
+        set(reverbMix_, x->getDoubleAttribute("rmix", 0.18));
+        set(reverbSize_, x->getDoubleAttribute("rsize", 0.68));
+        set(reverbDamp_, x->getDoubleAttribute("rdamp", 0.38));
     }
 
     juce::AudioProcessorEditor* createEditor() override;
@@ -2126,26 +1911,18 @@ private:
     juce::AudioParameterFloat* lvl_ = nullptr;
     juce::AudioParameterFloat* atk_ = nullptr;
     juce::AudioParameterFloat* rel_ = nullptr;
-    juce::AudioParameterFloat* dec_ = nullptr;
-    juce::AudioParameterFloat* sus_ = nullptr;
-    std::array<std::atomic<float>, 4> adsr_ { { 0.f, 0.35f, 0.85f, 0.15f } };
+    std::array<std::atomic<float>, 2> adsr_ { { 0.f, 0.15f } };
 
-    PitchParams pitch_;
-    OrqSynthesiser synth_;
+    PerformanceParams perf_;
+    juce::Synthesiser synth_;
     TableRef tableRef_;
-    juce::AudioParameterBool* mono_ = nullptr;
-    juce::AudioParameterFloat* bendRange_ = nullptr;
-    juce::AudioParameterFloat* glide_ = nullptr;
-    juce::AudioParameterFloat* glideCurve_ = nullptr;
-    juce::AudioParameterFloat* pitchEnv_ = nullptr;
-    juce::AudioParameterFloat* pitchTime_ = nullptr;
-    juce::AudioParameterFloat* pitchCurve_ = nullptr;
-    juce::AudioParameterFloat* vibratoRate_ = nullptr;
-    juce::AudioParameterFloat* vibratoDepth_ = nullptr;
-    juce::AudioParameterFloat* vibratoDelay_ = nullptr;
-    juce::AudioParameterFloat* vibratoFade_ = nullptr;
-    juce::AudioParameterFloat* velocityPitch_ = nullptr;
+    juce::Reverb reverb_;
+    float limiterGain_ = 1.f;
+    juce::AudioParameterFloat* velSens_ = nullptr;
     juce::AudioParameterFloat* expression_ = nullptr;
+    juce::AudioParameterFloat* reverbMix_ = nullptr;
+    juce::AudioParameterFloat* reverbSize_ = nullptr;
+    juce::AudioParameterFloat* reverbDamp_ = nullptr;
 };
 
 // ---- Editor: professional orchestral instrument UI ------------------------
@@ -2452,20 +2229,22 @@ private:
     std::function<void()> onDragStart_, onDragEnd_;
 
     friend class EzOrqEditor;
-    friend class PitchLab;
     friend class EnvelopeCanvas;
 };
 
-// Interactive pitch gesture. Drag in the plot to set depth (vertical) and
-// duration (horizontal). The result is written to host parameters, so it
-// can be automated or mapped exactly like the knobs.
-class PitchLab : public juce::Component
+static juce::String uiText(const char* s)
+{
+    return juce::String::fromUTF8(s);
+}
+
+// Orchestral hall visual. The old Pitch Lab plotted modulation gestures;
+// this plots the space around the instrument instead: a source on stage,
+// early reflections and a decaying tail. Values come from the reverb
+// parameters, so the drawing follows automation.
+class RoomView : public juce::Component
 {
 public:
-    explicit PitchLab(ezorq::EzOrqProcessor& proc) : proc_(proc)
-    {
-        setMouseCursor(juce::MouseCursor::CrosshairCursor);
-    }
+    explicit RoomView(ezorq::EzOrqProcessor& proc) : proc_(proc) {}
 
     void paint(juce::Graphics& g) override
     {
@@ -2476,224 +2255,158 @@ public:
         g.drawRoundedRectangle(r, 7.f, 1.f);
 
         auto plot = getPlot();
-        const float x0 = plot.getX();
-        const float x1 = plot.getRight();
-        const float y0 = plot.getY();
-        const float y1 = plot.getBottom();
+        const float mix = proc_.reverbMixParam()->get();
+        const float size = proc_.reverbSizeParam()->get();
+        const float damp = proc_.reverbDampParam()->get();
 
-        // Grid.
-        g.setColour(ui::line.withAlpha(0.55f));
-        for (int semi = -24; semi <= 24; semi += 12)
+        // Simple stage perspective: a floor and a back wall. It gives the
+        // controls a musical reference instead of a synth-style graph.
+        g.setColour(ui::line.withAlpha(0.45f));
+        for (int i = 1; i <= 5; ++i)
         {
-            const float y = yForDepth((float) semi);
-            g.drawHorizontalLine((int) std::round(y), x0, x1);
-            g.setFont(juce::FontOptions(8.5f));
-            g.setColour(ui::muted.withAlpha(0.65f));
-            g.drawText(juce::String(semi > 0 ? "+" : "") + juce::String(semi),
-                       (int) x0 - 23, (int) y - 7, 20, 14,
-                       juce::Justification::centredRight);
-            g.setColour(ui::line.withAlpha(0.55f));
+            const float y = plot.getY() + plot.getHeight() * i / 6.f;
+            g.drawHorizontalLine((int) y, plot.getX(), plot.getRight());
         }
-        const float zeroY = yForDepth(0.f);
-        g.setColour(ui::muted.withAlpha(0.55f));
-        g.drawHorizontalLine((int) std::round(zeroY), x0, x1);
-        for (float t : { 0.005f, 0.02f, 0.05f, 0.1f, 0.2f, 0.5f, 1.f, 2.f, 3.f })
+        for (int i = 1; i < 6; ++i)
         {
-            const float x = xForTime(t);
-            if (x > x1)
-                continue;
-            g.setColour(ui::line.withAlpha(0.30f));
-            g.drawVerticalLine((int) std::round(x), y0, y1);
+            const float x = plot.getX() + plot.getWidth() * i / 6.f;
+            g.drawLine(x, plot.getY(), plot.getX() + plot.getWidth() * 0.5f,
+                       plot.getBottom(), 0.6f);
         }
 
-        const auto depth = proc_.pitchEnvParam()->get();
-        const auto time = proc_.pitchTimeParam()->get();
-        const auto curve = proc_.pitchCurveParam()->get();
-        const auto glide = proc_.glideParam()->get();
-        const auto gcurve = proc_.glideCurveParam()->get();
-        const auto vibDepth = proc_.vibratoDepthParam()->get();
-        const auto vibRate = proc_.vibratoRateParam()->get();
+        const auto source = juce::Point<float>(
+            plot.getX() + plot.getWidth() * 0.20f,
+            plot.getCentreY() + plot.getHeight() * 0.06f);
 
-        // Pitch envelope path.
-        juce::Path env;
-        env.startNewSubPath(x0, yForDepth(depth));
-        for (int i = 1; i <= 80; ++i)
+        // Reverb tail: the number of visible reflections grows with room
+        // size, their opacity with mix, and damping shortens the tail.
+        const int reflections = 3 + juce::roundToInt(size * 7.f);
+        for (int i = 0; i < reflections; ++i)
         {
-            const float t = (float) i / 80.f;
-            const float phase = juce::jlimit(0.f, 1.f, t * time / 3.f);
-            const float settled = 1.f - std::pow(
-                juce::jmax(0.0001f, phase), std::exp2(curve * 2.f));
-            const float semis = depth * settled;
-            const float x = x0 + (xForTime(juce::jmax(0.005f, time)) - x0) * t;
-            env.lineTo(x, yForDepth(semis));
+            const float t = (float) i / (float) juce::jmax(1, reflections - 1);
+            const float radius = plot.getWidth()
+                                 * (0.10f + 0.38f * size)
+                                 * (0.55f + 0.85f * t);
+            const float fade = (1.f - t) * (1.f - 0.55f * damp);
+            g.setColour(ui::gold.withAlpha(0.34f * mix * fade));
+            g.drawEllipse(source.x - radius, source.y - radius * 0.55f,
+                          radius * 2.f, radius * 1.10f, 1.2f);
         }
-        juce::Path fill(env);
-        fill.lineTo(x1, zeroY);
-        fill.lineTo(x0, zeroY);
-        fill.closeSubPath();
-        g.setColour(ui::gold.withAlpha(0.10f));
-        g.fillPath(fill);
+
+        g.setColour(ui::gold.withAlpha(0.18f));
+        g.fillEllipse(source.x - 11.f, source.y - 11.f, 22.f, 22.f);
         g.setColour(ui::gold);
-        g.strokePath(env, juce::PathStrokeType(
-                             2.2f, juce::PathStrokeType::curved,
-                             juce::PathStrokeType::rounded));
+        g.fillEllipse(source.x - 4.f, source.y - 4.f, 8.f, 8.f);
 
-        // Portamento preview (represented as a musical 7-semitone slide).
-        juce::Path glidePath;
-        if (glide > 0.001f)
-        {
-            glidePath.startNewSubPath(x0, yForDepth(7.f));
-            for (int i = 1; i <= 64; ++i)
-            {
-                const float t = (float) i / 64.f;
-                const float curved = std::pow(t, std::exp2(gcurve * 2.f));
-                const float x = x0 + (xForTime(glide) - x0) * t;
-                glidePath.lineTo(x, yForDepth(7.f - 7.f * curved));
-            }
-            g.setColour(ui::mint.withAlpha(0.9f));
-            g.strokePath(glidePath, juce::PathStrokeType(
-                                      1.7f, juce::PathStrokeType::curved,
-                                      juce::PathStrokeType::rounded));
-        }
-        else
-        {
-            g.setColour(ui::mint.withAlpha(0.35f));
-            g.drawHorizontalLine((int) std::round(zeroY), x0, x1);
-        }
-
-        // Vibrato waveform in the lower strip.
-        auto vib = getVibratoStrip();
-        g.setColour(ui::blue.withAlpha(0.12f));
-        g.fillRoundedRectangle(vib, 4.f);
-        juce::Path wave;
-        const float amp = vib.getHeight() * 0.30f
-                          * juce::jlimit(0.f, 1.f, vibDepth / 100.f);
-        wave.startNewSubPath(vib.getX(), vib.getCentreY());
-        for (int i = 0; i <= 160; ++i)
-        {
-            const float t = (float) i / 160.f;
-            wave.lineTo(vib.getX() + t * vib.getWidth(),
-                        vib.getCentreY()
-                            + std::sin(t * juce::MathConstants<float>::twoPi
-                                       * juce::jmax(1.f, vibRate) * 0.55f)
-                                  * amp);
-        }
-        g.setColour(ui::blue.withAlpha(0.9f));
-        g.strokePath(wave, juce::PathStrokeType(
-                               1.2f, juce::PathStrokeType::curved,
-                               juce::PathStrokeType::rounded));
-        g.setColour(ui::muted);
-        g.setFont(juce::FontOptions(8.5f));
-        g.drawText("VIBRATO", vib.getX() + 6, vib.getY(),
-                   vib.getWidth() - 12, (int) vib.getHeight(),
-                   juce::Justification::centredLeft);
-
-        // Handle.
-        const auto handle = juce::Point<float>(
-            xForTime(juce::jmax(0.005f, time)), yForDepth(depth));
-        g.setColour(ui::gold.withAlpha(0.25f));
-        g.fillEllipse(handle.x - 8.f, handle.y - 8.f, 16.f, 16.f);
-        g.setColour(ui::gold);
-        g.fillEllipse(handle.x - 3.5f, handle.y - 3.5f, 7.f, 7.f);
-
-        // Readout. Keep it compact when the card is narrow so it never
-        // collides with the "drag to draw" hint.
         g.setColour(ui::text);
         g.setFont(juce::FontOptions(9.0f).withStyle("Bold"));
-        const bool roomy = getWidth() > 380;
-        const auto readout = roomy
-            ? "DEPTH " + juce::String(depth, 1) + " st   TIME "
-                  + formatTime(time) + "   CURVE " + juce::String(curve, 2)
-            : "D " + juce::String(depth, 1) + "  T " + formatTime(time)
-                  + "  C " + juce::String(curve, 2);
-        g.drawText(readout, 12, 8, getWidth() - 24, 14,
-                   juce::Justification::centredRight);
+        g.drawText(uiText("FUENTE"),
+                   (int) source.x - 24, (int) source.y + 14, 48, 14,
+                   juce::Justification::centred);
         g.setColour(ui::muted);
-        g.setFont(juce::FontOptions(8.0f));
-        g.drawText(roomy ? "ARRASTRA PARA DIBUJAR EL GESTO"
-                         : "ARRASTRA",
+        g.setFont(juce::FontOptions(8.5f));
+        g.drawText(uiText("SALA  ") + juce::String(juce::roundToInt(size * 100.f))
+                       + uiText("%   ·   MEZCLA  ")
+                       + juce::String(juce::roundToInt(mix * 100.f))
+                       + uiText("%   ·   ABSORCIÓN  ")
+                       + juce::String(juce::roundToInt(damp * 100.f)) + "%",
                    12, 8, getWidth() - 24, 14,
-                   juce::Justification::centredLeft);
-    }
-
-    void mouseDown(const juce::MouseEvent& e) override
-    {
-        if (! getPlot().contains(e.position))
-            return;
-        dragging_ = true;
-        proc_.pitchEnvParam()->beginChangeGesture();
-        proc_.pitchTimeParam()->beginChangeGesture();
-        updateFromMouse(e.position);
-    }
-
-    void mouseDrag(const juce::MouseEvent& e) override
-    {
-        if (dragging_)
-            updateFromMouse(e.position);
-    }
-
-    void mouseUp(const juce::MouseEvent&) override
-    {
-        if (! dragging_)
-            return;
-        dragging_ = false;
-        proc_.pitchEnvParam()->endChangeGesture();
-        proc_.pitchTimeParam()->endChangeGesture();
+                   juce::Justification::centredRight);
     }
 
 private:
     juce::Rectangle<float> getPlot() const
     {
-        auto r = getLocalBounds().toFloat().reduced(12.f);
-        r.removeFromTop(18.f);
-        r.removeFromBottom(38.f);
-        r.reduce(22.f, 0.f);
-        return r;
+        return getLocalBounds().toFloat().reduced(14.f)
+            .withTrimmedTop(20.f).withTrimmedBottom(12.f);
     }
-    juce::Rectangle<float> getVibratoStrip() const
+    ezorq::EzOrqProcessor& proc_;
+};
+
+// Dynamic response: how MIDI velocity becomes loudness. This is the
+// central control for an orchestral performance, so it gets the space that
+// used to be occupied by the pitch-modulation gesture.
+class DynamicsView : public juce::Component
+{
+public:
+    explicit DynamicsView(ezorq::EzOrqProcessor& proc) : proc_(proc) {}
+
+    void paint(juce::Graphics& g) override
     {
-        auto r = getLocalBounds().toFloat().reduced(12.f);
-        return r.removeFromBottom(28.f);
-    }
-    float xForTime(float time) const
-    {
-        const auto plot = getPlot();
-        const float lo = 0.005f, hi = 3.f;
-        const float norm = std::log(juce::jmax(lo, time) / lo)
-                           / std::log(hi / lo);
-        return plot.getX() + norm * plot.getWidth();
-    }
-    float yForDepth(float semis) const
-    {
-        const auto plot = getPlot();
-        return plot.getCentreY()
-               - juce::jlimit(-24.f, 24.f, semis) / 24.f
-                     * plot.getHeight() * 0.5f;
-    }
-    void updateFromMouse(juce::Point<float> point)
-    {
-        const auto plot = getPlot();
-        const float xNorm = juce::jlimit(0.f, 1.f,
-            (point.x - plot.getX()) / juce::jmax(1.f, plot.getWidth()));
-        const float yNorm = juce::jlimit(0.f, 1.f,
-            (point.y - plot.getY()) / juce::jmax(1.f, plot.getHeight()));
-        const float time = 0.005f * std::pow(3.f / 0.005f, xNorm);
-        const float depth = (0.5f - yNorm) * 48.f;
-        proc_.pitchTimeParam()->setValueNotifyingHost(
-            proc_.pitchTimeParam()->convertTo0to1(time));
-        proc_.pitchEnvParam()->setValueNotifyingHost(
-            proc_.pitchEnvParam()->convertTo0to1(depth));
-        repaint();
-    }
-    static juce::String formatTime(float seconds)
-    {
-        return seconds < 1.f ? juce::String(juce::roundToInt(seconds * 1000.f))
-                                 + " ms"
-                             : juce::String(seconds, 2) + " s";
+        auto r = getLocalBounds().toFloat();
+        g.setColour(ui::panel2);
+        g.fillRoundedRectangle(r, 7.f);
+        g.setColour(ui::line);
+        g.drawRoundedRectangle(r, 7.f, 1.f);
+
+        auto plot = getPlot();
+        const float sens = juce::jlimit(
+            0.f, 1.f, proc_.velSensParam()->get() / 100.f);
+        const float expr = juce::jlimit(
+            0.f, 1.f, proc_.expressionParam()->get());
+
+        g.setColour(ui::line.withAlpha(0.5f));
+        for (int i = 1; i < 4; ++i)
+        {
+            g.drawVerticalLine(
+                (int) (plot.getX() + plot.getWidth() * i / 4.f),
+                plot.getY(), plot.getBottom());
+            g.drawHorizontalLine(
+                (int) (plot.getY() + plot.getHeight() * i / 4.f),
+                plot.getX(), plot.getRight());
+        }
+
+        juce::Path curve;
+        for (int i = 0; i <= 96; ++i)
+        {
+            const float v = (float) i / 96.f;
+            const float gain = ((1.f - sens) + sens * std::pow(v, 1.35f))
+                               * expr;
+            const float x = plot.getX() + v * plot.getWidth();
+            const float y = plot.getBottom() - gain * plot.getHeight();
+            if (i == 0)
+                curve.startNewSubPath(x, y);
+            else
+                curve.lineTo(x, y);
+        }
+        juce::Path fill(curve);
+        fill.lineTo(plot.getRight(), plot.getBottom());
+        fill.lineTo(plot.getX(), plot.getBottom());
+        fill.closeSubPath();
+        g.setColour(ui::mint.withAlpha(0.12f));
+        g.fillPath(fill);
+        g.setColour(ui::mint);
+        g.strokePath(curve, juce::PathStrokeType(
+                               2.2f, juce::PathStrokeType::curved,
+                               juce::PathStrokeType::rounded));
+
+        g.setColour(ui::muted);
+        g.setFont(juce::FontOptions(8.5f));
+        g.drawText(uiText("SUAVE"), (int) plot.getX(), (int) plot.getBottom() + 2,
+                   50, 12, juce::Justification::centredLeft);
+        g.drawText(uiText("FUERTE"), (int) plot.getRight() - 50,
+                   (int) plot.getBottom() + 2, 50, 12,
+                   juce::Justification::centredRight);
+        g.drawText(uiText("VELOCIDAD → VOLUMEN"),
+                   12, 8, getWidth() - 24, 14,
+                   juce::Justification::centredLeft);
+        g.setColour(ui::text);
+        g.setFont(juce::FontOptions(9.0f).withStyle("Bold"));
+        g.drawText(juce::String(juce::roundToInt(sens * 100.f))
+                       + uiText("% sens · ")
+                       + juce::String(juce::roundToInt(expr * 100.f))
+                       + uiText("% expr"),
+                   12, 8, getWidth() - 24, 14,
+                   juce::Justification::centredRight);
     }
 
+private:
+    juce::Rectangle<float> getPlot() const
+    {
+        return getLocalBounds().toFloat().reduced(14.f)
+            .withTrimmedTop(24.f).withTrimmedBottom(20.f);
+    }
     ezorq::EzOrqProcessor& proc_;
-    bool dragging_ = false;
 };
 
 class EnvelopeCanvas : public juce::Component
@@ -2710,14 +2423,14 @@ public:
         g.drawRoundedRectangle(r, 7.f, 1.f);
 
         auto plot = getPlot();
-        const float a = proc_.atkParam()->get();
-        const float d = proc_.decParam()->get();
-        const float s = proc_.susParam()->get();
-        const float rel = proc_.relParam()->get();
-        const float total = a + d + rel + 0.05f;
+        const float a = juce::jmax(0.001f, proc_.atkParam()->get());
+        const float rel = juce::jmax(0.005f, proc_.relParam()->get());
+        // The recording supplies its own decay and sustain. The envelope
+        // only shows the two edges we actually apply: fade-in and release.
+        const float total = a + 0.35f + rel;
         const float aw = a / total * plot.getWidth();
-        const float dw = d / total * plot.getWidth();
         const float rw = rel / total * plot.getWidth();
+        const float top = plot.getY() + 3.f;
 
         g.setColour(ui::line.withAlpha(0.45f));
         for (int i = 1; i < 4; ++i)
@@ -2727,16 +2440,12 @@ public:
         g.drawHorizontalLine((int) plot.getBottom(), plot.getX(),
                              plot.getRight());
 
-        const float susY = plot.getBottom() - s * (plot.getHeight() - 5.f) - 3.f;
         juce::Path path;
         path.startNewSubPath(plot.getX(), plot.getBottom());
-        path.lineTo(plot.getX() + aw, plot.getY() + 3.f);
-        path.quadraticTo(plot.getX() + aw + dw * 0.22f,
-                         plot.getY() + 3.f + (susY - plot.getY()) * 0.60f,
-                         plot.getX() + aw + dw, susY);
-        path.lineTo(plot.getRight() - rw, susY);
-        path.quadraticTo(plot.getRight() - rw * 0.36f,
-                         plot.getBottom() - (plot.getBottom() - susY) * 0.20f,
+        path.lineTo(plot.getX() + aw, top);
+        path.lineTo(plot.getRight() - rw, top);
+        path.quadraticTo(plot.getRight() - rw * 0.35f,
+                         plot.getBottom() - (plot.getBottom() - top) * 0.18f,
                          plot.getRight(), plot.getBottom());
 
         juce::Path fill(path);
@@ -2752,16 +2461,11 @@ public:
 
         g.setColour(ui::muted);
         g.setFont(juce::FontOptions(8.5f));
-        g.drawText("A", (int) plot.getX(), (int) plot.getBottom() + 2, 20, 12,
-                   juce::Justification::centredLeft);
-        g.drawText("D", (int) (plot.getX() + aw + 2), (int) plot.getBottom() + 2,
-                   20, 12, juce::Justification::centredLeft);
-        g.drawText("S", (int) (plot.getX() + aw + dw + 2),
-                   (int) plot.getBottom() + 2, 20, 12,
-                   juce::Justification::centredLeft);
-        g.drawText("R", (int) (plot.getRight() - rw + 2),
-                   (int) plot.getBottom() + 2, 20, 12,
-                   juce::Justification::centredLeft);
+        g.drawText("ATAQUE", (int) plot.getX(), (int) plot.getBottom() + 2,
+                   60, 12, juce::Justification::centredLeft);
+        g.drawText("RELEASE", (int) plot.getRight() - 60,
+                   (int) plot.getBottom() + 2, 60, 12,
+                   juce::Justification::centredRight);
     }
 
 private:
@@ -2987,11 +2691,13 @@ class EzOrqEditor : public juce::AudioProcessorEditor,
 public:
     explicit EzOrqEditor(ezorq::EzOrqProcessor& proc)
         : juce::AudioProcessorEditor(&proc), proc_(proc),
+          life_(proc.lifeToken()),
           browserCard_(u8("BIBLIOTECA"), ui::blue),
-          pitchCard_(u8("PITCH LAB"), ui::gold),
-          motionCard_(u8("MODULACIÓN"), ui::mint),
-          voiceCard_(u8("VOZ · AMPLITUD"), ui::coral),
-          pitchLab_(proc), envCanvas_(proc), keys_(proc)
+          spaceCard_(u8("SALA ORQUESTAL"), ui::gold),
+          dynamicsCard_(u8("DINÁMICA"), ui::mint),
+          voiceCard_(u8("ENVOLVENTE"), ui::coral),
+          roomView_(proc), dynamicsView_(proc), envCanvas_(proc),
+          keys_(proc)
     {
         setLookAndFeel(&lookAndFeel_);
         setOpaque(true);
@@ -3000,14 +2706,9 @@ public:
 
         params_ = {
             proc_.programParam(), proc_.lvlParam(), proc_.atkParam(),
-            proc_.relParam(), proc_.decParam(), proc_.susParam(),
-            proc_.bendRangeParam(), proc_.glideParam(),
-            proc_.glideCurveParam(), proc_.pitchEnvParam(),
-            proc_.pitchTimeParam(), proc_.pitchCurveParam(),
-            proc_.vibratoRateParam(), proc_.vibratoDepthParam(),
-            proc_.vibratoDelayParam(), proc_.vibratoFadeParam(),
-            proc_.velocityPitchParam(), proc_.expressionParam(),
-            proc_.monoParam()
+            proc_.relParam(), proc_.velSensParam(),
+            proc_.expressionParam(), proc_.reverbMixParam(),
+            proc_.reverbSizeParam(), proc_.reverbDampParam()
         };
         for (auto* p : params_)
             p->addListener(this);
@@ -3017,7 +2718,7 @@ public:
         brand_.setFont(juce::FontOptions(23.0f).withStyle("Bold"));
         brand_.setColour(juce::Label::textColourId, ui::text);
         addAndMakeVisible(brand_);
-        subtitle_.setText(u8("ORCHESTRAL SAMPLER · PITCH LAB"),
+        subtitle_.setText(u8("ORCHESTRAL SAMPLER · SALA Y DINÁMICA"),
                           juce::dontSendNotification);
         subtitle_.setFont(juce::FontOptions(9.5f).withStyle("Bold"));
         subtitle_.setColour(juce::Label::textColourId, ui::gold);
@@ -3032,7 +2733,8 @@ public:
         addAndMakeVisible(status_);
 
         // Cards.
-        for (auto* c : { &browserCard_, &pitchCard_, &motionCard_, &voiceCard_ })
+        for (auto* c : { &browserCard_, &spaceCard_, &dynamicsCard_,
+                         &voiceCard_ })
             addAndMakeVisible(*c);
 
         // Browser.
@@ -3093,62 +2795,52 @@ public:
         libraryInfo_.setColour(juce::Label::textColourId, ui::muted);
         addAndMakeVisible(libraryInfo_);
 
-        // Pitch card.
-        addAndMakeVisible(pitchLab_);
-        setupKnob(bendKnob_, u8("BEND"), ui::gold,
-                  proc_.bendRangeParam(), 1, " st");
-        setupKnob(glideKnob_, u8("GLIDE"), ui::mint,
-                  proc_.glideParam(), 0, " s",
-                  [](double v) { return formatTime((float) v); });
-        setupKnob(glideCurveKnob_, u8("CURVA"), ui::mint,
-                  proc_.glideCurveParam(), 2, "");
-        setupKnob(pitchDepthKnob_, u8("DEPTH"), ui::gold,
-                  proc_.pitchEnvParam(), 1, " st");
-        setupKnob(pitchTimeKnob_, u8("TIEMPO"), ui::gold,
-                  proc_.pitchTimeParam(), 0, " s",
-                  [](double v) { return formatTime((float) v); });
-        setupKnob(pitchCurveKnob_, u8("ACEL."), ui::gold,
-                  proc_.pitchCurveParam(), 2, "");
+        // Space card: real room, not a modulation effect.
+        addAndMakeVisible(roomView_);
+        setupKnob(reverbMixKnob_, u8("REVERB"), ui::gold,
+                  proc_.reverbMixParam(), 0, " %",
+                  [](double v) {
+                      return juce::String(juce::roundToInt(v * 100.0))
+                             + " %";
+                  });
+        setupKnob(reverbSizeKnob_, u8("TAMAÑO"), ui::gold,
+                  proc_.reverbSizeParam(), 0, " %",
+                  [](double v) {
+                      return juce::String(juce::roundToInt(v * 100.0))
+                             + " %";
+                  });
+        setupKnob(reverbDampKnob_, u8("ABSORCIÓN"), ui::gold,
+                  proc_.reverbDampParam(), 0, " %",
+                  [](double v) {
+                      return juce::String(juce::roundToInt(v * 100.0))
+                             + " %";
+                  });
 
-        // Motion card.
-        setupKnob(vibRateKnob_, u8("VIB RATE"), ui::blue,
-                  proc_.vibratoRateParam(), 2, " Hz");
-        setupKnob(vibDepthKnob_, u8("VIB DEPTH"), ui::blue,
-                  proc_.vibratoDepthParam(), 0, " ct");
-        setupKnob(vibDelayKnob_, u8("VIB DELAY"), ui::blue,
-                  proc_.vibratoDelayParam(), 0, " s",
-                  [](double v) { return formatTime((float) v); });
-        setupKnob(vibFadeKnob_, u8("VIB FADE"), ui::blue,
-                  proc_.vibratoFadeParam(), 0, " s",
-                  [](double v) { return formatTime((float) v); });
-        setupKnob(velPitchKnob_, u8("VEL → PITCH"), ui::mint,
-                  proc_.velocityPitchParam(), 0, " ct");
+        // Dynamics card: volume, expression and velocity response.
+        addAndMakeVisible(dynamicsView_);
+        setupKnob(levelKnob_, u8("VOLUMEN"), ui::mint,
+                  proc_.lvlParam(), 0, " %",
+                  [](double v) {
+                      return juce::String(juce::roundToInt(v * 100.0))
+                             + " %";
+                  });
+        setupKnob(exprKnob_, u8("EXPRESIÓN"), ui::mint,
+                  proc_.expressionParam(), 0, " %",
+                  [](double v) {
+                      return juce::String(juce::roundToInt(v * 100.0))
+                             + " %";
+                  });
+        setupKnob(velSensKnob_, u8("VELOCIDAD"), ui::mint,
+                  proc_.velSensParam(), 0, " %");
 
-        // Voice card.
+        // Envelope card: only the edges that prevent clicks.
         addAndMakeVisible(envCanvas_);
-        setupKnob(levelKnob_, u8("NIVEL"), ui::coral,
-                  proc_.lvlParam(), 2, "");
-        setupKnob(exprKnob_, u8("EXPRESIÓN"), ui::coral,
-                  proc_.expressionParam(), 2, "");
         setupKnob(atkKnob_, u8("ATAQUE"), ui::coral,
                   proc_.atkParam(), 0, " s",
                   [](double v) { return formatTime((float) v); });
-        setupKnob(decKnob_, u8("DECAY"), ui::coral,
-                  proc_.decParam(), 0, " s",
-                  [](double v) { return formatTime((float) v); });
-        setupKnob(susKnob_, u8("SUSTAIN"), ui::coral,
-                  proc_.susParam(), 2, "");
         setupKnob(relKnob_, u8("RELEASE"), ui::coral,
                   proc_.relParam(), 0, " s",
                   [](double v) { return formatTime((float) v); });
-        monoButton_.setButtonText(u8("MONO / GLIDE"));
-        monoButton_.setClickingTogglesState(true);
-        monoButton_.onClick = [this] {
-            auto* p = proc_.monoParam();
-            p->setValueNotifyingHost(p->convertTo0to1(
-                monoButton_.getToggleState() ? 1.f : 0.f));
-        };
-        addAndMakeVisible(monoButton_);
 
         addAndMakeVisible(keys_);
         hints_.setFont(juce::FontOptions(8.5f));
@@ -3161,9 +2853,9 @@ public:
         status_.setText(u8("LISTO · ") + juce::String(allNames_.size())
                             + u8(" PROGRAMAS"),
                         juce::dontSendNotification);
-        hints_.setText(u8("BEND 0.0 st   ·   MOD 0%   ·   EXPR 100%"
-                          "      CC1 vibrato · CC11 expresión · "
-                          "todos los controles son automatizables"),
+        hints_.setText(u8("BEND 0.0 st   ·   EXPR 100%"
+                          "      CC1/CC11 dinámica · reverb y velocidad "
+                          "automatizables"),
                        juce::dontSendNotification);
         startTimerHz(30);
         setSize(1120, 720);
@@ -3172,16 +2864,25 @@ public:
     ~EzOrqEditor() override
     {
         stopTimer();
-        for (auto* p : params_)
-            p->removeListener(this);
+        // If the processor is still alive, detach cleanly from its
+        // parameters and clear its activeEditor pointer. If it was already
+        // destroyed, the token tells us not to touch any of it.
+        if (alive())
+        {
+            for (auto* p : params_)
+                p->removeListener(this);
+            getAudioProcessor()->editorBeingDeleted(this);
+        }
         setLookAndFeel(nullptr);
     }
 
     void parameterValueChanged(int, float) override
     {
         juce::Component::SafePointer<EzOrqEditor> safe(this);
-        juce::MessageManager::callAsync([safe] {
-            if (safe != nullptr)
+        auto life = life_;
+        juce::MessageManager::callAsync([safe, life] {
+            if (safe != nullptr && life != nullptr
+                && life->load(std::memory_order_acquire))
                 safe->updateFromParam();
         });
     }
@@ -3189,6 +2890,11 @@ public:
 
     void timerCallback() override
     {
+        if (!alive())
+        {
+            stopTimer();
+            return;
+        }
         const bool loading = proc_.isLoading();
         const auto state = loading ? u8("DECODIFICANDO…")
                                    : u8("LISTO · ")
@@ -3200,16 +2906,15 @@ public:
             status_.setColour(juce::Label::textColourId,
                               loading ? ui::gold : ui::mint);
         }
-        const float bend = proc_.midiBend() * proc_.bendRangeParam()->get();
-        const int mod = juce::roundToInt(proc_.midiMod() * 100.f);
+        const float bend = proc_.midiBend() * 2.f;
         const int expr = juce::roundToInt(proc_.midiExpression() * 100.f);
         hints_.setText(u8("BEND ") + juce::String(bend, 1)
-                           + u8(" st   ·   MOD ") + juce::String(mod)
-                           + u8("%   ·   EXPR ") + juce::String(expr)
-                           + u8("%      CC1 vibrato · CC11 expresión · "
-                                "todos los controles son automatizables"),
+                           + u8(" st   ·   EXPR ") + juce::String(expr)
+                           + u8("%      CC1/CC11 dinámica · reverb y "
+                                "velocidad automatizables"),
                        juce::dontSendNotification);
-        pitchLab_.repaint();
+        roomView_.repaint();
+        dynamicsView_.repaint();
         envCanvas_.repaint();
         keys_.repaint();
     }
@@ -3261,14 +2966,14 @@ public:
         auto center = main;
         const int topH = juce::jlimit(250, 304,
                                       (int) (center.getHeight() * 0.56f));
-        pitchCard_.setBounds(center.removeFromTop(topH));
+        spaceCard_.setBounds(center.removeFromTop(topH));
         center.removeFromTop(10);
-        motionCard_.setBounds(center);
+        dynamicsCard_.setBounds(center);
         voiceCard_.setBounds(right);
 
         layoutBrowser();
-        layoutPitch();
-        layoutMotion();
+        layoutSpace();
+        layoutDynamics();
         layoutVoice();
     }
 
@@ -3353,45 +3058,42 @@ private:
         }
     }
 
-    void layoutPitch()
+    void layoutSpace()
     {
-        auto inner = pitchCard_.getBounds().reduced(13);
+        auto inner = spaceCard_.getBounds().reduced(13);
         inner.removeFromTop(24);
-        const int knobW = juce::jlimit(154, 194,
-                                       (int) (inner.getWidth() * 0.33f));
+        const int knobW = juce::jlimit(128, 160,
+                                       (int) (inner.getWidth() * 0.30f));
         auto knobArea = inner.removeFromRight(knobW);
         inner.removeFromRight(8);
-        pitchLab_.setBounds(inner);
+        roomView_.setBounds(inner);
         layoutGrid(knobArea,
-                   { &bendKnob_, &glideKnob_, &glideCurveKnob_,
-                     &pitchDepthKnob_, &pitchTimeKnob_, &pitchCurveKnob_ },
-                   3);
+                   { &reverbMixKnob_, &reverbSizeKnob_, &reverbDampKnob_ },
+                   1);
     }
 
-    void layoutMotion()
+    void layoutDynamics()
     {
-        auto inner = motionCard_.getBounds().reduced(13);
+        auto inner = dynamicsCard_.getBounds().reduced(13);
         inner.removeFromTop(24);
-        layoutGrid(inner,
-                   { &vibRateKnob_, &vibDepthKnob_, &vibDelayKnob_,
-                     &vibFadeKnob_, &velPitchKnob_ },
-                   3);
+        const int knobW = juce::jlimit(128, 160,
+                                       (int) (inner.getWidth() * 0.30f));
+        auto knobArea = inner.removeFromRight(knobW);
+        inner.removeFromRight(8);
+        dynamicsView_.setBounds(inner);
+        layoutGrid(knobArea,
+                   { &levelKnob_, &exprKnob_, &velSensKnob_ },
+                   1);
     }
 
     void layoutVoice()
     {
         auto inner = voiceCard_.getBounds().reduced(13);
         inner.removeFromTop(24);
-        auto monoArea = inner.removeFromBottom(25);
-        monoButton_.setBounds(monoArea);
-        inner.removeFromBottom(8);
         envCanvas_.setBounds(inner.removeFromTop(
-            juce::jlimit(104, 160, (int) (inner.getHeight() * 0.30f))));
+            juce::jlimit(104, 170, (int) (inner.getHeight() * 0.40f))));
         inner.removeFromTop(8);
-        layoutGrid(inner,
-                   { &levelKnob_, &exprKnob_, &atkKnob_, &decKnob_,
-                     &susKnob_, &relKnob_ },
-                   2);
+        layoutGrid(inner, { &atkKnob_, &relKnob_ }, 2);
     }
 
     // ---- Library / browser ----
@@ -3522,29 +3224,18 @@ private:
 
     void updateFromParam()
     {
-        if (updating_)
+        if (updating_ || !alive())
             return;
         juce::ScopedValueSetter<bool> guard(updating_, true);
 
         knobValue(levelKnob_, proc_.lvlParam());
         knobValue(exprKnob_, proc_.expressionParam());
         knobValue(atkKnob_, proc_.atkParam());
-        knobValue(decKnob_, proc_.decParam());
-        knobValue(susKnob_, proc_.susParam());
         knobValue(relKnob_, proc_.relParam());
-        knobValue(bendKnob_, proc_.bendRangeParam());
-        knobValue(glideKnob_, proc_.glideParam());
-        knobValue(glideCurveKnob_, proc_.glideCurveParam());
-        knobValue(pitchDepthKnob_, proc_.pitchEnvParam());
-        knobValue(pitchTimeKnob_, proc_.pitchTimeParam());
-        knobValue(pitchCurveKnob_, proc_.pitchCurveParam());
-        knobValue(vibRateKnob_, proc_.vibratoRateParam());
-        knobValue(vibDepthKnob_, proc_.vibratoDepthParam());
-        knobValue(vibDelayKnob_, proc_.vibratoDelayParam());
-        knobValue(vibFadeKnob_, proc_.vibratoFadeParam());
-        knobValue(velPitchKnob_, proc_.velocityPitchParam());
-        monoButton_.setToggleState(proc_.monoParam()->get(),
-                                   juce::dontSendNotification);
+        knobValue(velSensKnob_, proc_.velSensParam());
+        knobValue(reverbMixKnob_, proc_.reverbMixParam());
+        knobValue(reverbSizeKnob_, proc_.reverbSizeParam());
+        knobValue(reverbDampKnob_, proc_.reverbDampParam());
 
         const auto& all = allNames_;
         if (all.isEmpty())
@@ -3563,7 +3254,8 @@ private:
                                   + prettyName(ref.artic),
                               juce::dontSendNotification);
         rebuildFamilies();
-        pitchLab_.repaint();
+        roomView_.repaint();
+        dynamicsView_.repaint();
         envCanvas_.repaint();
     }
 
@@ -3668,22 +3360,25 @@ private:
     } artModel_;
 
     ezorq::EzOrqProcessor& proc_;
+    std::shared_ptr<std::atomic<bool>> life_;
+    bool alive() const
+    {
+        return life_ != nullptr && life_->load(std::memory_order_acquire);
+    }
     OrqLookAndFeel lookAndFeel_;
     juce::Label brand_, subtitle_, programLabel_, status_, hints_;
     juce::Label sectionLabels_[3], libraryInfo_;
     juce::TextEditor search_;
     juce::TextButton reloadButton_, folderButton_;
-    juce::ToggleButton monoButton_;
-    Card browserCard_, pitchCard_, motionCard_, voiceCard_;
-    PitchLab pitchLab_;
+    Card browserCard_, spaceCard_, dynamicsCard_, voiceCard_;
+    RoomView roomView_;
+    DynamicsView dynamicsView_;
     EnvelopeCanvas envCanvas_;
     PianoKeys keys_;
 
-    Knob bendKnob_, glideKnob_, glideCurveKnob_;
-    Knob pitchDepthKnob_, pitchTimeKnob_, pitchCurveKnob_;
-    Knob vibRateKnob_, vibDepthKnob_, vibDelayKnob_, vibFadeKnob_;
-    Knob velPitchKnob_;
-    Knob levelKnob_, exprKnob_, atkKnob_, decKnob_, susKnob_, relKnob_;
+    Knob levelKnob_, exprKnob_, velSensKnob_;
+    Knob reverbMixKnob_, reverbSizeKnob_, reverbDampKnob_;
+    Knob atkKnob_, relKnob_;
 
     juce::ListBox famList_, insList_, artList_;
     juce::StringArray allNames_, names_;
