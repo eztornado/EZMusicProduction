@@ -70,6 +70,8 @@ void printUsage()
         "      prints real events from the selected hardware MIDI input.\n"
         "  cadence-cli editortest\n"
         "      replaces the plugin behind an open editor window.\n"
+        "  cadence-cli ezinstshot [program]\n"
+        "      renders the EZInstruments editor at 1120x720 and 1000x640.\n"
         "  cadence-cli editorloadtest <project.ezmpp>\n"
         "      opens Analog Lab V editors, replaces one, then tears down.\n"
         "  cadence-cli renderproject <project.ezmpp> <out.wav> [seconds] [bits]\n"
@@ -962,6 +964,7 @@ int cmdEditorTest()
     int synthIndex = -1;
     int drumsIndex = -1;
     int orchestraIndex = -1;
+    int instrumentsIndex = -1;
     for (int i = 0; i < engine.pluginCount(); ++i)
     {
         const juce::String name(engine.pluginNameAt(i));
@@ -971,8 +974,11 @@ int cmdEditorTest()
             drumsIndex = i;
         else if (name == "EZOrchestra")
             orchestraIndex = i;
+        else if (name == "EZInstruments")
+            instrumentsIndex = i;
     }
-    if (synthIndex < 0 || drumsIndex < 0 || orchestraIndex < 0)
+    if (synthIndex < 0 || drumsIndex < 0 || orchestraIndex < 0
+        || instrumentsIndex < 0)
     {
         std::printf("editortest: skipped — built-in instruments not found\n");
         return 0;
@@ -986,8 +992,9 @@ int cmdEditorTest()
 
     bool ok = open(synthIndex);
     ok = open(orchestraIndex) && ok;
-    ok = open(drumsIndex) && ok; // replaces the live EZOrchestra editor
-    ok = open(synthIndex) && ok; // replaces the live EZDrums editor
+    ok = open(instrumentsIndex) && ok; // replaces the live EZOrchestra editor
+    ok = open(drumsIndex) && ok;       // replaces the live EZInstruments editor
+    ok = open(synthIndex) && ok;       // replaces the live EZDrums editor
 
     // Let queued retirement, timer and state-release work run. Before the
     // editor was owned by its window, replacing EZOrchestra left its 30 Hz
@@ -3146,6 +3153,53 @@ int cmdEzOrqPitch()
     return passBend && passVelocity && passReverb && paramsOk ? 0 : 1;
 }
 
+
+int cmdEzInstShots(int program = 0)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    std::unique_ptr<juce::AudioProcessor> proc(ezinst::create());
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(
+            proc->getParameters()[0]))
+        choice->setValueNotifyingHost(choice->convertTo0to1(
+            (float) juce::jlimit(0, 127, program)));
+    std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+    if (editor == nullptr)
+    {
+        std::printf("ezinstshot: FAIL — sin editor\n");
+        return 1;
+    }
+    editor->setVisible(true);
+
+    int failures = 0;
+    const std::array<std::pair<int, int>, 2> sizes {
+        std::pair { 1120, 720 }, std::pair { 1000, 640 }
+    };
+    for (const auto& [width, height] : sizes)
+    {
+        editor->setSize(width, height);
+        juce::Image image(juce::Image::ARGB, editor->getWidth(),
+                          editor->getHeight(), true);
+        juce::Graphics g(image);
+        editor->paintEntireComponent(g, true);
+        const auto path = juce::String("/tmp/ezinst_")
+                          + juce::String(width) + "x"
+                          + juce::String(height) + ".png";
+        const juce::File out(path);
+        out.deleteFile();
+        auto stream = out.createOutputStream();
+        juce::PNGImageFormat png;
+        const bool ok = stream != nullptr
+                        && png.writeImageToStream(image, *stream);
+        std::printf("ezinstshot: %s (%dx%d) %s\n", path.toRawUTF8(),
+                    image.getWidth(), image.getHeight(),
+                    ok ? "OK" : "FAIL");
+        if (! ok)
+            failures++;
+    }
+    editor.reset();
+    proc.reset();
+    return failures == 0 ? 0 : 1;
+}
 
 int cmdEzOrqShots()
 {
@@ -5529,6 +5583,9 @@ int main(int argc, char** argv)
 
     if (cmd == "ezinsttest")
         return cmdEzInstTest();
+
+    if (cmd == "ezinstshot")
+        return cmdEzInstShots(argc > 2 ? std::atoi(argv[2]) : 0);
 
     if (cmd == "ezsynthtest")
         return cmdEzSynthTest();
