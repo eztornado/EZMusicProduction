@@ -969,7 +969,7 @@ int cmdEditorTest()
             synthIndex = i;
         else if (name == "EZDrums")
             drumsIndex = i;
-        else if (name == "EZOrquestra")
+        else if (name == "EZOrchestra")
             orchestraIndex = i;
     }
     if (synthIndex < 0 || drumsIndex < 0 || orchestraIndex < 0)
@@ -986,11 +986,11 @@ int cmdEditorTest()
 
     bool ok = open(synthIndex);
     ok = open(orchestraIndex) && ok;
-    ok = open(drumsIndex) && ok; // replaces the live EZOrquestra editor
+    ok = open(drumsIndex) && ok; // replaces the live EZOrchestra editor
     ok = open(synthIndex) && ok; // replaces the live EZDrums editor
 
     // Let queued retirement, timer and state-release work run. Before the
-    // editor was owned by its window, replacing EZOrquestra left its 30 Hz
+    // editor was owned by its window, replacing EZOrchestra left its 30 Hz
     // timer alive against a freed processor and this pump crashed.
     juce::Timer::callAfterDelay(700, [] {
         juce::MessageManager::getInstance()->stopDispatchLoop();
@@ -2817,9 +2817,9 @@ int cmdEzSynthBench()
     return pass ? 0 : 1;
 }
 
-// EZOrquestra end-to-end: (1) synthesize an Alpine-style tree (brass names
+// EZOrchestra end-to-end: (1) synthesize an Alpine-style tree (brass names
 // C4_f.wav… + freesound-style strings without note names), (2) scan it into
-// the programs dir, (3) load EZOrquestra on a track, switch program, render
+// the programs dir, (3) load EZOrchestra on a track, switch program, render
 // a note and check the audio. Cleans its program JSONs afterwards.
 int cmdEzorqTest()
 {
@@ -2889,7 +2889,7 @@ int cmdEzorqTest()
                                        cadence::Track::Type::Instrument);
     int idx = -1;
     for (int i = 0; i < engine.pluginCount(); ++i)
-        if (juce::String(engine.pluginNameAt(i)) == "EZOrquestra")
+        if (juce::String(engine.pluginNameAt(i)) == "EZOrchestra")
         {
             idx = i;
             break;
@@ -3015,7 +3015,7 @@ int cmdEzOrqPitch()
 
     // Every orchestral control must be a real host parameter and survive a
     // save/load round-trip. The old pitch-modulation parameters are gone:
-    // EZOrquestra is a sampled instrument, not a synth.
+    // EZOrchestra is a sampled instrument, not a synth.
     const std::pair<const char*, float> controls[] = {
         { "lvl", 0.72f }, { "atk", 0.05f }, { "rel", 0.30f },
         { "vel", 82.f }, { "expr", 0.80f }, { "rmix", 0.42f },
@@ -3467,14 +3467,14 @@ int cmdChromaticAudit(int argc = 0, char** argv = nullptr)
                                        cadence::Track::Type::Instrument);
     int idx = -1;
     for (int i = 0; i < engine.pluginCount(); ++i)
-        if (juce::String(engine.pluginNameAt(i)) == "EZOrquestra")
+        if (juce::String(engine.pluginNameAt(i)) == "EZOrchestra")
         {
             idx = i;
             break;
         }
     if (idx < 0)
     {
-        std::printf("audit: EZOrquestra not found\n");
+        std::printf("audit: EZOrchestra not found\n");
         return 1;
     }
     engine.setTrackInstrumentPlugin(track, idx);
@@ -3523,14 +3523,14 @@ int cmdChromaticAll(int from = 0, int to = -1)
                                        cadence::Track::Type::Instrument);
     int idx = -1;
     for (int i = 0; i < engine.pluginCount(); ++i)
-        if (juce::String(engine.pluginNameAt(i)) == "EZOrquestra")
+        if (juce::String(engine.pluginNameAt(i)) == "EZOrchestra")
         {
             idx = i;
             break;
         }
     if (idx < 0)
     {
-        std::printf("chromaticall: EZOrquestra not found\n");
+        std::printf("chromaticall: EZOrchestra not found\n");
         return 1;
     }
 

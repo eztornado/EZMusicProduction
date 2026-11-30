@@ -989,7 +989,7 @@ TECHNICAL RULES
   catalog of sounds installed on this computer: use its exact names and tokens,
   and never invent a VST or preset that is not listed.
 - For orchestral music use `ezorq:<program>` for every instrument the
-  EZOrquestra catalog provides (violas, cellos, basses, flute, oboe, clarinet,
+  EZOrchestra catalog provides (violas, cellos, basses, flute, oboe, clarinet,
   bassoon, horn, trumpet, trombone, tuba, sax, piccolo) and `gm:` for the rest
   (for example gm:40 violin, gm:48 string ensemble, gm:47 timpani, gm:46 harp).
   Prefer an exact string from `ezorq_programs`; short names such as

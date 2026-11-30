@@ -40,7 +40,7 @@ Sin buscar plugins, sin packs adicionales que comprar y sin suscripciones. Insta
 |---|---|
 | **Timeline y grabación** | Arreglo multipista para audio y MIDI, snap al beat, cortar/copiar/pegar, metrónomo, tempo y compás, playhead con precisión de frame. |
 | **Librería de sonidos** | Más de 21.000 loops y golpes sueltos gratis, con búsqueda por categoría y tipo, escucha previa y colocación directa en la pista seleccionada. |
-| **Instrumentos incluidos** | EZInstruments (128 sonidos General MIDI + kit de batería), EZSynth, EZDrums y EZOrquestra. |
+| **Instrumentos incluidos** | EZInstruments (128 sonidos General MIDI + kit de batería), EZSynth, EZDrums y EZOrchestra. |
 | **Efectos incluidos** | EZQ4 (ecualizador paramétrico de 8 bandas), EZCompresor, EZLimitador, EZ Reverb, EZ Delay, EZ AutoFilter, EZ Chorus, EZ Drive, EZ Utility y EZArpegiador. |
 | **Herramientas IA** | Asistente de mezcla IA (auto-balanceo de niveles, pan, EQ, compresión), arreglista de canciones IA, generación musical IA (MusicVAE/LSTM). |
 | **Control remoto** | Servidor WebSocket por LAN para control y monitorización externa desde apps compañeras. |
@@ -74,7 +74,7 @@ La librería indexa **más de 21.000 sonidos gratis** —loops, baterías, percu
 - **EZInstruments** — todo el catálogo General MIDI (128 programas melódicos y un kit de percusión) con FluidSynth. Elige un sonido y toca; perfecto para convertir una idea en música rápido.
 - **EZSynth** — un sintetizador sustractivo con tres osciladores, unísono, sub, ruido, filtro ladder multimodo, dos LFOs, glide y banco de presets. Su función **LINES** permite dibujar zonas de distorsión de altura polifónica sobre el piano roll: cada nota de un acorde sigue su propio camino.
 - **EZDrums** — una caja de ritmos híbrida con ocho kits sintetizados y kits de samples propios (WAV/AIFF/FLAC/OGG/MP3 estéreo, cinco capas de intensidad y variantes round-robin). Incluye 16 pads, un banco amplio de patrones, swing/humanize/acentos, mezclador por lane y exportación de loops a WAV. Grábalo en un clip MIDI real y edítalo nota a nota como cualquier otra pista. Coloca los kits de samples en `~/Music/EZMusicProduction/Drums` (cada subcarpeta es un kit) o carga samples sueltos en cualquier pad desde la página **MEZCLA**.
-- **EZOrquestra** — un sampler de orquesta para librerías estilo Alpine Project, con samples por nota, articulaciones, capas de intensidad y variación round-robin. Está enfocado a la interpretación orquestal realista: dinámica sensible a la velocidad, expresión (CC1/CC11), reverb de sala real y bend de pitch wheel. La librería incluye violines (solo y ensemble) junto a violas, cellos, contrabajos, maderas y metales.
+- **EZOrchestra** — un sampler de orquesta para librerías estilo Alpine Project, con samples por nota, articulaciones, capas de intensidad y variación round-robin. Está enfocado a la interpretación orquestal realista: dinámica sensible a la velocidad, expresión (CC1/CC11), reverb de sala real y bend de pitch wheel. La librería incluye violines (solo y ensemble) junto a violas, cellos, contrabajos, maderas y metales.
 
 ### Efectos incluidos
 

@@ -1,4 +1,4 @@
-// EZOrquestra — implementation.
+// EZOrchestra — implementation.
 //  · scanLibrary: walks an Alpine-Project-style tree and generates one
 //    JSON program per (instrument, articulation). Note names in filenames
 //    (C4, Bb0, G5) are used directly; files without note names (freesound
@@ -777,7 +777,7 @@ static std::atomic<int> g_probeProgram { -1 };
 // the audio thread copies them here once per block so voices never touch
 // juce::AudioParameter objects directly.
 //
-// EZOrquestra is a sampled orchestral instrument, not a synth: only the
+// EZOrchestra is a sampled orchestral instrument, not a synth: only the
 // controllers a real player uses are kept here. Pitch bend is a fixed
 // ±2 semitone performance gesture; there is no glide, pitch envelope or
 // synthetic vibrato. Those effects fought the recorded performances and
@@ -1370,7 +1370,7 @@ public:
 
 private:
 
-    const juce::String getName() const override { return {"EZOrquestra"}; }
+    const juce::String getName() const override { return {"EZOrchestra"}; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 2.0; }
@@ -2714,7 +2714,7 @@ public:
             p->addListener(this);
 
         // Header.
-        brand_.setText(u8("EZORQUESTRA"), juce::dontSendNotification);
+        brand_.setText(u8("EZORCHESTRA"), juce::dontSendNotification);
         brand_.setFont(juce::FontOptions(23.0f).withStyle("Bold"));
         brand_.setColour(juce::Label::textColourId, ui::text);
         addAndMakeVisible(brand_);

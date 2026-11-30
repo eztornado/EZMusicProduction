@@ -1783,7 +1783,7 @@ juce::String Service::contextJson(const Project& project, TrackId selectedTrack,
         "tokens",
         "drums = EZDrums; piano = internal piano; ezsynth:<preset> = EZSynth; "
         "gm:<0-127> = EZInstruments General MIDI; "
-        "ezorq:<program> = EZOrquestra program; "
+        "ezorq:<program> = EZOrchestra program; "
         "vst:<uid> = any installed VST/AU instrument listed below.");
     available->setProperty("ezsynth_presets",
                            namesAsArray(catalog.ezsynthPresets));

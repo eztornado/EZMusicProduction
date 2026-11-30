@@ -162,7 +162,7 @@ void main() {
     expect(engine.trackClipCount(existing), 1);
   });
 
-  test('EZOrquestra programs can be selected by token', () {
+  test('EZOrchestra programs can be selected by token', () {
     engine.newProject(48000);
     final context =
         jsonDecode(
@@ -210,7 +210,7 @@ void main() {
     final tracks = (summary['tracks'] as List).cast<Map<String, dynamic>>();
     expect(
       engine.trackInstrumentName(tracks.single['track_id'] as int),
-      'EZOrquestra',
+      'EZOrchestra',
     );
   });
 
@@ -268,17 +268,17 @@ void main() {
     final violin = tracks.firstWhere((track) => track['name'] == 'Violin');
     expect(
       engine.trackInstrumentName(flute['track_id'] as int),
-      anyOf('EZOrquestra', 'EZInstruments'),
+      anyOf('EZOrchestra', 'EZInstruments'),
     );
-    // There is no violin program in the shipped EZOrquestra library, so the
-    // resolver must fall back to GM 40 rather than reject the whole plan.
+    // With violin programs installed the resolver picks EZOrchestra; without
+    // them it falls back to GM 40 rather than rejecting the whole plan.
     expect(
       engine.trackInstrumentName(violin['track_id'] as int),
-      'EZInstruments',
+      anyOf('EZOrchestra', 'EZInstruments'),
     );
   });
 
-  test('unknown EZOrquestra names still fail atomically', () {
+  test('unknown EZOrchestra names still fail atomically', () {
     engine.newProject(48000);
     expect(
       engine.applyAiArrangement(
@@ -287,7 +287,7 @@ void main() {
       ),
       isFalse,
     );
-    expect(engine.lastError, contains('EZOrquestra'));
+    expect(engine.lastError, contains('EZOrchestra'));
     expect(engine.trackCount, 0);
   });
 

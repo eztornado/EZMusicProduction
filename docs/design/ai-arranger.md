@@ -142,7 +142,7 @@ or prose around it (the Dart preview also strips them).
 | `pluck`, `arp` | `EZSynth` — Pluck Cristal |
 | `organ` | `EZSynth` — Órgano |
 | `strings` | `EZSynth` — Cuerdas Analógicas |
-| `orchestra` | `EZOrquestra` |
+| `orchestra` | `EZOrchestra` |
 | `bell` | `EZSynth` — Campanas |
 | `riser`, `fx` | `EZSynth` — FX Riser |
 | `gm:<0-127>` | `EZInstruments` with that General MIDI program |

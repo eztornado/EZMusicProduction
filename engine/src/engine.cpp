@@ -153,7 +153,7 @@ float volumeAt(const Track& track, const AutomationCurve* curve,
 }
 
 // Full MIDI panic. CC123 alone is not enough: several hosted instruments
-// (including our own EZOrquestra) ignore it, and an instrument that only
+// (including our own EZOrchestra) ignore it, and an instrument that only
 // handles note-offs keeps every voice alive after a stop. Sustain-off goes
 // first so the note-offs are not converted back into held notes.
 void addPanicMessages(juce::MidiBuffer& midi)
@@ -363,12 +363,12 @@ void PluginHost::setup()
     dk.category = "Instrument";
     builtins_.push_back(dk);
 
-    // Built-in instrument (EZOrquestra): orchestral sampler over freely
+    // Built-in instrument (EZOrchestra): orchestral sampler over freely
     // licensed WAV libraries (Alpine Project layout).
     juce::PluginDescription doq;
     doq.pluginFormatName = "Internal";
-    doq.name = "EZOrquestra";
-    doq.descriptiveName = "EZOrquestra";
+    doq.name = "EZOrchestra";
+    doq.descriptiveName = "EZOrchestra";
     doq.manufacturerName = "EZMusicProduction";
     doq.uniqueId = (int) (juce::String("ezorq").hashCode());
     doq.fileOrIdentifier = "internal:ezorq";
@@ -683,8 +683,10 @@ std::unique_ptr<juce::AudioProcessor> PluginHost::create(
     {
         std::lock_guard<std::mutex> lock(knownMutex_);
         // Built-ins (internal DSP/instruments) are plain AudioProcessors.
+        // matchesIdentifierString() compares the stable suffix, so projects
+        // saved before the EZOrquestra → EZOrchestra rename still resolve.
         for (const auto& b : builtins_)
-            if (b.createIdentifierString() == uid)
+            if (b.matchesIdentifierString(uid))
             {
                 if (b.fileOrIdentifier == "internal:ezinst")
                     return std::unique_ptr<juce::AudioProcessor>(
@@ -5332,8 +5334,8 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
             state.setAttribute("progname", orqPrograms[index]);
             juce::MemoryBlock block;
             juce::AudioProcessor::copyXmlToBinary(state, block);
-            slot.name = "EZOrquestra";
-            slot.pluginUid = builtinIdentifier("EZOrquestra", "ezorq");
+            slot.name = "EZOrchestra";
+            slot.pluginUid = builtinIdentifier("EZOrchestra", "ezorq");
             slot.state = block.toBase64Encoding();
             return true;
         };
@@ -5381,7 +5383,7 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
         };
 
         // Common English/Spanish names the model may use instead of the exact
-        // EZOrquestra stem. `program` is a substring of the installed stem;
+        // EZOrchestra stem. `program` is a substring of the installed stem;
         // `gm` is the fallback when no such program is installed.
         struct OrchestraAlias
         {
@@ -5574,7 +5576,7 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
         {
             const auto program = raw.substring(6).trim();
             if (! applyOrchestraName(program))
-                error = "EZOrquestra has no program named " + program
+                error = "EZOrchestra has no program named " + program
                         + (orqPrograms.isEmpty()
                                ? " (no programs are installed)"
                                : "");
@@ -8328,6 +8330,22 @@ juce::Result Engine::loadProject(const juce::File& file)
     if (projectFromVar(parsed, project).failed())
         return fail("invalid project document: " + file.getFullPathName());
 
+    // The plugin used to be misspelled EZOrquestra. Keep loading those
+    // projects (the UID suffix is stable) but show the corrected name.
+    auto migrateSlotName = [](FxSlot& slot) {
+        if (slot.name == "EZOrquestra")
+            slot.name = "EZOrchestra";
+    };
+    for (auto& track : project.tracks)
+    {
+        migrateSlotName(track.instrument);
+        migrateSlotName(track.midiFx);
+        for (auto& fx : track.fx)
+            migrateSlotName(fx);
+    }
+    for (auto& fx : project.masterFx)
+        migrateSlotName(fx);
+
     const juce::File dir = file.getParentDirectory();
     for (const auto& [id, storedPath] : project.sourceFiles)
     {
@@ -9131,7 +9149,7 @@ juce::Result Engine::renderToFileEx(const juce::File& outFile, double maxSeconds
     auto renderSource = std::make_unique<ProjectAudioSource>();
     renderSource->setProject(project);
     renderSource->reconcileNodes(*project, pluginHost_, 512, false);
-    // EZOrquestra decodes its program on a loader thread — the offline
+    // EZOrchestra decodes its program on a loader thread — the offline
     // render must wait for it or the render is silent.
     ezorq::waitProgramsLoaded();
     renderSource->play();
