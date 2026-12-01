@@ -252,6 +252,7 @@ CADENCE_API CadenceResult cadence_engine_paste_clip(CadenceEngine* engine,
 
 /* Deferred plugin-load queue (project load). */
 CADENCE_API int cadence_engine_has_pending_plugin_jobs(CadenceEngine* engine);
+CADENCE_API int cadence_engine_pending_plugin_jobs(CadenceEngine* engine);
 CADENCE_API void cadence_engine_pump_one_plugin_job(CadenceEngine* engine);
 CADENCE_API CadenceResult cadence_engine_set_track_pan(CadenceEngine* engine, CadenceTrackId track_id, float pan);
 CADENCE_API CadenceResult cadence_engine_set_track_mute(CadenceEngine* engine, CadenceTrackId track_id, int muted);
@@ -754,6 +755,19 @@ CADENCE_API CadenceResult cadence_engine_render_ex(CadenceEngine* engine,
                                        const char* utf8_out_path,
                                        double max_seconds,
                                        int bits_per_sample);
+
+/* Progressive render used by the export progress modal. Start opens the WAV
+   and prepares a private render source; call step repeatedly from the UI
+   frame loop (each call renders a short slice). Step returns 0 while running,
+   1 when the WAV is complete, 2 on failure. progress is 0..1. */
+CADENCE_API CadenceResult cadence_engine_render_start_ex(CadenceEngine* engine,
+                                           const char* utf8_out_path,
+                                           double max_seconds,
+                                           int bits_per_sample);
+CADENCE_API int cadence_engine_render_step(CadenceEngine* engine);
+CADENCE_API double cadence_engine_render_progress(CadenceEngine* engine);
+CADENCE_API int cadence_engine_render_running(CadenceEngine* engine);
+CADENCE_API void cadence_engine_render_cancel(CadenceEngine* engine);
 
 /* UTF-8 description of the last failed call on this engine.
    The pointer is valid until the next failing call on the same engine. */

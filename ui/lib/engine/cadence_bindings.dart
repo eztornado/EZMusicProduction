@@ -506,6 +506,8 @@ final class CadenceEngine {
         int Function(Pointer<Void>, int)>('cadence_engine_copy_clip');
     _hasPendingPluginJobs = _lib.lookupFunction<Int32 Function(Pointer<Void>),
         int Function(Pointer<Void>)>('cadence_engine_has_pending_plugin_jobs');
+    _pendingPluginJobs = _lib.lookupFunction<Int32 Function(Pointer<Void>),
+        int Function(Pointer<Void>)>('cadence_engine_pending_plugin_jobs');
     _pumpOnePluginJob = _lib.lookupFunction<Void Function(Pointer<Void>),
         void Function(Pointer<Void>)>('cadence_engine_pump_one_plugin_job');
     _pasteClip = _lib.lookupFunction<Int32 Function(Pointer<Void>, Int64, Double),
@@ -621,6 +623,18 @@ final class CadenceEngine {
         Int32 Function(Pointer<Void>, Pointer<Utf8>, Double, Int32),
         int Function(Pointer<Void>, Pointer<Utf8>, double,
             int)>('cadence_engine_render_ex');
+    _renderStartEx = _lib.lookupFunction<
+        Int32 Function(Pointer<Void>, Pointer<Utf8>, Double, Int32),
+        int Function(Pointer<Void>, Pointer<Utf8>, double,
+            int)>('cadence_engine_render_start_ex');
+    _renderStep = _lib.lookupFunction<Int32 Function(Pointer<Void>),
+        int Function(Pointer<Void>)>('cadence_engine_render_step');
+    _renderProgress = _lib.lookupFunction<Double Function(Pointer<Void>),
+        double Function(Pointer<Void>)>('cadence_engine_render_progress');
+    _renderRunning = _lib.lookupFunction<Int32 Function(Pointer<Void>),
+        int Function(Pointer<Void>)>('cadence_engine_render_running');
+    _renderCancel = _lib.lookupFunction<Void Function(Pointer<Void>),
+        void Function(Pointer<Void>)>('cadence_engine_render_cancel');
     _lastError = _lib.lookupFunction<Pointer<Utf8> Function(Pointer<Void>),
         Pointer<Utf8> Function(Pointer<Void>)>('cadence_engine_last_error');
 
@@ -887,6 +901,7 @@ final class CadenceEngine {
   late final int Function(Pointer<Void>, double) _setMidiInputLatency;
   late final int Function(Pointer<Void>, int) _copyClip;
   late final int Function(Pointer<Void>) _hasPendingPluginJobs;
+  late final int Function(Pointer<Void>) _pendingPluginJobs;
   late final void Function(Pointer<Void>) _pumpOnePluginJob;
   late final int Function(Pointer<Void>, int, double) _pasteClip;
   late final int Function(Pointer<Void>, int, int, double) _moveClipToTrack;
@@ -978,6 +993,12 @@ final class CadenceEngine {
   late final double Function(Pointer<Void>) _sampleRate;
   late final int Function(Pointer<Void>, Pointer<Utf8>, double) _render;
   late final int Function(Pointer<Void>, Pointer<Utf8>, double, int) _renderEx;
+  late final int Function(Pointer<Void>, Pointer<Utf8>, double, int)
+      _renderStartEx;
+  late final int Function(Pointer<Void>) _renderStep;
+  late final double Function(Pointer<Void>) _renderProgress;
+  late final int Function(Pointer<Void>) _renderRunning;
+  late final void Function(Pointer<Void>) _renderCancel;
   late final Pointer<Utf8> Function(Pointer<Void>) _lastError;
 
   // ---- remote control (LAN WebSocket server) ----
@@ -1327,6 +1348,7 @@ final class CadenceEngine {
       _setMidiInputLatency(_handle, ms) == 0;
   bool copyClip(int clipId) => _copyClip(_handle, clipId) == 0;
   bool get hasPendingPluginJobs => _hasPendingPluginJobs(_handle) != 0;
+  int get pendingPluginJobCount => _pendingPluginJobs(_handle);
   void pumpOnePluginJob() => _pumpOnePluginJob(_handle);
   bool pasteClip(int trackId, double startSeconds) =>
       _pasteClip(_handle, trackId, startSeconds) == 0;
@@ -1890,6 +1912,19 @@ final class CadenceEngine {
     return _withUtf8(outPath,
         (p) => _renderEx(_handle, p, maxSeconds, bitsPerSample));
   }
+
+  /// Starts a progressive offline render. Call [renderStep] until it returns
+  /// 1 (done) or 2 (failed), yielding to the Flutter event loop in between.
+  int renderStartEx(String outPath, double maxSeconds, int bitsPerSample) {
+    return _withUtf8(outPath,
+        (p) => _renderStartEx(_handle, p, maxSeconds, bitsPerSample));
+  }
+
+  /// 0 = still rendering, 1 = finished, 2 = failed.
+  int renderStep() => _renderStep(_handle);
+  double get renderProgress => _renderProgress(_handle);
+  bool get isRendering => _renderRunning(_handle) != 0;
+  void cancelRender() => _renderCancel(_handle);
 
   /// Closes and re-opens the audio device: recovers from CoreAudio
   /// client kills (overrun disabling) without restarting the app.

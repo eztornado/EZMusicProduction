@@ -202,6 +202,7 @@ public:
     // Drains one queued plugin job inline (message thread).
     void pumpOnePluginJob();
     bool hasPendingPluginJobs() const;
+    int pendingPluginJobCount() const;
     std::shared_ptr<juce::AudioProcessor> fxProcessorFor(TrackId trackId,
                                                          int slotIndex);
     std::shared_ptr<juce::AudioProcessor> instrumentProcessorFor(TrackId trackId);
@@ -781,6 +782,10 @@ public:
     {
         return transport_->hasPendingPluginJobs();
     }
+    int pendingPluginJobCount() const
+    {
+        return transport_->pendingPluginJobCount();
+    }
     void pumpOnePluginJob();
 
     juce::Result addMasterFx(int pluginIndex);
@@ -1021,6 +1026,16 @@ public:
     // Offline render at the project sample rate with 16 or 24 bits.
     juce::Result renderToFileEx(const juce::File& outFile, double maxSeconds,
                                 int bitsPerSample);
+    // Progressive offline render used by the UI modal. Start prepares a
+    // private render source; each step processes a short time slice on the
+    // message thread so Flutter keeps painting while the WAV is written.
+    // Returns 0 while running, 1 when finished, 2 on failure.
+    juce::Result renderStartEx(const juce::File& outFile, double maxSeconds,
+                               int bitsPerSample);
+    int renderStep();
+    double renderProgress() const;
+    bool renderRunning() const;
+    void renderCancel();
     // Adds an audio file as a clip to the given track at the given position.
     juce::Result addClipFromPath(TrackId trackId, const juce::String& path,
                                  double startSeconds);
@@ -1213,6 +1228,21 @@ private:
     // crashed after a successful export. Keep these sources alive until the
     // Engine is destroyed; the live-device path avoids them entirely.
     std::vector<std::unique_ptr<ProjectAudioSource>> offlineRenderSources_;
+    // Reused across progressive exports: destroying a VST3 host right after
+    // a bounce can crash some plug-ins, so the source stays alive until the
+    // engine is destroyed.
+    std::unique_ptr<ProjectAudioSource> progressiveRenderSource_;
+    // Progressive render state. Only touched on the JUCE message thread;
+    // progress/running are atomics because the Flutter UI polls them.
+    struct RenderSession;
+    std::unique_ptr<RenderSession> renderSession_;
+    std::atomic<float> renderProgress_ { 0.0f };
+    std::atomic<bool> renderRunning_ { false };
+    juce::Result renderStartExOnMessageThread(const juce::File& outFile,
+                                              double maxSeconds,
+                                              int bitsPerSample);
+    int renderStepOnMessageThread();
+    void renderCancelOnMessageThread();
     void retireEditorWindow(std::shared_ptr<juce::DocumentWindow> window);
     void closeOrphanedEditorWindows();
     void closeAllEditorWindows();

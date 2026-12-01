@@ -372,6 +372,32 @@ class AppLocalizationsJa extends AppLocalizations {
   String get exportExporting => '書き出し中…';
 
   @override
+  String get progressLoadingProject => 'プロジェクトを読み込み中';
+
+  @override
+  String get progressReadingProject => 'プロジェクトを読み込み中…';
+
+  @override
+  String progressLoadingInstruments(int done, int total) {
+    return '楽器を読み込み中… $done/$total';
+  }
+
+  @override
+  String get progressRenderingProject => 'プロジェクトをレンダリング中';
+
+  @override
+  String get progressPreparingRender => 'レンダリングを準備中…';
+
+  @override
+  String get progressMixingAudio => 'オーディオをミックス中…';
+
+  @override
+  String get progressImporting => 'インポート中…';
+
+  @override
+  String get progressDontClose => '完了するまでこのウィンドウを閉じないでください。';
+
+  @override
   String get addTrackTitle => 'トラックを追加';
 
   @override

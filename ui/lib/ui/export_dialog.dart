@@ -10,6 +10,7 @@ import '../app_paths.dart';
 import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
 import 'app_alert.dart';
+import 'progress_dialog.dart';
 
 Future<void> showExportDialog(BuildContext context, EngineService service) {
   final projectName = service.lastProjectPath != null
@@ -49,13 +50,23 @@ class _ExportBodyState extends State<_ExportBody> {
     if (!dir.existsSync()) dir.createSync(recursive: true);
     final path = '${dir.path}${Platform.pathSeparator}$safe.wav';
     setState(() => _exporting = true);
-    // Let the dialog paint the "exporting" state before the blocking render.
-    await Future<void>.delayed(Duration.zero);
-    final error = widget.service.exportWav(path, bitsPerSample: _bits);
+    // The progress modal runs the render in short native slices; it stays
+    // open until the WAV is complete, then this dialog shows "Exportado".
+    final error = await showProgressDialog(
+      context,
+      title: context.l10n.progressRenderingProject,
+      initialMessage: context.l10n.progressPreparingRender,
+      task: (controller) => widget.service.exportWavWithProgress(
+        path,
+        bitsPerSample: _bits,
+        onProgress: controller.setProgress,
+        onStatus: controller.setMessage,
+      ),
+    );
     if (!mounted) return;
     if (error != null) {
       setState(() => _exporting = false);
-      showAppError(context, error);
+      await showAppError(context, error);
       return;
     }
     setState(() {

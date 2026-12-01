@@ -787,6 +787,54 @@ abstract class AppLocalizations {
   /// **'Exportando…'**
   String get exportExporting;
 
+  /// No description provided for @progressLoadingProject.
+  ///
+  /// In es, this message translates to:
+  /// **'Cargando proyecto'**
+  String get progressLoadingProject;
+
+  /// No description provided for @progressReadingProject.
+  ///
+  /// In es, this message translates to:
+  /// **'Leyendo el proyecto…'**
+  String get progressReadingProject;
+
+  /// No description provided for @progressLoadingInstruments.
+  ///
+  /// In es, this message translates to:
+  /// **'Cargando instrumentos… {done}/{total}'**
+  String progressLoadingInstruments(int done, int total);
+
+  /// No description provided for @progressRenderingProject.
+  ///
+  /// In es, this message translates to:
+  /// **'Renderizando proyecto'**
+  String get progressRenderingProject;
+
+  /// No description provided for @progressPreparingRender.
+  ///
+  /// In es, this message translates to:
+  /// **'Preparando el render…'**
+  String get progressPreparingRender;
+
+  /// No description provided for @progressMixingAudio.
+  ///
+  /// In es, this message translates to:
+  /// **'Mezclando audio…'**
+  String get progressMixingAudio;
+
+  /// No description provided for @progressImporting.
+  ///
+  /// In es, this message translates to:
+  /// **'Importando…'**
+  String get progressImporting;
+
+  /// No description provided for @progressDontClose.
+  ///
+  /// In es, this message translates to:
+  /// **'No cierres esta ventana mientras termina.'**
+  String get progressDontClose;
+
   /// No description provided for @addTrackTitle.
   ///
   /// In es, this message translates to:

@@ -13,6 +13,7 @@ import 'package:cadence_ui/generated/version.dart';
 import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
 import 'app_alert.dart';
+import 'progress_dialog.dart';
 
 Future<void> showSaveAsDialog(BuildContext context, EngineService service) {
   final controller = TextEditingController(
@@ -54,13 +55,31 @@ Future<void> showSaveAsDialog(BuildContext context, EngineService service) {
 }
 
 /// Lists the saved projects (newest first) and opens the picked one.
-Future<void> showOpenDialog(BuildContext context, EngineService service) {
+Future<void> showOpenDialog(BuildContext context, EngineService service) async {
   // UNIFIED open: the NATIVE file explorer (NSOpenPanel) starting in the
   // projects folder — it navigates the whole machine and the extension
   // decides what happens (.ezmpp project, .mid/.cpr import, .wav audio).
-  final error = service.pickAndOpenFile();
-  if (error != null) showAppError(context, error);
-  return Future.value();
+  final path = service.pickOpenFilePath();
+  if (path == null) return;
+
+  final isProject = path.toLowerCase().endsWith('.ezmpp');
+  final error = await showProgressDialog(
+    context,
+    title: isProject
+        ? context.l10n.progressLoadingProject
+        : context.l10n.progressImporting,
+    initialMessage: isProject
+        ? context.l10n.progressReadingProject
+        : context.l10n.progressImporting,
+    task: (controller) => service.openAnyFileWithProgress(
+      path,
+      onProgress: controller.setProgress,
+      onStatus: controller.setMessage,
+    ),
+  );
+  if (error != null && context.mounted) {
+    await showAppError(context, error);
+  }
 }
 
 

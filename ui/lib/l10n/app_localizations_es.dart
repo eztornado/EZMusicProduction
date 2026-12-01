@@ -372,6 +372,32 @@ class AppLocalizationsEs extends AppLocalizations {
   String get exportExporting => 'Exportando…';
 
   @override
+  String get progressLoadingProject => 'Cargando proyecto';
+
+  @override
+  String get progressReadingProject => 'Leyendo el proyecto…';
+
+  @override
+  String progressLoadingInstruments(int done, int total) {
+    return 'Cargando instrumentos… $done/$total';
+  }
+
+  @override
+  String get progressRenderingProject => 'Renderizando proyecto';
+
+  @override
+  String get progressPreparingRender => 'Preparando el render…';
+
+  @override
+  String get progressMixingAudio => 'Mezclando audio…';
+
+  @override
+  String get progressImporting => 'Importando…';
+
+  @override
+  String get progressDontClose => 'No cierres esta ventana mientras termina.';
+
+  @override
   String get addTrackTitle => 'Añadir pista';
 
   @override

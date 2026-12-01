@@ -561,6 +561,12 @@ int cadence_engine_has_pending_plugin_jobs(CadenceEngine* engine)
         ? (asEngine(engine)->hasPendingPluginJobs() ? 1 : 0) : 0;
 }
 
+int cadence_engine_pending_plugin_jobs(CadenceEngine* engine)
+{
+    return engine != nullptr
+        ? asEngine(engine)->pendingPluginJobCount() : 0;
+}
+
 void cadence_engine_pump_one_plugin_job(CadenceEngine* engine)
 {
     if (engine != nullptr)
@@ -2060,6 +2066,43 @@ CadenceResult cadence_engine_render_ex(CadenceEngine* engine, const char* utf8_o
         juce::File(juce::String::fromUTF8(utf8_out_path)), max_seconds,
         bits_per_sample);
     return r.failed() ? kCadenceErrorRenderFailed : kCadenceOk;
+}
+
+CadenceResult cadence_engine_render_start_ex(CadenceEngine* engine,
+                                             const char* utf8_out_path,
+                                             double max_seconds,
+                                             int bits_per_sample)
+{
+    if (engine == nullptr || utf8_out_path == nullptr)
+        return kCadenceErrorNullArgument;
+    if (! std::isfinite(max_seconds) || max_seconds <= 0.0)
+        return kCadenceErrorInvalidArgument;
+    const auto r = asEngine(engine)->renderStartEx(
+        juce::File(juce::String::fromUTF8(utf8_out_path)), max_seconds,
+        bits_per_sample);
+    return r.failed() ? kCadenceErrorRenderFailed : kCadenceOk;
+}
+
+int cadence_engine_render_step(CadenceEngine* engine)
+{
+    return engine != nullptr ? asEngine(engine)->renderStep() : 2;
+}
+
+double cadence_engine_render_progress(CadenceEngine* engine)
+{
+    return engine != nullptr ? asEngine(engine)->renderProgress() : 0.0;
+}
+
+int cadence_engine_render_running(CadenceEngine* engine)
+{
+    return engine != nullptr
+        ? (asEngine(engine)->renderRunning() ? 1 : 0) : 0;
+}
+
+void cadence_engine_render_cancel(CadenceEngine* engine)
+{
+    if (engine != nullptr)
+        asEngine(engine)->renderCancel();
 }
 
 const char* cadence_engine_last_error(CadenceEngine* engine)

@@ -1891,6 +1891,47 @@ class EngineService extends ChangeNotifier {
     return null;
   }
 
+  /// Progressive variant of [exportWav] used by the export dialog's modal.
+  /// The native engine renders short slices between event-loop turns, so the
+  /// progress bar keeps moving and the window remains responsive.
+  Future<String?> exportWavWithProgress(
+    String path, {
+    int bitsPerSample = 16,
+    void Function(double? progress)? onProgress,
+    void Function(String message)? onStatus,
+  }) async {
+    if (isRecording) return L10n.current.serviceRecordingInProgress;
+    // Preparing a private render source can take a while for sampled
+    // instruments; show an indeterminate bar until it is ready.
+    onProgress?.call(null);
+    final start = _engine.renderStartEx(path, 9999, bitsPerSample);
+    if (start != CadenceResult.ok) return _engine.lastError;
+
+    onStatus?.call(L10n.current.progressMixingAudio);
+    onProgress?.call(0);
+    try {
+      while (true) {
+        final step = _engine.renderStep();
+        final value = _engine.renderProgress;
+        if (value.isFinite) {
+          onProgress?.call(value.clamp(0.0, 1.0).toDouble());
+        }
+        if (step == 1) break;
+        if (step == 2) return _engine.lastError;
+        // Let Flutter paint the updated bar between native render slices.
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+    } catch (_) {
+      _engine.cancelRender();
+      rethrow;
+    }
+
+    onProgress?.call(1);
+    statusMessage = L10n.current.serviceExportedTo(path);
+    notifyListeners();
+    return null;
+  }
+
   void saveProject(String path) {
     final result = _engine.saveProject(path);
     statusMessage = result == CadenceResult.ok
@@ -2333,10 +2374,44 @@ class EngineService extends ChangeNotifier {
   /// Explorador nativo (NSOpenPanel) arrancando en la carpeta de
   /// proyectos. Devuelve el error o null ("" = cancelado).
   String? pickAndOpenFile() {
-    final path =
-        _engine.pickOpenFile(kDefaultProjectsDir, '*.ezmpp;*.mid;*.midi;*.cpr;*.wav;*.aiff;*.aif');
-    if (path.isEmpty) return null; // cancelled
+    final path = pickOpenFilePath();
+    if (path == null) return null; // cancelled
     return openAnyFile(path);
+  }
+
+  /// Native open panel. Returns the selected path, or null when cancelled.
+  String? pickOpenFilePath() {
+    final path = _engine.pickOpenFile(
+        kDefaultProjectsDir,
+        '*.ezmpp;*.mid;*.midi;*.cpr;*.wav;*.aiff;*.aif');
+    return path.isEmpty ? null : path;
+  }
+
+  /// Opens any supported file while reporting progress to a modal.
+  /// .ezmpp projects also wait for the deferred plugin queue to drain.
+  Future<String?> openAnyFileWithProgress(
+    String path, {
+    void Function(double? progress)? onProgress,
+    void Function(String message)? onStatus,
+  }) async {
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.ezmpp')) {
+      return loadProjectFileWithProgress(path,
+          onProgress: onProgress, onStatus: onStatus);
+    }
+
+    onProgress?.call(null); // indeterminate: imports are mostly synchronous
+    onStatus?.call(L10n.current.progressImporting);
+    // Paint the modal before the blocking import starts.
+    await Future<void>.delayed(Duration.zero);
+    final error = openAnyFile(path);
+    if (error == null) {
+      // Cubase imports finish their plugin loading in the background.
+      final pending = pluginLoadPending;
+      if (pending != null) await pending;
+    }
+    onProgress?.call(1);
+    return error;
   }
 
   /// Importa un .mid como proyecto completo. Devuelve el error o null.
@@ -2362,6 +2437,53 @@ class EngineService extends ChangeNotifier {
     statusMessage = L10n.current.serviceProjectLoaded(path);
     refresh();
     updateWindowTitle();
+    return null;
+  }
+
+  /// Loads a project and keeps a modal informed until every deferred plugin
+  /// job has been applied. [Engine::loadProject] returns as soon as the
+  /// document is parsed; heavy instrument/FX restoration is queued and pumped
+  /// one job per turn by the frame ticker.
+  Future<String?> loadProjectFileWithProgress(
+    String path, {
+    void Function(double? progress)? onProgress,
+    void Function(String message)? onStatus,
+  }) async {
+    if (isRecording) return L10n.current.serviceRecordingInProgress;
+
+    onProgress?.call(null);
+    onStatus?.call(L10n.current.progressReadingProject);
+    // Let the modal render before the synchronous JSON/audio load begins.
+    await Future<void>.delayed(Duration.zero);
+
+    final result = _engine.loadProject(path);
+    if (result != CadenceResult.ok) return _engine.lastError;
+    _resetSelection();
+    lastProjectPath = path;
+    statusMessage = L10n.current.serviceProjectLoaded(path);
+    refresh();
+    updateWindowTitle();
+
+    final total = _engine.pendingPluginJobCount;
+    if (total <= 0) {
+      onProgress?.call(1);
+      return null;
+    }
+
+    onProgress?.call(0.18);
+    while (_engine.hasPendingPluginJobs) {
+      final before = _engine.pendingPluginJobCount;
+      final done = (total - before).clamp(0, total).toInt();
+      onStatus?.call(L10n.current.progressLoadingInstruments(done, total));
+      onProgress?.call(0.18 + 0.82 * done / total);
+      _engine.pumpOnePluginJob();
+      // Yield so the frame ticker and Flutter can paint between plugins.
+      await Future<void>.delayed(const Duration(milliseconds: 8));
+    }
+
+    onProgress?.call(1);
+    statusMessage = L10n.current.servicePluginsLoaded;
+    refresh();
     return null;
   }
 

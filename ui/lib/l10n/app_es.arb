@@ -134,6 +134,16 @@
   "exportCancel": "Cancelar",
   "exportExporting": "Exportando…",
 
+  "progressLoadingProject": "Cargando proyecto",
+  "progressReadingProject": "Leyendo el proyecto…",
+  "progressLoadingInstruments": "Cargando instrumentos… {done}/{total}",
+  "@progressLoadingInstruments": { "placeholders": { "done": { "type": "int" }, "total": { "type": "int" } } },
+  "progressRenderingProject": "Renderizando proyecto",
+  "progressPreparingRender": "Preparando el render…",
+  "progressMixingAudio": "Mezclando audio…",
+  "progressImporting": "Importando…",
+  "progressDontClose": "No cierres esta ventana mientras termina.",
+
   "addTrackTitle": "Añadir pista",
   "addTrackName": "Nombre",
   "addTrackColor": "Color",

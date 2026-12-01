@@ -1742,6 +1742,11 @@ bool ProjectAudioSource::hasPendingPluginJobs() const
     return ! pluginJobs_.empty();
 }
 
+int ProjectAudioSource::pendingPluginJobCount() const
+{
+    return (int) pluginJobs_.size();
+}
+
 void ProjectAudioSource::applyPluginJob(const PluginJob& job,
                                         PluginHost& host)
 {
@@ -3066,6 +3071,9 @@ Engine::~Engine()
     mixCancel_.store(true, std::memory_order_release);
     if (mixThread_.joinable())
         mixThread_.join();
+    // A modal export may still be in progress when the app closes. Stop its
+    // private source now; the WAV writer is discarded, not finalized.
+    renderCancel();
     if (initCancel_ != nullptr)
         initCancel_->store(true, std::memory_order_release);
 
@@ -9013,6 +9021,208 @@ bool Engine::masterFxBypassAt(int slotIndex) const
         if (slotIndex >= 0 && slotIndex < (int) project->masterFx.size())
             return project->masterFx[(size_t) slotIndex].bypass;
     return false;
+}
+
+// ---- progressive offline render (UI progress modal) -----------------------
+//
+// Rendering used to block the Flutter UI thread for the whole bounce. The
+// modal version prepares a private render source on the message thread and
+// then advances it in short slices, so Flutter can paint the progress bar and
+// the export dialog stays responsive.
+struct Engine::RenderSession
+{
+    std::unique_lock<std::mutex> editLock;
+    std::shared_ptr<const Project> project;
+    std::unique_ptr<juce::AudioFormatWriter> writer;
+    ProjectAudioSource* source = nullptr;
+    juce::AudioBuffer<float> block;
+    int blockSize = 512;
+    int totalSamples = 0;
+    int position = 0;
+    bool failed = false;
+    juce::String error;
+};
+
+juce::Result Engine::renderStartEx(const juce::File& outFile, double maxSeconds,
+                                   int bitsPerSample)
+{
+    juce::Result result = juce::Result::fail("render not started");
+    runOnMessageThread([&] {
+        result = renderStartExOnMessageThread(outFile, maxSeconds,
+                                              bitsPerSample);
+    });
+    return result;
+}
+
+juce::Result Engine::renderStartExOnMessageThread(const juce::File& outFile,
+                                                  double maxSeconds,
+                                                  int bitsPerSample)
+{
+    if (renderSession_ != nullptr)
+        return fail("a render is already running");
+
+    auto editLock = std::unique_lock<std::mutex>(editMutex_);
+    auto project = std::atomic_load(&project_);
+    if (project == nullptr || project->tracks.empty())
+        return fail("nothing to render: project is empty");
+
+    const double duration =
+        std::min(project->durationSeconds(), juce::jmax(0.0, maxSeconds));
+    const int totalSamples = (int) std::ceil(duration * project->sampleRate);
+    if (totalSamples <= 0)
+        return fail("nothing to render: project has no clips");
+
+    outFile.deleteFile();
+    auto fileStream = outFile.createOutputStream();
+    if (fileStream == nullptr)
+        return fail("cannot open " + outFile.getFullPathName()
+                    + " for writing");
+
+    juce::AudioFormatWriterOptions options;
+    options = options.withSampleRate(project->sampleRate)
+                     .withNumChannels(2)
+                     .withBitsPerSample(juce::jlimit(16, 24, bitsPerSample));
+
+    juce::WavAudioFormat wavFormat;
+    std::unique_ptr<juce::OutputStream> stream = std::move(fileStream);
+    auto writer = wavFormat.createWriterFor(stream, options);
+    if (writer == nullptr)
+        return fail("cannot create wav writer");
+
+    // Private source, prepared on the message thread. The live transport is
+    // left untouched: the modal blocks the document until the bounce ends.
+    // Reuse the same instance on every export; see progressiveRenderSource_.
+    if (progressiveRenderSource_ == nullptr)
+        progressiveRenderSource_ = std::make_unique<ProjectAudioSource>();
+    auto* source = progressiveRenderSource_.get();
+    source->stop();
+    source->setProject(project);
+    source->setPluginHost(&pluginHost_);
+    source->prepareToPlay(512, project->sampleRate);
+    source->reconcileNodes(*project, pluginHost_, 512, false);
+    // EZOrchestra decodes its program on a loader thread — the render must
+    // wait for it or the first bars are silent.
+    ezorq::waitProgramsLoaded();
+    source->seek(0.0);
+    source->play();
+
+    auto session = std::make_unique<RenderSession>();
+    session->editLock = std::move(editLock);
+    session->project = std::move(project);
+    session->writer = std::move(writer);
+    session->source = source;
+    session->block.setSize(2, session->blockSize);
+    session->block.clear();
+    session->totalSamples = totalSamples;
+
+    renderProgress_.store(0.0f, std::memory_order_relaxed);
+    renderRunning_.store(true, std::memory_order_release);
+    renderSession_ = std::move(session);
+    return juce::Result::ok();
+}
+
+int Engine::renderStep()
+{
+    int status = 2;
+    runOnMessageThread([&] { status = renderStepOnMessageThread(); });
+    return status;
+}
+
+int Engine::renderStepOnMessageThread()
+{
+    auto* session = renderSession_.get();
+    if (session == nullptr)
+    {
+        renderRunning_.store(false, std::memory_order_release);
+        return 2;
+    }
+
+    // A short budget keeps each UI turn responsive while still rendering
+    // much faster than real time (the normal offline path).
+    const double deadline = juce::Time::getMillisecondCounterHiRes() + 24.0;
+    while (session->position < session->totalSamples)
+    {
+        const int n = std::min(session->blockSize,
+                               session->totalSamples - session->position);
+        session->block.clear();
+        const juce::AudioSourceChannelInfo info {
+            &session->block, 0, n
+        };
+        session->source->getNextAudioBlock(info);
+        if (! session->writer->writeFromAudioSampleBuffer(session->block,
+                                                          0, n))
+        {
+            session->failed = true;
+            session->error = "cannot write wav output";
+            break;
+        }
+        session->position += n;
+        renderProgress_.store(
+            (float) session->position / (float) session->totalSamples,
+            std::memory_order_relaxed);
+        if (juce::Time::getMillisecondCounterHiRes() >= deadline)
+            break;
+    }
+
+    auto finish = [&](bool ok) {
+        auto done = std::move(renderSession_);
+        if (done->writer != nullptr)
+            done->writer.reset();
+        if (done->source != nullptr)
+            done->source->stop();
+        if (! ok)
+            fail(done->error.isNotEmpty() ? done->error
+                                          : "cannot render project");
+        renderProgress_.store(ok ? 1.0f : 0.0f, std::memory_order_relaxed);
+        renderRunning_.store(false, std::memory_order_release);
+        // done's unique_lock releases editMutex_ when it goes out of scope.
+    };
+
+    if (session->failed)
+    {
+        finish(false);
+        return 2;
+    }
+    if (session->position >= session->totalSamples)
+    {
+        finish(true);
+        return 1;
+    }
+    return 0;
+}
+
+double Engine::renderProgress() const
+{
+    return (double) renderProgress_.load(std::memory_order_relaxed);
+}
+
+bool Engine::renderRunning() const
+{
+    return renderRunning_.load(std::memory_order_acquire);
+}
+
+void Engine::renderCancel()
+{
+    if (juce::MessageManager::getInstance()->isThisTheMessageThread())
+        renderCancelOnMessageThread();
+    else
+        runOnMessageThread([this] { renderCancelOnMessageThread(); });
+}
+
+void Engine::renderCancelOnMessageThread()
+{
+    auto session = std::move(renderSession_);
+    if (session == nullptr)
+    {
+        renderRunning_.store(false, std::memory_order_release);
+        return;
+    }
+    if (session->writer != nullptr)
+        session->writer.reset();
+    if (session->source != nullptr)
+        session->source->stop();
+    renderProgress_.store(0.0f, std::memory_order_relaxed);
+    renderRunning_.store(false, std::memory_order_release);
 }
 
 juce::Result Engine::renderToFile(const juce::File& outFile, double maxSeconds)
