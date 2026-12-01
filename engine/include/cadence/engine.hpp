@@ -322,7 +322,7 @@ private:
     // which is also the track's position in the project snapshot.
     std::array<int, kMeterTracks> lastSustainCc_ {};
     std::atomic<std::uint64_t> panicGeneration_ { 0 };
-    std::uint64_t lastPanicGeneration_ = 0; // audio thread only
+    std::atomic<std::uint64_t> lastPanicGeneration_ { 0 };
     juce::AudioBuffer<float> masterBuffer_;
     std::shared_ptr<const FxChain> masterFxChain_; // atomic_load/store
     std::atomic<double> deviceRate_ { 0.0 };
@@ -357,6 +357,8 @@ private:
         int maxBlock = 0;
     };
     std::vector<PluginJob> pluginJobs_;      // message thread only
+    // Read by the Flutter UI while the message thread drains the queue.
+    std::atomic<int> pluginJobCount_ { 0 };
     bool pluginJobsPumping_ = false;         // message thread only
     std::function<void()> pluginsChangedCallback_; // message thread only
 
@@ -490,6 +492,11 @@ public:
     // Closes and re-opens the audio device: recovers from CoreAudio client
     // kills (overrun disabling) without restarting the app.
     juce::Result restartAudio();
+    // Project load: detach the audio callback before plugin instances are
+    // created/destroyed, then reattach it once the deferred queue is empty.
+    // The modal load path calls these around loadProject + plugin draining.
+    void suspendAudioForProjectLoad();
+    void resumeAudioAfterProjectLoad();
     // Opens the audio device on a background thread (non-blocking). Poll
     // audioInitialised() to check when it's ready.
     void initialiseAudioInBackground();
@@ -1307,6 +1314,7 @@ private:
     std::unique_ptr<AudioHealthWatchdog> audioHealthWatchdog_;
     std::atomic<bool> audioDeviceRunning_ { false };
     std::atomic<bool> intentionalDeviceStop_ { false };
+    bool audioSuspendedForLoad_ = false; // message thread only
     std::atomic<bool> audioRecoveryPending_ { false };
     std::atomic<bool> audioConfigDirty_ { false };
     std::atomic<bool> shuttingDown_ { false };

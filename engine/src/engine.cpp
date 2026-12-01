@@ -1286,6 +1286,7 @@ void ProjectAudioSource::reconcileNodes(const Project& project, PluginHost& host
                            }();
             return true; // track gone
         }), pluginJobs_.end());
+    pluginJobCount_.store((int) pluginJobs_.size(), std::memory_order_release);
 
     // Build fresh chain data first (instantiation may fail per slot).
     struct ChainBuild {
@@ -1692,6 +1693,7 @@ void ProjectAudioSource::enqueuePluginJob(const Track& track, double rate,
         return;
     pluginJobs_.push_back(
         { track.id, track.fx, track.instrument, rate, maxBlock });
+    pluginJobCount_.store((int) pluginJobs_.size(), std::memory_order_release);
 }
 
 bool ProjectAudioSource::jobQueuedFor(const Track& track, double rate,
@@ -1725,12 +1727,17 @@ void ProjectAudioSource::pumpOnePluginJob()
 {
     if (pluginJobs_.empty())
     {
+        pluginJobCount_.store(0, std::memory_order_release);
         pluginJobsPumping_ = false;
         return;
     }
     const auto job = pluginJobs_.front();
     pluginJobs_.erase(pluginJobs_.begin());
     applyPluginJob(job, *pluginHost_);
+    // Keep the in-flight job counted until it is fully applied: the modal
+    // progress only advances when a plugin is actually ready.
+    pluginJobCount_.store((int) pluginJobs_.size(),
+                          std::memory_order_release);
     if (! pluginJobs_.empty())
         juce::MessageManager::callAsync([this] { pumpOnePluginJob(); });
     else
@@ -1739,12 +1746,12 @@ void ProjectAudioSource::pumpOnePluginJob()
 
 bool ProjectAudioSource::hasPendingPluginJobs() const
 {
-    return ! pluginJobs_.empty();
+    return pluginJobCount_.load(std::memory_order_acquire) > 0;
 }
 
 int ProjectAudioSource::pendingPluginJobCount() const
 {
-    return (int) pluginJobs_.size();
+    return pluginJobCount_.load(std::memory_order_acquire);
 }
 
 void ProjectAudioSource::applyPluginJob(const PluginJob& job,
@@ -2077,8 +2084,9 @@ void ProjectAudioSource::getNextAudioBlock(const juce::AudioSourceChannelInfo& i
     // counter is read (not exchanged) so a request made while a block is
     // already running is guaranteed to be seen by the next block.
     const auto panicGen = panicGeneration_.load(std::memory_order_acquire);
-    const bool injectPanic = panicGen != lastPanicGeneration_;
-    lastPanicGeneration_ = panicGen;
+    const bool injectPanic = panicGen
+        != lastPanicGeneration_.load(std::memory_order_acquire);
+    lastPanicGeneration_.store(panicGen, std::memory_order_release);
 
     if (project == nullptr)
     {
@@ -2746,6 +2754,10 @@ void ProjectAudioSource::flushAllNotes()
         silenceSynthForTrack(track.id);
     }
     lastSustainCc_.fill(0);
+    // The device is stopped and the panic has just been delivered on this
+    // thread; do not repeat it on the first callback after reattaching.
+    lastPanicGeneration_.store(panicGeneration_.load(std::memory_order_acquire),
+                               std::memory_order_release);
 }
 
 float ProjectAudioSource::masterPeak(int channel)
@@ -3640,6 +3652,35 @@ const char* Engine::currentInputDeviceNameUtf8()
 {
     stringOut_ = currentInputDeviceName().toStdString();
     return stringOut_.c_str();
+}
+
+void Engine::suspendAudioForProjectLoad()
+{
+    runOnMessageThread([this] {
+        if (audioSuspendedForLoad_)
+            return;
+        audioSuspendedForLoad_ = true;
+        intentionalDeviceStop_.store(true, std::memory_order_release);
+        transport_->pause();
+        transport_->requestPanic();
+        // Detach the callback BEFORE any plugin is created or destroyed.
+        // Loading a SINE Player project while the audio thread was inside
+        // panicAllInstrumentTracks() crashed inside the AU render call.
+        deviceManager_.removeAudioCallback(outputCallback_.get());
+        transport_->flushAllNotes();
+    });
+}
+
+void Engine::resumeAudioAfterProjectLoad()
+{
+    runOnMessageThread([this] {
+        if (! audioSuspendedForLoad_)
+            return;
+        audioSuspendedForLoad_ = false;
+        if (deviceManager_.getCurrentAudioDevice() != nullptr)
+            deviceManager_.addAudioCallback(outputCallback_.get());
+        intentionalDeviceStop_.store(false, std::memory_order_release);
+    });
 }
 
 juce::Result Engine::setDeviceConfig(const juce::String& outputDevice,

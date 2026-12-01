@@ -46,7 +46,10 @@ void main() {
 
     await tester.tap(find.text('open'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    // The dialog waits for its first frame plus a compositor beat before it
+    // starts the blocking task.
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Loading test'), findsOneWidget);
     expect(find.text('Halfway'), findsOneWidget);

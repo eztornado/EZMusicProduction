@@ -510,6 +510,10 @@ final class CadenceEngine {
         int Function(Pointer<Void>)>('cadence_engine_pending_plugin_jobs');
     _pumpOnePluginJob = _lib.lookupFunction<Void Function(Pointer<Void>),
         void Function(Pointer<Void>)>('cadence_engine_pump_one_plugin_job');
+    _suspendAudioForLoad = _lib.lookupFunction<Int32 Function(Pointer<Void>),
+        int Function(Pointer<Void>)>('cadence_engine_suspend_audio_for_load');
+    _resumeAudioAfterLoad = _lib.lookupFunction<Int32 Function(Pointer<Void>),
+        int Function(Pointer<Void>)>('cadence_engine_resume_audio_after_load');
     _pasteClip = _lib.lookupFunction<Int32 Function(Pointer<Void>, Int64, Double),
         int Function(Pointer<Void>, int, double)>('cadence_engine_paste_clip');
     _moveClipToTrack = _lib.lookupFunction<
@@ -903,6 +907,8 @@ final class CadenceEngine {
   late final int Function(Pointer<Void>) _hasPendingPluginJobs;
   late final int Function(Pointer<Void>) _pendingPluginJobs;
   late final void Function(Pointer<Void>) _pumpOnePluginJob;
+  late final int Function(Pointer<Void>) _suspendAudioForLoad;
+  late final int Function(Pointer<Void>) _resumeAudioAfterLoad;
   late final int Function(Pointer<Void>, int, double) _pasteClip;
   late final int Function(Pointer<Void>, int, int, double) _moveClipToTrack;
   late final int Function(Pointer<Void>, Pointer<Int64>, Pointer<Int64>,
@@ -1350,6 +1356,8 @@ final class CadenceEngine {
   bool get hasPendingPluginJobs => _hasPendingPluginJobs(_handle) != 0;
   int get pendingPluginJobCount => _pendingPluginJobs(_handle);
   void pumpOnePluginJob() => _pumpOnePluginJob(_handle);
+  bool suspendAudioForLoad() => _suspendAudioForLoad(_handle) == 0;
+  bool resumeAudioAfterLoad() => _resumeAudioAfterLoad(_handle) == 0;
   bool pasteClip(int trackId, double startSeconds) =>
       _pasteClip(_handle, trackId, startSeconds) == 0;
   bool moveClipToTrack(int clipId, int trackId, double startSeconds) =>

@@ -50,7 +50,10 @@ Future<String?> showProgressDialog(
     barrierDismissible: false,
     barrierLabel: title,
     barrierColor: const Color(0x99000000),
-    transitionDuration: const Duration(milliseconds: 150),
+    // A fade would leave the first frame transparent; the native load then
+    // blocks the UI thread and the user never sees the modal. Show it at
+    // full opacity immediately instead.
+    transitionDuration: Duration.zero,
     pageBuilder:
         (context, animation, secondaryAnimation) => _ProgressDialog(
           title: title,
@@ -85,7 +88,17 @@ class _ProgressDialogState extends State<_ProgressDialog> {
   void initState() {
     super.initState();
     // The first frame paints the complete modal before the native call starts.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startAfterPaint());
+  }
+
+  Future<void> _startAfterPaint() async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    // Give the macOS compositor one beat to present the frame before the
+    // synchronous JSON/audio load blocks Dart's UI thread.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    if (!mounted) return;
+    await _run();
   }
 
   Future<void> _run() async {

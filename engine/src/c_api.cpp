@@ -573,6 +573,22 @@ void cadence_engine_pump_one_plugin_job(CadenceEngine* engine)
         asEngine(engine)->pumpOnePluginJob();
 }
 
+CadenceResult cadence_engine_suspend_audio_for_load(CadenceEngine* engine)
+{
+    if (engine == nullptr)
+        return kCadenceErrorNullArgument;
+    asEngine(engine)->suspendAudioForProjectLoad();
+    return kCadenceOk;
+}
+
+CadenceResult cadence_engine_resume_audio_after_load(CadenceEngine* engine)
+{
+    if (engine == nullptr)
+        return kCadenceErrorNullArgument;
+    asEngine(engine)->resumeAudioAfterProjectLoad();
+    return kCadenceOk;
+}
+
 CadenceResult cadence_engine_set_track_pan(CadenceEngine* engine, CadenceTrackId track_id, float pan)
 {
     if (engine == nullptr)

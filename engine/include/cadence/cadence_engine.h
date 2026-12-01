@@ -254,6 +254,9 @@ CADENCE_API CadenceResult cadence_engine_paste_clip(CadenceEngine* engine,
 CADENCE_API int cadence_engine_has_pending_plugin_jobs(CadenceEngine* engine);
 CADENCE_API int cadence_engine_pending_plugin_jobs(CadenceEngine* engine);
 CADENCE_API void cadence_engine_pump_one_plugin_job(CadenceEngine* engine);
+/* Project load: detach the audio callback while plugins are restored. */
+CADENCE_API CadenceResult cadence_engine_suspend_audio_for_load(CadenceEngine* engine);
+CADENCE_API CadenceResult cadence_engine_resume_audio_after_load(CadenceEngine* engine);
 CADENCE_API CadenceResult cadence_engine_set_track_pan(CadenceEngine* engine, CadenceTrackId track_id, float pan);
 CADENCE_API CadenceResult cadence_engine_set_track_mute(CadenceEngine* engine, CadenceTrackId track_id, int muted);
 CADENCE_API CadenceResult cadence_engine_set_track_solo(CadenceEngine* engine, CadenceTrackId track_id, int soloed);

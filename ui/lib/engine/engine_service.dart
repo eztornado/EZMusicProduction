@@ -296,6 +296,10 @@ class EngineService extends ChangeNotifier {
   /// The same ticker drains remote-control commands: the WebSocket server
   /// queues mutations and they must run on this (the engine message) thread.
   void pumpPluginJobs() {
+    // While the modal load loop is polling the native queue, the message
+    // thread owns the pump. Calling the blocking FFI here would freeze the
+    // progress bar between every plugin.
+    if (_progressLoadActive) return;
     pumpRemoteCommands();
     if (!_engine.hasPendingPluginJobs) return;
     _engine.pumpOnePluginJob();
@@ -2099,6 +2103,7 @@ class EngineService extends ChangeNotifier {
   Future<void>? get pluginLoadPending => _pluginLoad;
   Future<void>? _pluginLoad;
   bool _disposed = false;
+  bool _progressLoadActive = false;
 
   /// Slot of the mixer's output channel, used for master-chain actions.
   static const int _masterBus = -1;
@@ -2443,7 +2448,7 @@ class EngineService extends ChangeNotifier {
   /// Loads a project and keeps a modal informed until every deferred plugin
   /// job has been applied. [Engine::loadProject] returns as soon as the
   /// document is parsed; heavy instrument/FX restoration is queued and pumped
-  /// one job per turn by the frame ticker.
+  /// one job per message-loop turn while Dart polls the atomic queue count.
   Future<String?> loadProjectFileWithProgress(
     String path, {
     void Function(double? progress)? onProgress,
@@ -2453,38 +2458,55 @@ class EngineService extends ChangeNotifier {
 
     onProgress?.call(null);
     onStatus?.call(L10n.current.progressReadingProject);
-    // Let the modal render before the synchronous JSON/audio load begins.
-    await Future<void>.delayed(Duration.zero);
 
-    final result = _engine.loadProject(path);
-    if (result != CadenceResult.ok) return _engine.lastError;
-    _resetSelection();
-    lastProjectPath = path;
-    statusMessage = L10n.current.serviceProjectLoaded(path);
-    refresh();
-    updateWindowTitle();
+    var suspendedAudio = false;
+    _progressLoadActive = true;
+    try {
+      // Do not let the audio callback process plugin instances while the
+      // project swaps/destroys/creates them. The modal is already visible.
+      _engine.suspendAudioForLoad();
+      suspendedAudio = true;
 
-    final total = _engine.pendingPluginJobCount;
-    if (total <= 0) {
+      final result = _engine.loadProject(path);
+      if (result != CadenceResult.ok) return _engine.lastError;
+      _resetSelection();
+      lastProjectPath = path;
+      statusMessage = L10n.current.serviceProjectLoaded(path);
+      refresh();
+      updateWindowTitle();
+
+      final total = _engine.pendingPluginJobCount;
+      if (total <= 0) {
+        onProgress?.call(1);
+        return null;
+      }
+
+      onProgress?.call(0.18);
+      var lastDone = -1;
+      // The message thread drains one plugin per event-loop pass. Poll the
+      // atomic count instead of calling the blocking pump from Dart: the
+      // modal bar keeps animating even while a sampled instrument loads.
+      while (true) {
+        final remaining = _engine.pendingPluginJobCount;
+        if (remaining <= 0) break;
+        final done = (total - remaining).clamp(0, total).toInt();
+        if (done != lastDone) {
+          lastDone = done;
+          onStatus?.call(
+              L10n.current.progressLoadingInstruments(done, total));
+          onProgress?.call(0.18 + 0.82 * done / total);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+
       onProgress?.call(1);
+      statusMessage = L10n.current.servicePluginsLoaded;
+      refresh();
       return null;
+    } finally {
+      _progressLoadActive = false;
+      if (suspendedAudio) _engine.resumeAudioAfterLoad();
     }
-
-    onProgress?.call(0.18);
-    while (_engine.hasPendingPluginJobs) {
-      final before = _engine.pendingPluginJobCount;
-      final done = (total - before).clamp(0, total).toInt();
-      onStatus?.call(L10n.current.progressLoadingInstruments(done, total));
-      onProgress?.call(0.18 + 0.82 * done / total);
-      _engine.pumpOnePluginJob();
-      // Yield so the frame ticker and Flutter can paint between plugins.
-      await Future<void>.delayed(const Duration(milliseconds: 8));
-    }
-
-    onProgress?.call(1);
-    statusMessage = L10n.current.servicePluginsLoaded;
-    refresh();
-    return null;
   }
 
   /// Saves to [name] inside the projects folder (sanitized), remembers it
