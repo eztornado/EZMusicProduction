@@ -773,48 +773,57 @@ std::unique_ptr<juce::AudioProcessor> PluginHost::create(
 
 namespace {
 
-// Some FX (iZotope Ozone etc.) ship with their input bus DISABLED and a
+// The engine only ever processes a stereo main bus. Force every plugin into
+// a main-bus-only layout before preparing it: leaving aux buses enabled makes
+// JUCE's AU wrapper map their channels into our 2-channel scratch buffer and
+// write past the end of it. SINE Player exposes 16 stereo output buses and
+// crashed exactly this way inside AUIOElement::CopyBufferContentsTo().
+//
+// Some FX (iZotope Ozone etc.) also ship with their input bus DISABLED and a
 // plain setPlayConfigDetails does not enable it — processBlock then sees an
-// empty input and the plugin "receives no audio". Force every bus to stereo
-// where the plugin allows it, before preparing.
+// empty input and the plugin passes audio through unprocessed forever. The
+// main input is therefore forced to stereo when the plugin has one.
 void activateStereoBuses(juce::AudioProcessor& proc)
 {
-    // Strategy: try all-stereo first; if the plugin rejects the whole
-    // layout (aux buses with their own requirements — iZotope does this),
-    // fall back to main-bus-only with the aux buses disabled. VERIFY the
-    // result: a silently-failed request leaves the input bus disabled and
-    // the plugin passes audio through unprocessed forever.
     const auto inputCount = proc.getBusCount(true);
     const auto outputCount = proc.getBusCount(false);
 
-    juce::AudioProcessor::BusesLayout allStereo;
+    juce::AudioProcessor::BusesLayout mainOnly;
     for (int i = 0; i < inputCount; ++i)
-        allStereo.inputBuses.add(juce::AudioChannelSet::stereo());
+        mainOnly.inputBuses.add(i == 0
+            ? juce::AudioChannelSet::stereo()
+            : juce::AudioChannelSet::disabled());
     for (int i = 0; i < outputCount; ++i)
-        allStereo.outputBuses.add(juce::AudioChannelSet::stereo());
+        mainOnly.outputBuses.add(i == 0
+            ? juce::AudioChannelSet::stereo()
+            : juce::AudioChannelSet::disabled());
 
-    if (! proc.setBusesLayout(allStereo))
+    if (! proc.setBusesLayout(mainOnly))
     {
-        juce::AudioProcessor::BusesLayout mainOnly;
+        // SINE Player rejects disabling its 15 aux outputs. Keep every bus
+        // stereo in that case: pluginBufferFor() allocates a wide enough
+        // scratch buffer so JUCE can map all of them safely, and only the
+        // main stereo pair is mixed back into the track.
+        juce::AudioProcessor::BusesLayout allStereo;
         for (int i = 0; i < inputCount; ++i)
-            mainOnly.inputBuses.add(i == 0
-                ? juce::AudioChannelSet::stereo()
-                : juce::AudioChannelSet::disabled());
+            allStereo.inputBuses.add(juce::AudioChannelSet::stereo());
         for (int i = 0; i < outputCount; ++i)
-            mainOnly.outputBuses.add(i == 0
-                ? juce::AudioChannelSet::stereo()
-                : juce::AudioChannelSet::disabled());
-        if (! proc.setBusesLayout(mainOnly))
+            allStereo.outputBuses.add(juce::AudioChannelSet::stereo());
+        if (! proc.setBusesLayout(allStereo))
             juce::Logger::writeToLog(
-                "[plugins] could not enable input bus of "
+                "[plugins] could not configure stereo buses on "
                 + proc.getName());
     }
 
-    const auto mainIn = proc.getBusesLayout()
-                            .getMainInputChannelSet();
-    if (mainIn.isDisabled() || mainIn.size() == 0)
-        juce::Logger::writeToLog("[plugins] WARNING input bus disabled on "
-            + proc.getName());
+    if (inputCount > 0)
+    {
+        const auto mainIn = proc.getBusesLayout()
+                                .getMainInputChannelSet();
+        if (mainIn.isDisabled() || mainIn.size() == 0)
+            juce::Logger::writeToLog(
+                "[plugins] WARNING input bus disabled on "
+                + proc.getName());
+    }
 }
 
 } // namespace
@@ -1006,6 +1015,9 @@ void ProjectAudioSource::prepareToPlay(int samplesPerBlockExpected, double sampl
     // allocate (and therefore block) on the audio thread after a device or
     // buffer-size change.
     trackScratch_.setSize(2, block, false, false, true);
+    // Wide enough for SINE Player's 16 stereo output buses (32 channels).
+    // Plugins with even more buses resize this on first use.
+    pluginScratch_.setSize(64, block, false, false, true);
     midiFxSilent_.setSize(1, block, false, false, true);
     masterBuffer_.setSize(2, block, false, false, true);
     // Reserve the panic buffer up front: stop/seek runs on the audio thread
@@ -1039,6 +1051,7 @@ void ProjectAudioSource::releaseResources()
     // Free the large scratch buffers; prepareToPlay() allocates them again
     // before the next stream starts.
     trackScratch_.setSize(0, 0);
+    pluginScratch_.setSize(0, 0);
     midiFxSilent_.setSize(0, 0);
     masterBuffer_.setSize(0, 0);
     deviceRate_.store(0.0, std::memory_order_release);
@@ -1172,7 +1185,8 @@ void ProjectAudioSource::renderArmedInstrumentMonitoring(
         if (hasInstrumentPlugin)
         {
             trackScratch_.clear();
-            state->instrument->processBlock(trackScratch_, blockMidi_);
+            processInstrumentPlugin(*state->instrument, blockMidi_,
+                                    trackScratch_, info.numSamples);
         }
         else
         {
@@ -1236,11 +1250,11 @@ void ProjectAudioSource::panicAllInstrumentTracks(const Project& project,
             blockMidi_.clear();
             for (const auto meta : panicMidi_)
                 blockMidi_.addEvent(meta.getMessage(), 0);
-            // Non-owning view: the plugin may have been prepared for a
-            // smaller block than the device is asking for right now.
-            juce::AudioBuffer<float> view(
-                trackScratch_.getArrayOfWritePointers(), 2, n);
-            state->instrument->processBlock(view, blockMidi_);
+            // The plugin may have been prepared for a smaller block than
+            // the device is asking for right now; processInstrumentPlugin
+            // uses the wide, cleared scratch and copies only the main pair.
+            processInstrumentPlugin(*state->instrument, blockMidi_,
+                                    trackScratch_, n);
         }
         else
         {
@@ -1473,7 +1487,7 @@ void ProjectAudioSource::reconcileNodes(const Project& project, PluginHost& host
                         // deadlocks the device if called from the audio thread.
                         proc->setPlayHead(this);
                         activateStereoBuses(*proc);
-                        proc->setPlayConfigDetails(2, 2, pluginRate, maxBlock);
+                        proc->setRateAndBufferSizeDetails(pluginRate, maxBlock);
                         proc->prepareToPlay(pluginRate, maxBlock);
                     }
                     if (proc && slot.state.isNotEmpty())
@@ -1509,9 +1523,7 @@ void ProjectAudioSource::reconcileNodes(const Project& project, PluginHost& host
                     // layout — forcing 2 inputs leaves VST3s unactivated.
                     build.instrument->setPlayHead(this);
                     activateStereoBuses(*build.instrument);
-                    build.instrument->setPlayConfigDetails(
-                        build.instrument->getMainBusNumInputChannels(),
-                        build.instrument->getMainBusNumOutputChannels(),
+                    build.instrument->setRateAndBufferSizeDetails(
                         pluginRate, maxBlock);
                     build.instrument->prepareToPlay(pluginRate, maxBlock);
                 }
@@ -1645,7 +1657,7 @@ void ProjectAudioSource::reconcileNodes(const Project& project, PluginHost& host
                     {
                         proc->setPlayHead(this);
                         activateStereoBuses(*proc);
-                        proc->setPlayConfigDetails(2, 2, pluginRate, maxBlock);
+                        proc->setRateAndBufferSizeDetails(pluginRate, maxBlock);
                         proc->prepareToPlay(pluginRate, maxBlock);
                     }
                     if (proc && slot.state.isNotEmpty())
@@ -1842,8 +1854,8 @@ void ProjectAudioSource::applyPluginJob(const PluginJob& job,
                 {
                     proc->setPlayHead(this);
                     activateStereoBuses(*proc);
-                    proc->setPlayConfigDetails(2, 2, job.sampleRate,
-                                               job.maxBlock);
+                    proc->setRateAndBufferSizeDetails(job.sampleRate,
+                                                      job.maxBlock);
                     proc->prepareToPlay(job.sampleRate, job.maxBlock);
                 }
                 if (proc && slot.state.isNotEmpty())
@@ -1877,10 +1889,8 @@ void ProjectAudioSource::applyPluginJob(const PluginJob& job,
             {
                 instrument->setPlayHead(this);
                 activateStereoBuses(*instrument);
-                instrument->setPlayConfigDetails(
-                    instrument->getMainBusNumInputChannels(),
-                    instrument->getMainBusNumOutputChannels(),
-                    job.sampleRate, job.maxBlock);
+                instrument->setRateAndBufferSizeDetails(job.sampleRate,
+                                                        job.maxBlock);
                 instrument->prepareToPlay(job.sampleRate, job.maxBlock);
             }
             if (instrument && job.instrument.state.isNotEmpty())
@@ -2020,6 +2030,36 @@ std::vector<juce::AudioProcessor*> ProjectAudioSource::liveProcessors() const
     return out;
 }
 
+juce::AudioBuffer<float> ProjectAudioSource::pluginBufferFor(
+    const juce::AudioProcessor& plugin, int numSamples)
+{
+    // JUCE's AU/VST3 wrappers map every enabled bus into the process block
+    // buffer. A 2-channel view makes aux-bus channels point past the end of
+    // the buffer (SINE Player crashed in CopyBufferContentsTo). Give the
+    // plugin a view wide enough for its complete prepared layout.
+    const int channels = std::max(
+        2, std::max(plugin.getTotalNumInputChannels(),
+                    plugin.getTotalNumOutputChannels()));
+    if (pluginScratch_.getNumChannels() < channels
+        || pluginScratch_.getNumSamples() < numSamples)
+        pluginScratch_.setSize(channels, numSamples, false, false, true);
+
+    for (int ch = 0; ch < channels; ++ch)
+        pluginScratch_.clear(ch, 0, numSamples);
+    return juce::AudioBuffer<float>(
+        pluginScratch_.getArrayOfWritePointers(), channels, numSamples);
+}
+
+void ProjectAudioSource::processInstrumentPlugin(
+    juce::AudioProcessor& plugin, juce::MidiBuffer& midi,
+    juce::AudioBuffer<float>& stereoOut, int numSamples)
+{
+    auto view = pluginBufferFor(plugin, numSamples);
+    plugin.processBlock(view, midi);
+    for (int ch = 0; ch < 2; ++ch)
+        stereoOut.copyFrom(ch, 0, view, ch, 0, numSamples);
+}
+
 void ProjectAudioSource::processFxChain(const FxChain& chain,
                                         juce::AudioBuffer<float>& buffer,
                                         double rate, int numSamples)
@@ -2045,7 +2085,12 @@ void ProjectAudioSource::processFxChain(const FxChain& chain,
             || chain.preparedRates[i] != rate)
             continue;
         fxEmptyMidi_.clear();
-        proc->processBlock(buffer, fxEmptyMidi_);
+        auto view = pluginBufferFor(*proc, numSamples);
+        for (int ch = 0; ch < 2; ++ch)
+            view.copyFrom(ch, 0, buffer, ch, 0, numSamples);
+        proc->processBlock(view, fxEmptyMidi_);
+        for (int ch = 0; ch < 2; ++ch)
+            buffer.copyFrom(ch, 0, view, ch, 0, numSamples);
     }
 }
 
@@ -2355,7 +2400,8 @@ void ProjectAudioSource::getNextAudioBlock(const juce::AudioSourceChannelInfo& i
             if (hasInstrumentPlugin)
             {
                 trackScratch_.clear();
-                state->instrument->processBlock(trackScratch_, blockMidi_);
+                processInstrumentPlugin(*state->instrument, blockMidi_,
+                                        trackScratch_, numSamples);
 
                 // MIDI generators (EZDrums): whatever the plugin
                 // "performed" this block is written into the armed
@@ -2745,11 +2791,9 @@ void ProjectAudioSource::flushAllNotes()
         {
             const int n = std::min(kPanicBlock,
                                    state->instrumentPreparedBlock);
-            juce::AudioBuffer<float> view(
-                silent.getArrayOfWritePointers(), 2, n);
             juce::MidiBuffer panic;
             addPanicMessages(panic);
-            state->instrument->processBlock(view, panic);
+            processInstrumentPlugin(*state->instrument, panic, silent, n);
         }
         silenceSynthForTrack(track.id);
     }
@@ -3661,12 +3705,17 @@ void Engine::suspendAudioForProjectLoad()
             return;
         audioSuspendedForLoad_ = true;
         intentionalDeviceStop_.store(true, std::memory_order_release);
+
+        // Detach FIRST. removeAudioCallback() waits for any in-flight block
+        // under the device manager lock; only then is it safe to request a
+        // panic. Requesting it before this point lets the audio thread enter
+        // panicAllInstrumentTracks() while SINE Player is still rendering,
+        // which is the SIGBUS in AUIOElement::CopyBufferContentsTo().
+        deviceManager_.removeAudioCallback(outputCallback_.get());
         transport_->pause();
         transport_->requestPanic();
-        // Detach the callback BEFORE any plugin is created or destroyed.
-        // Loading a SINE Player project while the audio thread was inside
-        // panicAllInstrumentTracks() crashed inside the AU render call.
-        deviceManager_.removeAudioCallback(outputCallback_.get());
+        // No callback is attached now: deliver the panic to the old plugin
+        // instances on this thread, then load/swap them without audio races.
         transport_->flushAllNotes();
     });
 }

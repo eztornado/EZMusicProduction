@@ -311,6 +311,11 @@ private:
     std::atomic<std::int64_t> recordStartSamples_ { 0 };
     std::shared_ptr<const CaptureList> captureList_; // atomic_load/store
     juce::AudioBuffer<float> trackScratch_;
+    // Hosted plugins may expose aux/multi-channel buses (SINE Player has 16
+    // stereo outputs). processBlock must receive a buffer with at least as
+    // many channels as the plugin's prepared layout, so plugins are processed
+    // in this scratch and only the main stereo pair is mixed back.
+    juce::AudioBuffer<float> pluginScratch_;
     juce::AudioBuffer<float> midiFxSilent_; // zero audio passed to the MIDI insert
     juce::MidiBuffer blockMidi_;
     juce::MidiBuffer panicMidi_; // prebuilt on prepareToPlay (audio-thread safe)
@@ -407,6 +412,14 @@ private:
     void prepareInternalSynths(const Project& project, double rate);
     void processFxChain(const FxChain& chain, juce::AudioBuffer<float>& buffer,
                         double rate, int numSamples);
+    // Returns a cleared view sized for the plugin's complete bus layout. The
+    // view points into pluginScratch_ and is only valid until the next call.
+    juce::AudioBuffer<float> pluginBufferFor(const juce::AudioProcessor& plugin,
+                                             int numSamples);
+    void processInstrumentPlugin(juce::AudioProcessor& plugin,
+                                 juce::MidiBuffer& midi,
+                                 juce::AudioBuffer<float>& stereoOut,
+                                 int numSamples);
     void drainExternalMidi();
     // Sends the full panic to EVERY instrument track (including muted,
     // soloed and non-armed ones) even while the transport is stopped. Without
