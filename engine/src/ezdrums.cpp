@@ -1032,7 +1032,10 @@ std::shared_ptr<juce::AudioBuffer<float>> loadAudioBuffer(
         drumFormats().createReaderFor(file));
     if (reader == nullptr || reader->lengthInSamples < 2)
         return {};
-    const auto maxFrames = (std::int64_t) (reader->sampleRate * 30.0);
+    // JUCE exposes lengthInSamples as juce::int64 (long long on Linux,
+    // where std::int64_t is long). Keep both operands in JUCE's type so
+    // jmin's template deduction works on every platform.
+    const auto maxFrames = (juce::int64) (reader->sampleRate * 30.0);
     const int frames = (int) juce::jmin(reader->lengthInSamples, maxFrames);
     if (frames < 2)
         return {};
