@@ -4363,14 +4363,18 @@ juce::Result Engine::editProject(const std::function<bool(Project&)>& mutate,
 
 bool Engine::canUndo() const
 {
-    const std::scoped_lock lock(editMutex_);
-    return ! undoStack_.empty();
+    // A progressive render holds editMutex_ for the whole bounce. The UI
+    // queries this from the transport bar at frame rate, on the same isolate
+    // that advances the render; blocking here freezes the progress modal.
+    // While the document is locked, "cannot undo" is the safe answer.
+    std::unique_lock<std::mutex> lock(editMutex_, std::try_to_lock);
+    return lock.owns_lock() && ! undoStack_.empty();
 }
 
 bool Engine::canRedo() const
 {
-    const std::scoped_lock lock(editMutex_);
-    return ! redoStack_.empty();
+    std::unique_lock<std::mutex> lock(editMutex_, std::try_to_lock);
+    return lock.owns_lock() && ! redoStack_.empty();
 }
 
 bool Engine::undo()

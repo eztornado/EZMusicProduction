@@ -66,6 +66,12 @@ void main() {
     if (outFile.existsSync()) outFile.deleteSync();
     expect(engine.renderStartEx(out, 4, 16), CadenceResult.ok);
 
+    // The export modal's frame ticker polls the transport bar while the
+    // render session owns editMutex_. These queries must not block or the
+    // whole UI freezes with the modal stuck on "Preparing render".
+    expect(engine.canUndo, isFalse);
+    expect(engine.canRedo, isFalse);
+
     var steps = 0;
     var last = 0.0;
     var status = 0;
@@ -83,6 +89,7 @@ void main() {
     expect(steps, greaterThan(0));
     expect(last, closeTo(1.0, 0.000001));
     expect(engine.isRendering, isFalse);
+    expect(engine.canUndo, isTrue);
     expect(outFile.existsSync(), isTrue);
     expect(outFile.lengthSync(), greaterThan(44));
   });
