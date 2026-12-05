@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
 import 'remote_control_panel.dart';
+import 'design.dart';
 
 Future<void> showRemoteControlDialog(
   BuildContext context,
@@ -12,7 +13,7 @@ Future<void> showRemoteControlDialog(
   return showDialog<void>(
     context: context,
     builder: (dialogContext) => Dialog(
-      backgroundColor: const Color(0xFF252830),
+      backgroundColor: AppColors.surfaceHigh,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 560),
         child: SizedBox(
@@ -26,10 +27,10 @@ Future<void> showRemoteControlDialog(
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.wifi_tethering,
                         size: 18,
-                        color: Color(0xFF4D9DF7),
+                        color: AppColors.accent,
                       ),
                       const SizedBox(width: 8),
                       Text(

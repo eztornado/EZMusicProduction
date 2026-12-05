@@ -12,6 +12,7 @@ import 'dart:collection';
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
+import 'design.dart';
 
 /// Tono del alerta: cambia icono, color y titulo por defecto.
 enum AppAlertKind { info, warning, error }
@@ -94,19 +95,19 @@ class _AppAlertDialogState extends State<_AppAlertDialog> {
     switch (widget.request.kind) {
       case AppAlertKind.error:
         return (
-          color: const Color(0xFFE5484D),
+          color: AppColors.danger,
           icon: Icons.error_outline,
           title: () => context.l10n.alertTitleError,
         );
       case AppAlertKind.warning:
         return (
-          color: const Color(0xFFF5A524),
+          color: AppColors.warning,
           icon: Icons.warning_amber_rounded,
           title: () => context.l10n.alertTitleWarning,
         );
       case AppAlertKind.info:
         return (
-          color: const Color(0xFF4D9DF7),
+          color: AppColors.accent,
           icon: Icons.info_outline,
           title: () => context.l10n.alertTitleInfo,
         );
@@ -120,10 +121,10 @@ class _AppAlertDialogState extends State<_AppAlertDialog> {
     final detail = widget.request.detail;
 
     return Dialog(
-      backgroundColor: const Color(0xFF1E2026),
+      backgroundColor: AppColors.surfaceAlt,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: const BorderSide(color: Color(0xFF32363F)),
+        side: BorderSide(color: AppColors.borderStrong),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
@@ -156,8 +157,8 @@ class _AppAlertDialogState extends State<_AppAlertDialog> {
               const SizedBox(height: 12),
               SelectableText(
                 widget.request.message,
-                style: const TextStyle(
-                    fontSize: 13, height: 1.35, color: Color(0xFFE9EBF0)),
+                style: TextStyle(
+                    fontSize: 13, height: 1.35, color: AppColors.text),
               ),
               if (detail != null && detail.trim().isNotEmpty) ...[
                 const SizedBox(height: 10),
@@ -172,13 +173,13 @@ class _AppAlertDialogState extends State<_AppAlertDialog> {
                               ? Icons.keyboard_arrow_down
                               : Icons.keyboard_arrow_right,
                           size: 16,
-                          color: const Color(0xFF9BA1AE),
+                          color: AppColors.textDim,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           context.l10n.alertTechnicalDetail,
-                          style: const TextStyle(
-                              fontSize: 11, color: Color(0xFF9BA1AE)),
+                          style: TextStyle(
+                              fontSize: 11, color: AppColors.textDim),
                         ),
                       ],
                     ),
@@ -190,17 +191,17 @@ class _AppAlertDialogState extends State<_AppAlertDialog> {
                     margin: const EdgeInsets.only(top: 4),
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF16171B),
+                      color: AppColors.bgPanel,
                       borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: const Color(0xFF32363F)),
+                      border: Border.all(color: AppColors.borderStrong),
                     ),
                     child: SelectableText(
                       detail,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         height: 1.3,
                         fontFamily: 'Menlo',
-                        color: Color(0xFF9BA1AE),
+                        color: AppColors.textDim,
                       ),
                     ),
                   ),

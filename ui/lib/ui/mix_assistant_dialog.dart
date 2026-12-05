@@ -11,11 +11,13 @@ import 'package:flutter/material.dart';
 import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
 import 'app_alert.dart';
+import 'design.dart';
 
-const Color _kDialogBg = Color(0xFF252830);
-const Color _kPanelBg = Color(0xFF1B1D22);
-const Color _kTextDim = Color(0xFF9BA1AE);
-const Color _kAccent = Color(0xFF4D9DF7);
+Color get _kDialogBg => AppColors.surfaceHigh;
+Color get _kPanelBg => AppColors.surface;
+Color get _kText => AppColors.text;
+Color get _kTextDim => AppColors.textDim;
+Color get _kAccent => AppColors.accent;
 const Color _kHigh = Color(0xFFE05C5C);
 const Color _kMedium = Color(0xFFE0A84A);
 const Color _kLow = Color(0xFF6FBF73);
@@ -142,7 +144,7 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
   Widget _header(AppLocalizations l10n, MixAnalysisSnapshot snapshot) {
     return Row(
       children: [
-        const Icon(Icons.auto_awesome, color: _kAccent, size: 24),
+        Icon(Icons.auto_awesome, color: _kAccent, size: 24),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -150,8 +152,8 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
             children: [
               Text(
                 l10n.mixDialogTitle,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: _kText,
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
                 ),
@@ -159,7 +161,7 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
               if (snapshot.isReady && snapshot.promptNote.isNotEmpty)
                 Text(
                   snapshot.promptNote,
-                  style: const TextStyle(color: _kTextDim, fontSize: 12),
+                  style: TextStyle(color: _kTextDim, fontSize: 12),
                 ),
             ],
           ),
@@ -167,7 +169,7 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
         IconButton(
           tooltip: l10n.mixClose,
           onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.close, color: _kTextDim),
+          icon: Icon(Icons.close, color: _kTextDim),
         ),
       ],
     );
@@ -182,12 +184,12 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
           child: TextField(
             controller: _prompt,
             enabled: !busy,
-            style: const TextStyle(color: Colors.white, fontSize: 13),
+            style: TextStyle(color: _kText, fontSize: 13),
             decoration: InputDecoration(
               labelText: l10n.mixPromptLabel,
               hintText: l10n.mixPromptHint,
-              labelStyle: const TextStyle(color: _kTextDim),
-              hintStyle: const TextStyle(color: _kTextDim),
+              labelStyle: TextStyle(color: _kTextDim),
+              hintStyle: TextStyle(color: _kTextDim),
               filled: true,
               fillColor: _kPanelBg,
               isDense: true,
@@ -215,7 +217,7 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
                 ),
                 Text(
                   l10n.mixMasterOnly,
-                  style: const TextStyle(color: _kTextDim, fontSize: 12),
+                  style: TextStyle(color: _kTextDim, fontSize: 12),
                 ),
               ],
             ),
@@ -233,7 +235,7 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
 
   Widget _body(AppLocalizations l10n, MixAnalysisSnapshot snapshot) {
     if (snapshot.isRunning) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.symmetric(vertical: 48),
         child: Center(
           child: Column(
@@ -267,7 +269,7 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
         child: Center(
           child: Text(
             l10n.mixPromptHint,
-            style: const TextStyle(color: _kTextDim, fontSize: 12),
+            style: TextStyle(color: _kTextDim, fontSize: 12),
           ),
         ),
       );
@@ -341,16 +343,16 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: _kTextDim, fontSize: 11)),
+          Text(label, style: TextStyle(color: _kTextDim, fontSize: 11)),
           Text(
             value,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: _kText,
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
           ),
-          Text(detail, style: const TextStyle(color: _kTextDim, fontSize: 10)),
+          Text(detail, style: TextStyle(color: _kTextDim, fontSize: 10)),
         ],
       ),
     );
@@ -358,7 +360,7 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
 
   Widget _sectionTitle(String text) => Text(
         text.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
           color: _kTextDim,
           fontSize: 10,
           fontWeight: FontWeight.w700,
@@ -407,7 +409,7 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
               const SizedBox(width: 8),
               Text(
                 issue.kind.replaceAll('_', ' '),
-                style: const TextStyle(color: _kTextDim, fontSize: 10),
+                style: TextStyle(color: _kTextDim, fontSize: 10),
               ),
               const Spacer(),
               if (issue.canApply)
@@ -419,14 +421,14 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
           ),
           Text(
             issue.message,
-            style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            style: TextStyle(color: _kText, fontSize: 12.5),
           ),
           if (issue.moves.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 5),
               child: Text(
                 issue.moves.map(_moveLabel).join(' · '),
-                style: const TextStyle(color: _kTextDim, fontSize: 11),
+                style: TextStyle(color: _kTextDim, fontSize: 11),
               ),
             )
           else
@@ -434,7 +436,7 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
               padding: const EdgeInsets.only(top: 5),
               child: Text(
                 l10n.mixNoMoves,
-                style: const TextStyle(color: _kTextDim, fontSize: 11),
+                style: TextStyle(color: _kTextDim, fontSize: 11),
               ),
             ),
         ],
@@ -460,19 +462,19 @@ class _MixAssistantBodyState extends State<_MixAssistantBody> {
           Expanded(
             child: Text(
               name,
-              style: const TextStyle(color: Colors.white, fontSize: 12),
+              style: TextStyle(color: _kText, fontSize: 12),
             ),
           ),
           SizedBox(
             width: 110,
             child: Text(
               role,
-              style: const TextStyle(color: _kTextDim, fontSize: 11),
+              style: TextStyle(color: _kTextDim, fontSize: 11),
             ),
           ),
           Text(
             '$lufs LUFS  ·  $peak dBFS',
-            style: const TextStyle(color: _kTextDim, fontSize: 11),
+            style: TextStyle(color: _kTextDim, fontSize: 11),
           ),
         ],
       ),

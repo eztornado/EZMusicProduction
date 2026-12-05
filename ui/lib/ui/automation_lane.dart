@@ -12,6 +12,7 @@ import '../engine/engine_service.dart';
 import '../engine/project_snapshot.dart';
 import '../l10n/l10n.dart';
 import 'app_alert.dart';
+import 'design.dart';
 
 class AutomationLane extends StatefulWidget {
   const AutomationLane(
@@ -275,7 +276,7 @@ class _AutomationLaneState extends State<AutomationLane> {
         String? chosenSlotName;
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) => AlertDialog(
-            backgroundColor: const Color(0xFF252830),
+            backgroundColor: AppColors.surfaceHigh,
             title: Text(
                 chosenSlotKind == null
                     ? context.l10n.automationChoosePlugin
@@ -294,7 +295,7 @@ class _AutomationLaneState extends State<AutomationLane> {
                           leading: Icon(
                               kind == 1 ? Icons.piano : Icons.graphic_eq,
                               size: 18,
-                              color: const Color(0xFF4D9DF7)),
+                              color: AppColors.accent),
                           title: Text(name,
                               style: const TextStyle(fontSize: 12)),
                           onTap: () {
@@ -355,33 +356,33 @@ class _AutomationLaneState extends State<AutomationLane> {
 
         return Container(
           height: widget.height,
-          color: const Color(0xFF16171B),
+          color: AppColors.bgPanel,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 height: 26,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                color: const Color(0xFF1E2026),
+                color: AppColors.surfaceAlt,
                 child: Row(children: [
-                  const Icon(Icons.show_chart,
-                      size: 14, color: Color(0xFF4D9DF7)),
+                  Icon(Icons.show_chart,
+                      size: 14, color: AppColors.accent),
                   const SizedBox(width: 6),
                   Text(
                     track == null
                         ? context.l10n.automationTitleNoTrack
                         : context.l10n.automationTitle(track.name),
-                    style: const TextStyle(
-                        fontSize: 11, color: Color(0xFFE9EBF0)),
+                    style: TextStyle(
+                        fontSize: 11, color: AppColors.text),
                   ),
                   const SizedBox(width: 10),
                   if (track != null)
                     DropdownButton<String>(
                       value: _dropdownLaneValue(track),
-                      dropdownColor: const Color(0xFF252830),
+                      dropdownColor: AppColors.surfaceHigh,
                       underline: const SizedBox(),
-                      style: const TextStyle(
-                          fontSize: 11, color: Color(0xFFE9EBF0)),
+                      style: TextStyle(
+                          fontSize: 11, color: AppColors.text),
                       items: [
                         DropdownMenuItem(
                             value: 'vol',
@@ -411,8 +412,8 @@ class _AutomationLaneState extends State<AutomationLane> {
                   IconButton(
                     tooltip: context.l10n.automationAddParamLane,
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.add,
-                        size: 16, color: Color(0xFF4D9DF7)),
+                    icon: Icon(Icons.add,
+                        size: 16, color: AppColors.accent),
                     onPressed:
                         track == null ? null : () => _openParamChooser(track),
                   ),
@@ -430,13 +431,13 @@ class _AutomationLaneState extends State<AutomationLane> {
                           horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
                         color: widget.service.automationWrite
-                            ? const Color(0xFFE5484D)
-                            : const Color(0xFF2C303A),
+                            ? AppColors.danger
+                            : AppColors.surface,
                         borderRadius: BorderRadius.circular(3),
                         border: Border.all(
                             color: widget.service.automationWrite
-                                ? const Color(0xFFE5484D)
-                                : const Color(0xFF3E4350)),
+                                ? AppColors.danger
+                                : AppColors.borderStrong),
                       ),
                       child: Text('W',
                           style: TextStyle(
@@ -444,7 +445,7 @@ class _AutomationLaneState extends State<AutomationLane> {
                               fontWeight: FontWeight.w700,
                               color: widget.service.automationWrite
                                   ? Colors.white
-                                  : const Color(0xFF9BA1AE))),
+                                  : AppColors.textDim)),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -453,15 +454,15 @@ class _AutomationLaneState extends State<AutomationLane> {
                       context.l10n.automationHint,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 9, color: Color(0xFF5C6270)),
+                      style: TextStyle(
+                          fontSize: 9, color: AppColors.textFaint),
                     ),
                   ),
                   IconButton(
                     tooltip: context.l10n.automationUndock,
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.open_in_new, size: 14,
-                        color: Color(0xFF9BA1AE)),
+                    icon: Icon(Icons.open_in_new, size: 14,
+                        color: AppColors.textDim),
                     onPressed: (track == null || widget.onUndock == null)
                         ? null
                         : widget.onUndock,
@@ -473,14 +474,14 @@ class _AutomationLaneState extends State<AutomationLane> {
                     ? Center(
                         child: Text(
                             context.l10n.automationNoSelection,
-                            style: const TextStyle(
-                                fontSize: 11, color: Color(0xFF5C6270))))
+                            style: TextStyle(
+                                fontSize: 11, color: AppColors.textFaint)))
                     : Column(children: [
                         // Bar ruler, pinned above the lane, in sync with the
                         // lane's h-scroll (same pattern as the piano roll).
                         Container(
                           height: 16,
-                          color: const Color(0xFF14161A),
+                          color: AppColors.bgPanel,
                           child: ClipRect(
                             child: AnimatedBuilder(
                               animation: _hScroll,
@@ -586,16 +587,16 @@ class _LaneRulerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(
-        Offset.zero & size, Paint()..color = const Color(0xFF14161A));
+        Offset.zero & size, Paint()..color = AppColors.bgPanel);
     if (barSeconds <= 0 || beatSeconds <= 0) return;
 
     final beatTick = Paint()
-      ..color = const Color(0xFF2A2D35)
+      ..color = AppColors.border
       ..strokeWidth = 1;
     final barTick = Paint()
-      ..color = const Color(0xFF3E4350)
+      ..color = AppColors.borderStrong
       ..strokeWidth = 1;
-    const style = TextStyle(fontSize: 8, color: Color(0xFF9BA1AE));
+    final style = TextStyle(fontSize: 8, color: AppColors.textDim);
 
     final t0 = offsetX / pixelsPerSecond;
     final t1 = (offsetX + size.width) / pixelsPerSecond;
@@ -646,25 +647,25 @@ class _LanePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(
-        Offset.zero & size, Paint()..color = const Color(0xFF191B20));
+        Offset.zero & size, Paint()..color = AppColors.surfaceAlt);
 
     final grid = Paint()
-      ..color = const Color(0xFF2A2D35)
+      ..color = AppColors.border
       ..strokeWidth = 1;
     for (var b = 0; b * 0.5 * _kPps < size.width; b++) {
       final x = b * 0.5 * _kPps + 0.5;
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
     }
     canvas.drawLine(Offset(0, _yFor(1.0)), Offset(size.width, _yFor(1.0)),
-        grid..color = const Color(0xFF3E4350));
+        grid..color = AppColors.borderStrong);
     canvas.drawLine(Offset(0, _yFor(0.0)), Offset(size.width, _yFor(0.0)),
-        grid..color = const Color(0xFF3E4350));
+        grid..color = AppColors.borderStrong);
 
     if (points.isEmpty) {
       final hint = TextPainter(
         text: TextSpan(
             text: L10n.current.automationEmpty,
-            style: const TextStyle(fontSize: 10, color: Color(0xFF5C6270))),
+            style: TextStyle(fontSize: 10, color: AppColors.textFaint)),
         textDirection: TextDirection.ltr,
       );
       hint.layout();
@@ -718,7 +719,7 @@ class _LanePainter extends CustomPainter {
         Offset(playheadX, 0),
         Offset(playheadX, size.height),
         Paint()
-          ..color = const Color(0xFFE5484D)
+          ..color = AppColors.danger
           ..strokeWidth = 1);
   }
 

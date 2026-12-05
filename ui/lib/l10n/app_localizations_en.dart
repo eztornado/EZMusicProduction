@@ -681,6 +681,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get prefTitle => 'Preferences';
 
   @override
+  String get prefSectionTheme => 'Theme';
+
+  @override
+  String get prefThemeHelp => 'Background colour and the main colour for buttons, faders and controls.';
+
+  @override
+  String get prefThemeRed => 'Red';
+
+  @override
+  String get prefThemeBlue => 'Blue';
+
+  @override
+  String get prefThemeBlack => 'Black';
+
+  @override
+  String get prefThemeWhite => 'White';
+
+  @override
   String get prefSectionLanguage => 'Language';
 
   @override
@@ -1260,7 +1278,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get prefRemoteIntro => 'Control the DAW from another device on your local network.';
 
   @override
-  String get prefInterfaceIntro => 'Interface language and development options.';
+  String get prefInterfaceIntro => 'Theme, interface language and development options.';
 
   @override
   String get prefShortcutsIntro => 'Browse and change the app\'s keyboard shortcuts.';

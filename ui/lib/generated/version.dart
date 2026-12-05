@@ -1,2 +1,2 @@
 // GENERADO por build_app.sh — no editar a mano.
-const String kAppVersion = '26.12.02.3';
+const String kAppVersion = '26.12.05.3';

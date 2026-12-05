@@ -128,7 +128,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),
-          side: const BorderSide(color: AppColors.borderStrong),
+          side: BorderSide(color: AppColors.borderStrong),
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 430),
@@ -140,7 +140,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
               children: [
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.hourglass_top_rounded,
                       size: 20,
                       color: AppColors.accent,
@@ -149,7 +149,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
                     Expanded(
                       child: Text(
                         widget.title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.text,
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
@@ -173,7 +173,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
                             value: value,
                             minHeight: 8,
                             backgroundColor: AppColors.surfaceAlt,
-                            valueColor: const AlwaysStoppedAnimation<Color>(
+                            valueColor: AlwaysStoppedAnimation<Color>(
                               AppColors.accent,
                             ),
                           ),
@@ -189,7 +189,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
                                       message,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         color: AppColors.textDim,
                                         fontSize: 12,
                                       ),
@@ -200,7 +200,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
                               const SizedBox(width: 12),
                               Text(
                                 percent,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: AppColors.text,
                                   fontSize: 12,
                                   fontFeatures: [FontFeature.tabularFigures()],
@@ -217,7 +217,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.info_outline,
                       size: 14,
                       color: AppColors.textFaint,
@@ -226,7 +226,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
                     Expanded(
                       child: Text(
                         context.l10n.progressDontClose,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.textFaint,
                           fontSize: 11,
                         ),

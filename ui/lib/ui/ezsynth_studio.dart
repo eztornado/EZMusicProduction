@@ -16,12 +16,12 @@ import 'package:flutter/material.dart';
 import '../engine/engine_service.dart';
 import 'design.dart';
 
-const _audio = Color(0xFF4D9DF7);
+Color get _audio => AppColors.accent;
 const _mod = Color(0xFF9B8CFF);
-const _macro = Color(0xFFF5A524);
-const _env = Color(0xFF3DD68C);
+Color get _macro => AppColors.warning;
+Color get _env => AppColors.success;
 const _fx = Color(0xFF22C7D6);
-const _ink = Color(0xFFF0F2F6);
+Color get _ink => AppColors.text;
 
 Future<void> showEzSynthStudio(
   BuildContext context,
@@ -43,7 +43,7 @@ Future<void> showEzSynthStudio(
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: AppColors.borderStrong),
+          side: BorderSide(color: AppColors.borderStrong),
         ),
         child: SizedBox(
           width: math.min(1320, media.width - 24),
@@ -406,7 +406,7 @@ class _EzSynthStudioState extends State<EzSynthStudio>
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(
+      return Center(
         child: SizedBox(
           width: 26,
           height: 26,
@@ -421,7 +421,7 @@ class _EzSynthStudioState extends State<EzSynthStudio>
         return Column(
           children: [
             _buildHeader(compact),
-            const Divider(height: 1, color: AppColors.border),
+            Divider(height: 1, color: AppColors.border),
             Expanded(
               child: Row(
                 children: [
@@ -429,7 +429,7 @@ class _EzSynthStudioState extends State<EzSynthStudio>
                     width: railWidth,
                     child: _buildRail(),
                   ),
-                  const VerticalDivider(width: 1, color: AppColors.border),
+                  VerticalDivider(width: 1, color: AppColors.border),
                   Expanded(
                     child: FadeTransition(
                       opacity: CurvedAnimation(
@@ -448,13 +448,13 @@ class _EzSynthStudioState extends State<EzSynthStudio>
                     ),
                   ),
                   if (!compact) ...[
-                    const VerticalDivider(width: 1, color: AppColors.border),
+                    VerticalDivider(width: 1, color: AppColors.border),
                     SizedBox(width: 224, child: _buildMacroRail()),
                   ],
                 ],
               ),
             ),
-            const Divider(height: 1, color: AppColors.border),
+            Divider(height: 1, color: AppColors.border),
             _buildPerformanceStrip(compact),
           ],
         );
@@ -478,15 +478,15 @@ class _EzSynthStudioState extends State<EzSynthStudio>
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF2D6FB8), Color(0xFF13253C)],
+                colors: [AppColors.accentSoft, AppColors.bgPanel],
               ),
               borderRadius: BorderRadius.circular(11),
               border: Border.all(color: _audio.withValues(alpha: 0.55)),
             ),
-            child: const Icon(Icons.graphic_eq_rounded, color: _ink, size: 22),
+            child: Icon(Icons.graphic_eq_rounded, color: _ink, size: 22),
           ),
           const SizedBox(width: 12),
           Column(
@@ -495,7 +495,7 @@ class _EzSynthStudioState extends State<EzSynthStudio>
             children: [
               Row(
                 children: [
-                  const Text(
+                  Text(
                     'EZSynth',
                     style: TextStyle(
                       color: _ink,
@@ -515,7 +515,7 @@ class _EzSynthStudioState extends State<EzSynthStudio>
                       borderRadius: BorderRadius.circular(5),
                       border: Border.all(color: _audio.withValues(alpha: 0.4)),
                     ),
-                    child: const Text(
+                    child: Text(
                       '2.0',
                       style: TextStyle(
                         color: _audio,
@@ -529,7 +529,7 @@ class _EzSynthStudioState extends State<EzSynthStudio>
               ),
               Text(
                 widget.title.isEmpty ? 'Hybrid performance synthesizer' : widget.title,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textFaint,
                   fontSize: 10,
                 ),
@@ -756,7 +756,7 @@ class _EzSynthStudioState extends State<EzSynthStudio>
             );
           }),
           const SizedBox(height: 10),
-          const Divider(height: 1, color: AppColors.border),
+          Divider(height: 1, color: AppColors.border),
           const SizedBox(height: 14),
           _SectionTitle('MORPH', subtitle: 'A ↔ B', color: _mod),
           const SizedBox(height: 8),
@@ -774,7 +774,7 @@ class _EzSynthStudioState extends State<EzSynthStudio>
           Center(
             child: Text(
               _p('morphMode')?.choiceLabel ?? 'Crossfade',
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textFaint,
                 fontSize: 10,
               ),
@@ -1125,7 +1125,7 @@ extension _StudioPages on _EzSynthStudioState {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Motor apagado',
                           style: TextStyle(color: _ink, fontSize: 15, fontWeight: FontWeight.w700),
                         ),
@@ -1603,7 +1603,7 @@ extension _StudioPages on _EzSynthStudioState {
             title: 'Envolventes',
             subtitle: 'Cuatro generadores ADSR independientes',
             color: _env,
-            trailing: const _EngineNameBadge(label: '4 × ADSR', color: _env),
+            trailing: _EngineNameBadge(label: '4 × ADSR', color: _env),
           ),
           const SizedBox(height: 14),
           LayoutBuilder(
@@ -1875,7 +1875,7 @@ extension _StudioPages on _EzSynthStudioState {
                 const SizedBox(height: 10),
                 Text(
                   'Arp $steps pasos · rate ${_p('arpRate')?.choiceLabel ?? '1/16'}',
-                  style: const TextStyle(color: AppColors.textFaint, fontSize: 10),
+                  style: TextStyle(color: AppColors.textFaint, fontSize: 10),
                 ),
               ],
             ),
@@ -1918,7 +1918,7 @@ extension _StudioPages on _EzSynthStudioState {
             title: 'Macros & Performance',
             subtitle: 'Ocho controles con cuatro rutas cada uno',
             color: _macro,
-            trailing: const _EngineNameBadge(label: '8 × 4', color: _macro),
+            trailing: _EngineNameBadge(label: '8 × 4', color: _macro),
           ),
           const SizedBox(height: 14),
           LayoutBuilder(
@@ -2015,7 +2015,7 @@ extension _StudioPages on _EzSynthStudioState {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'Dibuja las áreas en el piano roll. Mientras el playhead cruza una curva, cada nota se desplaza de forma independiente: los acordes se comprimen o se abren sin colapsar a una sola voz.',
                   style: TextStyle(color: AppColors.textDim, fontSize: 11, height: 1.5),
                 ),
@@ -2105,7 +2105,7 @@ extension _StudioPages on _EzSynthStudioState {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.verified_rounded, color: _env, size: 18),
+                      Icon(Icons.verified_rounded, color: _env, size: 18),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -2167,17 +2167,18 @@ class _SectionTitle extends StatelessWidget {
   const _SectionTitle(
     this.title, {
     this.subtitle,
-    this.color = _audio,
+    this.color,
     this.trailing,
   });
 
   final String title;
   final String? subtitle;
-  final Color color;
+  final Color? color;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? _audio;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -2196,7 +2197,7 @@ class _SectionTitle extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   color: _ink,
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
@@ -2207,7 +2208,7 @@ class _SectionTitle extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textFaint,
                     fontSize: 10,
                     height: 1.2,
@@ -2260,7 +2261,7 @@ class _PageHeading extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   color: _ink,
                   fontSize: 24,
                   fontWeight: FontWeight.w800,
@@ -2271,7 +2272,7 @@ class _PageHeading extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 subtitle,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textDim,
                   fontSize: 11,
                   height: 1.3,
@@ -2291,18 +2292,19 @@ class _CardHeader extends StatelessWidget {
     required this.icon,
     required this.title,
     this.subtitle,
-    this.color = _audio,
+    this.color,
     this.trailing,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
-  final Color color;
+  final Color? color;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? _audio;
     return Row(
       children: [
         Container(
@@ -2322,7 +2324,7 @@ class _CardHeader extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   color: _ink,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -2332,7 +2334,7 @@ class _CardHeader extends StatelessWidget {
                 const SizedBox(height: 1),
                 Text(
                   subtitle!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textFaint,
                     fontSize: 10,
                   ),
@@ -2445,7 +2447,7 @@ class _PresetButton extends StatelessWidget {
                   children: [
                     Text(
                       category.toUpperCase(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: _macro,
                         fontSize: 8,
                         fontWeight: FontWeight.w700,
@@ -2456,7 +2458,7 @@ class _PresetButton extends StatelessWidget {
                       name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: _ink,
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -2465,7 +2467,7 @@ class _PresetButton extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.unfold_more_rounded,
                 size: 15,
                 color: AppColors.textFaint,
@@ -2519,7 +2521,7 @@ class _RailSection extends StatelessWidget {
           padding: const EdgeInsets.only(left: 7, bottom: 5),
           child: Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textFaint,
               fontSize: 8,
               fontWeight: FontWeight.w800,
@@ -2667,7 +2669,7 @@ class _MacroFader extends StatelessWidget {
           children: [
             Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 color: _ink,
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
@@ -2689,7 +2691,7 @@ class _MacroFader extends StatelessWidget {
           sublabel,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: AppColors.textFaint, fontSize: 8),
+          style: TextStyle(color: AppColors.textFaint, fontSize: 8),
         ),
         SizedBox(
           height: 18,
@@ -2734,7 +2736,7 @@ class _MeterRow extends StatelessWidget {
           width: 28,
           child: Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textFaint,
               fontSize: 8,
               fontWeight: FontWeight.w700,
@@ -2761,7 +2763,7 @@ class _MeterRow extends StatelessWidget {
           child: Text(
             '${(v * 100).round()}',
             textAlign: TextAlign.right,
-            style: const TextStyle(color: AppColors.textFaint, fontSize: 8),
+            style: TextStyle(color: AppColors.textFaint, fontSize: 8),
           ),
         ),
       ],
@@ -2787,7 +2789,7 @@ class _LegendDot extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           label,
-          style: const TextStyle(color: AppColors.textFaint, fontSize: 8.5),
+          style: TextStyle(color: AppColors.textFaint, fontSize: 8.5),
         ),
       ],
     );
@@ -2806,7 +2808,7 @@ class _TinyReadout extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textFaint,
             fontSize: 7,
             fontWeight: FontWeight.w700,
@@ -2815,7 +2817,7 @@ class _TinyReadout extends StatelessWidget {
         ),
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textDim,
             fontSize: 10,
             fontWeight: FontWeight.w600,
@@ -2878,7 +2880,7 @@ class _ParamKnob extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textDim,
                 fontSize: 9,
                 fontWeight: FontWeight.w600,
@@ -3058,7 +3060,7 @@ class _ParamChoiceField extends StatelessWidget {
         if (label != null) ...[
           Text(
             label!,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textFaint,
               fontSize: 9,
               fontWeight: FontWeight.w600,
@@ -3082,12 +3084,12 @@ class _ParamChoiceField extends StatelessWidget {
                 isExpanded: true,
                 dropdownColor: AppColors.surfaceHigh,
                 borderRadius: BorderRadius.circular(8),
-                icon: const Icon(
+                icon: Icon(
                   Icons.expand_more_rounded,
                   size: 16,
                   color: AppColors.textFaint,
                 ),
-                style: const TextStyle(
+                style: TextStyle(
                   color: _ink,
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
@@ -3137,7 +3139,7 @@ class _ParamSwitch extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textFaint,
             fontSize: 9,
             fontWeight: FontWeight.w600,
@@ -3390,13 +3392,13 @@ class _HeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF172536), Color(0xFF11151B)],
+          colors: [AppColors.surface, AppColors.bgDeep],
         ),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF2C435B)),
+        border: Border.all(color: AppColors.borderStrong),
       ),
       child: Stack(
         children: [
@@ -3443,7 +3445,7 @@ class _HeroCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
+                    Text(
                       'HYBRID PERFORMANCE',
                       style: TextStyle(
                         color: _audio,
@@ -3453,7 +3455,7 @@ class _HeroCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 7),
-                    const Text(
+                    Text(
                       'Un gesto, dos mundos',
                       style: TextStyle(
                         color: _ink,
@@ -3464,7 +3466,7 @@ class _HeroCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 7),
-                    const Text(
+                    Text(
                       'Mueve el morph para mezclar las capas A y B sin perder detalle.',
                       style: TextStyle(
                         color: AppColors.textDim,
@@ -3477,7 +3479,7 @@ class _HeroCard extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _LayerChip(label: 'A', engine: layerA, color: _audio),
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.symmetric(horizontal: 7),
                           child: Icon(
                             Icons.swap_horiz_rounded,
@@ -3573,7 +3575,7 @@ class _LayerChip extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             engine,
-            style: const TextStyle(color: AppColors.textDim, fontSize: 9),
+            style: TextStyle(color: AppColors.textDim, fontSize: 9),
           ),
         ],
       ),
@@ -3645,7 +3647,7 @@ class _LayerSummaryCard extends StatelessWidget {
                           ),
                         ),
                         const Spacer(),
-                        const Icon(
+                        Icon(
                           Icons.open_in_new_rounded,
                           size: 12,
                           color: AppColors.textFaint,
@@ -3657,7 +3659,7 @@ class _LayerSummaryCard extends StatelessWidget {
                       subtitle.isEmpty ? 'Off' : subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: _ink,
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
@@ -3704,7 +3706,7 @@ class _LayerSummaryCard extends StatelessWidget {
                       const SizedBox(height: 9),
                       Row(
                         children: [
-                          const Text(
+                          Text(
                             'NIVEL',
                             style: TextStyle(
                               color: AppColors.textFaint,
@@ -3738,7 +3740,7 @@ class _LayerSummaryCard extends StatelessWidget {
                             child: Text(
                               '${(level!.value * 100).round()}',
                               textAlign: TextAlign.right,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.textFaint,
                                 fontSize: 8,
                               ),
@@ -3770,7 +3772,7 @@ class _MiniStat extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textFaint,
             fontSize: 7,
             fontWeight: FontWeight.w700,
@@ -3782,7 +3784,7 @@ class _MiniStat extends StatelessWidget {
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textDim,
             fontSize: 9.5,
             fontWeight: FontWeight.w600,
@@ -3886,7 +3888,7 @@ class _EnginePreview extends StatelessWidget {
                       4 => 'Granos y textura dinámica',
                       _ => 'Selecciona un motor',
                     },
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textDim,
                       fontSize: 10,
                       height: 1.35,
@@ -3976,7 +3978,7 @@ class _OscCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              const Text(
+              Text(
                 'Oscilador',
                 style: TextStyle(
                   color: _ink,
@@ -4398,7 +4400,7 @@ class _LfoCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 7),
-              const Text(
+              Text(
                 'LFO',
                 style: TextStyle(
                   color: _ink,
@@ -4409,7 +4411,7 @@ class _LfoCard extends StatelessWidget {
               const Spacer(),
               Text(
                 rate?.text ?? '—',
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textFaint,
                   fontSize: 8.5,
                 ),
@@ -4494,7 +4496,7 @@ class _RandomCard extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 'Random $number',
-                style: const TextStyle(
+                style: TextStyle(
                   color: _ink,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
@@ -4554,7 +4556,7 @@ class _MatrixPanel extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           if (rows.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(18),
               child: Text(
                 'No hay fuentes de modulación disponibles.',
@@ -4593,7 +4595,7 @@ class _MatrixHeader extends StatelessWidget {
     return Text(
       text,
       textAlign: end ? TextAlign.right : TextAlign.left,
-      style: const TextStyle(
+      style: TextStyle(
         color: AppColors.textFaint,
         fontSize: 7.5,
         fontWeight: FontWeight.w800,
@@ -4653,7 +4655,7 @@ class _MatrixRow extends StatelessWidget {
               onChoice: onChoice,
             ),
           ),
-          const SizedBox(
+          SizedBox(
             width: 22,
             child: Icon(
               Icons.arrow_forward_rounded,
@@ -4782,7 +4784,7 @@ class _FxSlotCard extends StatelessWidget {
                 children: [
                   Text(
                     'FX $number',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: _ink,
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
@@ -4866,7 +4868,7 @@ class _FxChainStrip extends StatelessWidget {
         children: [
           const _ChainTerminal(label: 'IN'),
           for (var i = 0; i < 6; i++) ...[
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: 3),
               child: Icon(
                 Icons.chevron_right_rounded,
@@ -4918,7 +4920,7 @@ class _FxChainStrip extends StatelessWidget {
               ),
             ),
           ],
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: 3),
             child: Icon(
               Icons.chevron_right_rounded,
@@ -4941,7 +4943,7 @@ class _ChainTerminal extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       label,
-      style: const TextStyle(
+      style: TextStyle(
         color: AppColors.textFaint,
         fontSize: 8,
         fontWeight: FontWeight.w800,
@@ -5053,7 +5055,7 @@ class _StepButton extends StatelessWidget {
                   Container(
                     width: 3,
                     height: 3,
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       color: AppColors.textFaint,
                       shape: BoxShape.circle,
                     ),
@@ -5122,13 +5124,13 @@ class _MacroEditor extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: _ink,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const Text(
+                    Text(
                       '4 rutas',
                       style: TextStyle(
                         color: AppColors.textFaint,
@@ -5186,7 +5188,7 @@ class _MacroEditor extends StatelessWidget {
                     width: 18,
                     child: Text(
                       '${r + 1}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textFaint,
                         fontSize: 8,
                       ),
@@ -5195,7 +5197,7 @@ class _MacroEditor extends StatelessWidget {
                   SizedBox(
                     width: 150,
                     child: routes[r].$1 == null
-                        ? const Text(
+                        ? Text(
                             '—',
                             style: TextStyle(
                               color: AppColors.textFaint,
@@ -5224,7 +5226,7 @@ class _MacroEditor extends StatelessWidget {
                     child: Text(
                       routes[r].$2?.text ?? '',
                       textAlign: TextAlign.right,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textFaint,
                         fontSize: 8,
                       ),
@@ -5255,7 +5257,7 @@ class _PresetStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (programs.isEmpty) {
-      return const _Card(
+      return _Card(
         padding: EdgeInsets.all(16),
         child: Text(
           'No hay presets disponibles.',
@@ -5298,7 +5300,7 @@ class _PresetStrip extends StatelessWidget {
                   borderRadius: BorderRadius.circular(7),
                   border: Border.all(color: AppColors.border),
                 ),
-                child: const Column(
+                child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
@@ -5383,7 +5385,7 @@ class _PresetMiniCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 3),
-              const Text(
+              Text(
                 'EZSynth 2.0',
                 style: TextStyle(color: AppColors.textFaint, fontSize: 7.5),
               ),
@@ -5459,7 +5461,7 @@ class _PresetBrowserState extends State<_PresetBrowser> {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(13),
-        side: const BorderSide(color: AppColors.borderStrong),
+        side: BorderSide(color: AppColors.borderStrong),
       ),
       child: SizedBox(
         width: math.min(920, media.width - 56),
@@ -5480,14 +5482,14 @@ class _PresetBrowserState extends State<_PresetBrowser> {
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: _macro.withValues(alpha: 0.35)),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.library_music_rounded,
                       color: _macro,
                       size: 18,
                     ),
                   ),
                   const SizedBox(width: 11),
-                  const Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -5524,7 +5526,7 @@ class _PresetBrowserState extends State<_PresetBrowser> {
                 ],
               ),
             ),
-            const Divider(height: 1, color: AppColors.border),
+            Divider(height: 1, color: AppColors.border),
             Expanded(
               child: Row(
                 children: [
@@ -5533,7 +5535,7 @@ class _PresetBrowserState extends State<_PresetBrowser> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
                       children: [
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(left: 6, bottom: 8),
                           child: Text(
                             'CATEGORÍAS',
@@ -5555,7 +5557,7 @@ class _PresetBrowserState extends State<_PresetBrowser> {
                       ],
                     ),
                   ),
-                  const VerticalDivider(width: 1, color: AppColors.border),
+                  VerticalDivider(width: 1, color: AppColors.border),
                   Expanded(
                     child: Column(
                       children: [
@@ -5565,17 +5567,17 @@ class _PresetBrowserState extends State<_PresetBrowser> {
                             controller: _search,
                             autofocus: true,
                             onChanged: (v) => setState(() => _query = v),
-                            style: const TextStyle(color: _ink, fontSize: 12),
+                            style: TextStyle(color: _ink, fontSize: 12),
                             decoration: InputDecoration(
                               isDense: true,
                               filled: true,
                               fillColor: AppColors.bgDeep,
                               hintText: 'Buscar por nombre o categoría…',
-                              hintStyle: const TextStyle(
+                              hintStyle: TextStyle(
                                 color: AppColors.textFaint,
                                 fontSize: 11,
                               ),
-                              prefixIcon: const Icon(
+                              prefixIcon: Icon(
                                 Icons.search_rounded,
                                 color: AppColors.textFaint,
                                 size: 17,
@@ -5587,7 +5589,7 @@ class _PresetBrowserState extends State<_PresetBrowser> {
                                         _search.clear();
                                         setState(() => _query = '');
                                       },
-                                      icon: const Icon(
+                                      icon: Icon(
                                         Icons.close_rounded,
                                         size: 15,
                                         color: AppColors.textFaint,
@@ -5595,19 +5597,19 @@ class _PresetBrowserState extends State<_PresetBrowser> {
                                     ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(7),
-                                borderSide: const BorderSide(
+                                borderSide: BorderSide(
                                   color: AppColors.border,
                                 ),
                               ),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(7),
-                                borderSide: const BorderSide(
+                                borderSide: BorderSide(
                                   color: AppColors.border,
                                 ),
                               ),
                               focusedBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(7),
-                                borderSide: const BorderSide(color: _macro),
+                                borderSide: BorderSide(color: _macro),
                               ),
                             ),
                           ),
@@ -5618,13 +5620,13 @@ class _PresetBrowserState extends State<_PresetBrowser> {
                             children: [
                               Text(
                                 '${filtered.length} resultados',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: AppColors.textFaint,
                                   fontSize: 9,
                                 ),
                               ),
                               const Spacer(),
-                              const Text(
+                              Text(
                                 'Un clic para cargar',
                                 style: TextStyle(
                                   color: AppColors.textFaint,
@@ -5637,7 +5639,7 @@ class _PresetBrowserState extends State<_PresetBrowser> {
                         const SizedBox(height: 6),
                         Expanded(
                           child: filtered.isEmpty
-                              ? const Center(
+                              ? Center(
                                   child: Text(
                                     'Sin coincidencias',
                                     style: TextStyle(
@@ -5830,7 +5832,7 @@ class _PresetRowState extends State<_PresetRow> {
                     ),
                     Text(
                       widget.program.category,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textFaint,
                         fontSize: 8.5,
                       ),
@@ -5839,9 +5841,9 @@ class _PresetRowState extends State<_PresetRow> {
                 ),
               ),
               if (widget.selected)
-                const _EngineNameBadge(label: 'ACTUAL', color: _macro),
+                _EngineNameBadge(label: 'ACTUAL', color: _macro),
               const SizedBox(width: 8),
-              const Icon(
+              Icon(
                 Icons.chevron_right_rounded,
                 size: 16,
                 color: AppColors.textFaint,
@@ -6886,13 +6888,13 @@ class _MiniKeyboardPainter extends CustomPainter {
         Paint()
           ..color = on
               ? _audio.withValues(alpha: 0.55)
-              : const Color(0xFF1C212A),
+              : AppColors.surface,
       );
       canvas.drawLine(
         rect.topLeft,
         rect.bottomLeft,
         Paint()
-          ..color = const Color(0xFF090B0F)
+          ..color = AppColors.bgDeep
           ..strokeWidth = 1,
       );
       if (i % 7 == 0) {
@@ -6930,7 +6932,7 @@ class _MiniKeyboardPainter extends CustomPainter {
           Paint()
             ..color = on
                 ? _audio.withValues(alpha: 0.8)
-                : const Color(0xFF080A0D),
+                : AppColors.bgDeep,
         );
       }
     }

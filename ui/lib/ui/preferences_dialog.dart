@@ -20,19 +20,23 @@ import '../l10n/l10n.dart';
 import '../l10n/locale_store.dart';
 import '../shortcuts/shortcut_settings.dart';
 import 'app_alert.dart';
+import 'design.dart';
 import 'project_dialogs.dart';
 import 'remote_control_panel.dart';
+import 'theme_settings.dart';
 
-const Color _panel = Color(0xFF252830);
-const Color _rail = Color(0xFF1E2027);
-const Color _card = Color(0xFF2C303A);
-const Color _border = Color(0xFF3A3F4B);
-const Color _text = Color(0xFFE9EBF0);
-const Color _muted = Color(0xFF9BA1AE);
-const Color _faint = Color(0xFF5C6270);
-const Color _accent = Color(0xFF4D9DF7);
-const Color _ok = Color(0xFF3DD68C);
-const Color _warn = Color(0xFFF5A524);
+// Paleta dinámica de Preferencias. Son getters (no constantes) para que el
+// diálogo cambie junto con el tema seleccionado en la tarjeta Tema.
+Color get _panel => AppColors.surfaceHigh;
+Color get _rail => AppColors.bgPanel;
+Color get _card => AppColors.surface;
+Color get _border => AppColors.borderStrong;
+Color get _text => AppColors.text;
+Color get _muted => AppColors.textDim;
+Color get _faint => AppColors.textFaint;
+Color get _accent => AppColors.accent;
+Color get _ok => AppColors.success;
+Color get _warn => AppColors.warning;
 
 Future<void> showPreferencesDialog(
   BuildContext context,
@@ -45,17 +49,21 @@ Future<void> showPreferencesDialog(
   return showDialog<void>(
     context: context,
     builder:
-        (_) => Dialog(
-          backgroundColor: _panel,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: SizedBox(
-            width: width,
-            height: height,
-            child: _PreferencesBody(service: service),
-          ),
+        (_) => ValueListenableBuilder<AppThemeId>(
+          valueListenable: appTheme,
+          builder:
+              (context, theme, _) => Dialog(
+                backgroundColor: _panel,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: SizedBox(
+                  width: width,
+                  height: height,
+                  child: _PreferencesBody(service: service),
+                ),
+              ),
         ),
   );
 }
@@ -168,72 +176,77 @@ class _PreferencesBodyState extends State<_PreferencesBody> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Row(
-      children: [
-        _SectionRail(
-          selected: _section,
-          onSelected: (section) => setState(() => _section = section),
-        ),
-        const VerticalDivider(width: 1, color: _border),
-        Expanded(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 18, 12, 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _title(l10n),
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                            ),
+    return ValueListenableBuilder<AppThemeId>(
+      valueListenable: appTheme,
+      builder: (context, theme, _) {
+        final l10n = context.l10n;
+        return Row(
+          children: [
+            _SectionRail(
+              selected: _section,
+              onSelected: (section) => setState(() => _section = section),
+            ),
+            VerticalDivider(width: 1, color: _border),
+            Expanded(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 18, 12, 16),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _title(l10n),
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                _intro(l10n),
+                                style: TextStyle(fontSize: 11, color: _muted),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            _intro(l10n),
-                            style: const TextStyle(fontSize: 11, color: _muted),
-                          ),
-                        ],
-                      ),
+                        ),
+                        IconButton(
+                          tooltip: l10n.alertClose,
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: l10n.alertClose,
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close, size: 18),
+                  ),
+                  Divider(height: 1, color: _border),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+                      child: _sectionContent(),
                     ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1, color: _border),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
-                  child: _sectionContent(),
-                ),
-              ),
-              const Divider(height: 1, color: _border),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 10, 16, 10),
-                child: Row(
-                  children: [
-                    const Spacer(),
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: Text(l10n.projectClose),
+                  ),
+                  Divider(height: 1, color: _border),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 10, 16, 10),
+                    child: Row(
+                      children: [
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: Text(l10n.projectClose),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -299,7 +312,7 @@ class _SectionRail extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
             child: Row(
               children: [
-                const Icon(Icons.settings_outlined, size: 17, color: _accent),
+                Icon(Icons.settings_outlined, size: 17, color: _accent),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -352,7 +365,7 @@ class _SectionRail extends StatelessWidget {
             onTap: () => onSelected(_PrefSection.shortcuts),
           ),
           const Spacer(),
-          const Divider(height: 1, color: _border),
+          Divider(height: 1, color: _border),
           const SizedBox(height: 6),
           _RailItem(
             icon: Icons.info_outline,
@@ -444,7 +457,7 @@ class _SettingsCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       title!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: _text,
@@ -538,7 +551,7 @@ class _AudioSection extends StatelessWidget {
                       (service.currentBuffer / service.sampleRate * 1000 * 2)
                           .toStringAsFixed(0),
                     ),
-                    style: const TextStyle(fontSize: 10, color: _muted),
+                    style: TextStyle(fontSize: 10, color: _muted),
                   ),
                 ],
               ),
@@ -600,7 +613,7 @@ class _MidiSection extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
                       l10n.prefNoMidi,
-                      style: const TextStyle(fontSize: 11, color: _faint),
+                      style: TextStyle(fontSize: 11, color: _faint),
                     ),
                   )
                   : Column(
@@ -637,7 +650,7 @@ class _MidiSection extends StatelessWidget {
                                   child: Text(
                                     midi[i],
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
                                       color: _text,
                                     ),
@@ -653,7 +666,7 @@ class _MidiSection extends StatelessWidget {
         const SizedBox(height: 10),
         Text(
           l10n.prefMidiScanHint,
-          style: const TextStyle(fontSize: 10, color: _faint),
+          style: TextStyle(fontSize: 10, color: _faint),
         ),
         const SizedBox(height: 14),
         _SettingsCard(
@@ -704,7 +717,7 @@ class _LatencyEditor extends StatelessWidget {
             help,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 9, color: _faint),
+            style: TextStyle(fontSize: 9, color: _faint),
           ),
         ),
       ],
@@ -926,7 +939,7 @@ class _PluginsSectionState extends State<_PluginsSection> {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Text(
                         l10n.prefPluginsNoDirectories,
-                        style: const TextStyle(fontSize: 11, color: _faint),
+                        style: TextStyle(fontSize: 11, color: _faint),
                       ),
                     ),
                   const SizedBox(height: 8),
@@ -942,13 +955,13 @@ class _PluginsSectionState extends State<_PluginsSection> {
                   const SizedBox(height: 4),
                   SelectableText(
                     l10n.prefPluginsDataDir(cadenceConfigDirectory().path),
-                    style: const TextStyle(fontSize: 10, color: _faint),
+                    style: TextStyle(fontSize: 10, color: _faint),
                   ),
                   if (_isMacOs) ...[
                     const SizedBox(height: 6),
                     Text(
                       l10n.prefPluginsAuNote,
-                      style: const TextStyle(fontSize: 10, color: _faint),
+                      style: TextStyle(fontSize: 10, color: _faint),
                     ),
                   ],
                 ],
@@ -958,7 +971,7 @@ class _PluginsSectionState extends State<_PluginsSection> {
               const SizedBox(height: 10),
               Text(
                 l10n.prefPluginsEmpty,
-                style: const TextStyle(fontSize: 10, color: _faint),
+                style: TextStyle(fontSize: 10, color: _faint),
               ),
             ],
           ],
@@ -986,7 +999,7 @@ class _FormatChip extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w600,
           color: _accent,
@@ -1025,7 +1038,7 @@ class _DirectoryRow extends StatelessWidget {
             ),
             child: Text(
               directory.format,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 9,
                 fontWeight: FontWeight.w600,
                 color: _muted,
@@ -1036,7 +1049,7 @@ class _DirectoryRow extends StatelessWidget {
           Expanded(
             child: SelectableText(
               directory.displayPath,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 color: _text,
                 fontFamily: 'monospace',
@@ -1127,7 +1140,7 @@ class _AddPluginDirectoryDialogState extends State<_AddPluginDirectoryDialog> {
           children: [
             Text(
               l10n.prefPluginsAddDirHelp,
-              style: const TextStyle(fontSize: 11, color: _muted),
+              style: TextStyle(fontSize: 11, color: _muted),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -1230,7 +1243,7 @@ class _ShortcutsSectionState extends State<_ShortcutsSection> {
                   onReset: () => _reset(actions[i]),
                 ),
                 if (i != actions.length - 1)
-                  const Divider(height: 1, color: _border),
+                  Divider(height: 1, color: _border),
               ],
             ],
           ),
@@ -1241,7 +1254,7 @@ class _ShortcutsSectionState extends State<_ShortcutsSection> {
             Expanded(
               child: Text(
                 l10n.prefShortcutsHint,
-                style: const TextStyle(fontSize: 10, color: _faint),
+                style: TextStyle(fontSize: 10, color: _faint),
               ),
             ),
             const SizedBox(width: 12),
@@ -1288,7 +1301,7 @@ class _ShortcutRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: const TextStyle(fontSize: 12, color: _text),
+                style: TextStyle(fontSize: 12, color: _text),
               ),
             ),
             const SizedBox(width: 12),
@@ -1306,7 +1319,7 @@ class _ShortcutRow extends StatelessWidget {
                 ),
                 child: Text(
                   _bindingLabel(l10n, binding),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: _text,
@@ -1392,7 +1405,7 @@ class _ShortcutCaptureDialogState extends State<_ShortcutCaptureDialog> {
             children: [
               Text(
                 _shortcutLabel(l10n, widget.action),
-                style: const TextStyle(fontSize: 12, color: _muted),
+                style: TextStyle(fontSize: 12, color: _muted),
               ),
               const SizedBox(height: 12),
               Container(
@@ -1423,7 +1436,7 @@ class _ShortcutCaptureDialogState extends State<_ShortcutCaptureDialog> {
                 const SizedBox(height: 10),
                 Text(
                   _error!,
-                  style: const TextStyle(fontSize: 10, color: Color(0xFFE5484D)),
+                  style: TextStyle(fontSize: 10, color: AppColors.danger),
                 ),
               ],
             ],
@@ -1500,6 +1513,28 @@ class _InterfaceSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SettingsCard(
+          title: l10n.prefSectionTheme,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final id in AppThemeId.values)
+                    _themeChip(context, l10n, id),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                l10n.prefThemeHelp,
+                style: TextStyle(fontSize: 10, color: _faint),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        _SettingsCard(
           title: l10n.prefSectionLanguage,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1518,7 +1553,7 @@ class _InterfaceSection extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 l10n.prefLanguageHelp,
-                style: const TextStyle(fontSize: 10, color: _faint),
+                style: TextStyle(fontSize: 10, color: _faint),
               ),
             ],
           ),
@@ -1537,11 +1572,11 @@ class _InterfaceSection extends StatelessWidget {
             },
             title: Text(
               l10n.prefDebugMode,
-              style: const TextStyle(fontSize: 12, color: _text),
+              style: TextStyle(fontSize: 12, color: _text),
             ),
             subtitle: Text(
               l10n.prefDebugModeHelp,
-              style: const TextStyle(fontSize: 10, color: _muted),
+              style: TextStyle(fontSize: 10, color: _muted),
             ),
           ),
         ),
@@ -1549,6 +1584,84 @@ class _InterfaceSection extends StatelessWidget {
     );
   }
 }
+
+/// Tarjeta de tema: muestra el fondo y el acento de cada paleta.
+Widget _themeChip(
+  BuildContext context,
+  AppLocalizations l10n,
+  AppThemeId id,
+) {
+  final palette = AppPalettes.forId(id);
+  final selected = appTheme.value == id;
+  return Tooltip(
+    message: _themeLabel(l10n, id),
+    child: InkWell(
+      onTap: () => ThemeStore.save(id),
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: 132,
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? _accent.withValues(alpha: 0.14) : _card,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: selected ? _accent : _border,
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: palette.bgDeep,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: palette.borderStrong),
+              ),
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: palette.accent,
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(3),
+                      bottomRight: Radius.circular(3),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _themeLabel(l10n, id),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? _accent : _text,
+                ),
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_rounded, size: 14, color: _accent),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+String _themeLabel(AppLocalizations l10n, AppThemeId id) => switch (id) {
+  AppThemeId.red => l10n.prefThemeRed,
+  AppThemeId.blue => l10n.prefThemeBlue,
+  AppThemeId.black => l10n.prefThemeBlack,
+  AppThemeId.white => l10n.prefThemeWhite,
+};
 
 /// Boton de idioma. `value == null` = seguir al sistema.
 Widget _languageChip(BuildContext context, String label, Locale? value) {
@@ -1568,7 +1681,7 @@ Widget _languageChip(BuildContext context, String label, Locale? value) {
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
-          color: selected ? Colors.black : _text,
+          color: selected ? AppColors.onAccent : _text,
         ),
       ),
     ),
@@ -1588,7 +1701,7 @@ Widget _dropdown(
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
+      Text(label, style: TextStyle(fontSize: 12, color: _muted)),
       DropdownButtonFormField<String>(
         // ignore: deprecated_member_use
         value: current,
@@ -1617,7 +1730,7 @@ Widget _dropdownNum(
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
+      Text(label, style: TextStyle(fontSize: 12, color: _muted)),
       DropdownButtonFormField<double>(
         // ignore: deprecated_member_use
         isDense: true,
@@ -1650,7 +1763,7 @@ Widget _dropdownInt(
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
+      Text(label, style: TextStyle(fontSize: 12, color: _muted)),
       DropdownButtonFormField<int>(
         // ignore: deprecated_member_use
         value: items.contains(value) ? value : null,

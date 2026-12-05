@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
+import 'design.dart';
 
 Future<PluginInfo?> showPluginPickerDialog(
     BuildContext context, EngineService service,
@@ -20,7 +21,7 @@ Future<PluginInfo?> showPluginPickerDialog(
   return showDialog<PluginInfo>(
     context: context,
     builder: (context) => Dialog(
-      backgroundColor: const Color(0xFF252830),
+      backgroundColor: AppColors.surfaceHigh,
       child: SizedBox(
         width: 460,
         height: 480,
@@ -123,7 +124,7 @@ class _PickerBodyState extends State<_PickerBody> {
                           widget.service.scanActive
                               ? context.l10n.pluginScanning
                               : context.l10n.pluginNoResults,
-                          style: const TextStyle(color: Color(0xFF9BA1AE)),
+                          style: TextStyle(color: AppColors.textDim),
                         ))
                       : ListView.builder(
                           itemCount: all.length,
@@ -136,16 +137,16 @@ class _PickerBodyState extends State<_PickerBody> {
                                     ? Icons.piano
                                     : Icons.graphic_eq,
                                 size: 18,
-                                color: const Color(0xFF4D9DF7),
+                                color: AppColors.accent,
                               ),
                               title: Text(p.name,
                                   style: const TextStyle(fontSize: 12)),
                               subtitle: Text(
                                   '${p.format} · '
                                   '${p.isInstrument ? context.l10n.pluginKindInstrument : context.l10n.pluginKindEffect}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       fontSize: 10,
-                                      color: Color(0xFF9BA1AE))),
+                                      color: AppColors.textDim)),
                               onTap: () => Navigator.pop(context, p),
                             );
                           },

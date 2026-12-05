@@ -84,7 +84,7 @@ class _MixerZoneState extends State<MixerZone> {
 
         return Container(
           height: widget.height,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.bgDeep,
             border: Border(top: BorderSide(color: AppColors.border)),
           ),
@@ -314,13 +314,13 @@ class _MixerHeader extends StatelessWidget {
     return Container(
       height: 24,
       padding: const EdgeInsets.only(left: 10, right: 2),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.bgPanel,
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.equalizer_rounded,
             size: 13,
             color: AppColors.accent,
@@ -328,7 +328,7 @@ class _MixerHeader extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             context.l10n.appMenuMixer.toUpperCase(),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 9,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.9,
@@ -345,7 +345,7 @@ class _MixerHeader extends StatelessWidget {
             ),
             child: Text(
               '$channelCount',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 8.5,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textFaint,
@@ -359,7 +359,7 @@ class _MixerHeader extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 24, height: 22),
-            icon: const Icon(
+            icon: Icon(
               Icons.auto_awesome,
               size: 13,
               color: AppColors.accent,
@@ -371,7 +371,7 @@ class _MixerHeader extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 24, height: 22),
-            icon: const Icon(
+            icon: Icon(
               Icons.open_in_new,
               size: 13,
               color: AppColors.textFaint,
@@ -541,7 +541,7 @@ class _Strip extends StatelessWidget {
                               : color.withValues(alpha: 0.92),
                     ),
                     _header(context, tight, showSubtitle),
-                    const Divider(height: 1, color: AppColors.border),
+                    Divider(height: 1, color: AppColors.border),
                     _panArea(context, tight),
                     Expanded(
                       child: Padding(
@@ -568,7 +568,7 @@ class _Strip extends StatelessWidget {
                     const SizedBox(height: 1),
                     Text(
                       formatDb(volume, minusInf: context.l10n.mixerMinusInf),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 8.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.textDim,
@@ -610,7 +610,7 @@ class _Strip extends StatelessWidget {
                   const SizedBox(width: 5),
                   Text(
                     (index + 1).toString().padLeft(2, '0'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 8,
                       fontWeight: FontWeight.w700,
                       color: AppColors.textFaint,
@@ -623,7 +623,7 @@ class _Strip extends StatelessWidget {
                       name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: AppColors.text,
@@ -634,7 +634,7 @@ class _Strip extends StatelessWidget {
                     InkWell(
                       onTap: onOpenChannel,
                       borderRadius: BorderRadius.circular(4),
-                      child: const Padding(
+                      child: Padding(
                         padding: EdgeInsets.all(2),
                         child: Icon(
                           Icons.more_horiz_rounded,
@@ -664,14 +664,14 @@ class _Strip extends StatelessWidget {
                         subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 8,
                           color: AppColors.textFaint,
                         ),
                       ),
                     ),
                     if (automationActive)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(left: 2),
                         child: Icon(
                           Icons.multiline_chart_rounded,
@@ -711,7 +711,7 @@ class _Strip extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            const Column(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -755,7 +755,7 @@ class _Strip extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
+              Text(
                 'PAN',
                 style: TextStyle(
                   fontSize: 7,
@@ -766,7 +766,7 @@ class _Strip extends StatelessWidget {
               ),
               Text(
                 formatPan(pan),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 8,
                   fontWeight: FontWeight.w600,
                   color: AppColors.textDim,
@@ -814,7 +814,7 @@ class _Strip extends StatelessWidget {
           borderRadius: BorderRadius.circular(5),
           border: Border.all(color: AppColors.border),
         ),
-        child: const Text(
+        child: Text(
           'STEREO OUT',
           style: TextStyle(
             fontSize: 7.5,
@@ -883,7 +883,7 @@ class _Strip extends StatelessWidget {
               padding: const EdgeInsets.only(top: 2),
               child: Text(
                 '+$hiddenFx FX',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 7.5,
                   fontWeight: FontWeight.w600,
                   color: AppColors.textFaint,
@@ -912,7 +912,7 @@ class _Strip extends StatelessWidget {
                 color: AppColors.accent.withValues(alpha: 0.4),
               ),
             ),
-            child: const Text(
+            child: Text(
               '+ FX',
               style: TextStyle(
                 fontSize: 8,
@@ -1009,7 +1009,7 @@ class _FxRow extends StatelessWidget {
               ),
               GestureDetector(
                 onTap: onRemove,
-                child: const Padding(
+                child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 2),
                   child: Icon(
                     Icons.close_rounded,
@@ -1200,7 +1200,7 @@ class _FaderPainter extends CustomPainter {
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(groove, const Radius.circular(3)),
-      Paint()..color = const Color(0xFF090B0E),
+      Paint()..color = AppColors.bgDeep,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(groove, const Radius.circular(3)),
@@ -1221,10 +1221,10 @@ class _FaderPainter extends CustomPainter {
       canvas.drawRRect(
         RRect.fromRectAndRadius(fillRect, const Radius.circular(2)),
         Paint()
-          ..shader = const LinearGradient(
+          ..shader = LinearGradient(
             begin: Alignment.bottomCenter,
             end: Alignment.topCenter,
-            colors: [Color(0xFF2D6DB5), AppColors.accent],
+            colors: [AppColors.accent, AppColors.accent],
           ).createShader(fillRect),
       );
     }
@@ -1251,7 +1251,7 @@ class _FaderPainter extends CustomPainter {
         final label = TextPainter(
           text: TextSpan(
             text: db == 0 ? '0' : '-60',
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textFaint,
               fontSize: 6.5,
               fontWeight: FontWeight.w600,
@@ -1287,10 +1287,10 @@ class _FaderPainter extends CustomPainter {
     canvas.drawRRect(
       thumbRect,
       Paint()
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF343A45), Color(0xFF21262E)],
+          colors: [AppColors.surfaceHigh, AppColors.surfaceAlt],
         ).createShader(thumbRect.outerRect),
     );
     canvas.drawRRect(
@@ -1443,10 +1443,10 @@ class _PanPainter extends CustomPainter {
       center,
       radius - 6,
       Paint()
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF303641), Color(0xFF1A1E25)],
+          colors: [AppColors.surfaceHigh, AppColors.surfaceAlt],
         ).createShader(Rect.fromCircle(center: center, radius: radius)),
     );
     canvas.drawCircle(
@@ -1535,7 +1535,7 @@ class _MeterPainter extends CustomPainter {
       Offset.zero & size,
       const Radius.circular(3),
     );
-    canvas.drawRRect(outer, Paint()..color = const Color(0xFF08090C));
+    canvas.drawRRect(outer, Paint()..color = AppColors.bgDeep);
     canvas.drawRRect(
       outer.deflate(0.5),
       Paint()
@@ -1566,7 +1566,7 @@ class _MeterPainter extends CustomPainter {
       canvas.drawRect(
         fillRect,
         Paint()
-          ..shader = const LinearGradient(
+          ..shader = LinearGradient(
             begin: Alignment.bottomCenter,
             end: Alignment.topCenter,
             colors: [
@@ -1574,7 +1574,7 @@ class _MeterPainter extends CustomPainter {
               Color(0xFF57C84D),
               Color(0xFFE7C93D),
               Color(0xFFF08A2A),
-              Color(0xFFFF453A),
+              AppColors.record,
             ],
             stops: [0, 0.48, 0.72, 0.87, 1],
           ).createShader(inner),

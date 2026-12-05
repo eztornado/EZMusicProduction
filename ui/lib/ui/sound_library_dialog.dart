@@ -13,6 +13,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
 import 'app_alert.dart';
+import 'design.dart';
 
 class _CatalogEntry {
   const _CatalogEntry({
@@ -89,7 +90,7 @@ Future<void> showSoundLibraryDialog(
   return showDialog(
     context: context,
     builder: (_) => Dialog(
-      backgroundColor: const Color(0xFF16171B),
+      backgroundColor: AppColors.bgPanel,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       child: _SoundLibraryDialog(service: service),
     ),
@@ -273,10 +274,10 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
               children: [
                 Text(
                   l10n.soundLibTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFFE8EAEE),
+                    color: AppColors.text,
                   ),
                 ),
                 const Spacer(),
@@ -298,7 +299,7 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
                 ),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close, color: Color(0xFF9AA2B1)),
+                  icon: Icon(Icons.close, color: AppColors.textDim),
                 ),
               ],
             ),
@@ -326,11 +327,11 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
                           padding: const EdgeInsets.only(left: 6, bottom: 6),
                           child: Text(
                             l10n.soundLibCategories,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                               letterSpacing: .4,
-                              color: Color(0xFF5C6270),
+                              color: AppColors.textFaint,
                             ),
                           ),
                         ),
@@ -351,13 +352,13 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
                       ],
                     ),
                   ),
-                  const VerticalDivider(width: 10, color: Color(0xFF32363F)),
+                  VerticalDivider(width: 10, color: AppColors.borderStrong),
                   Expanded(
                     child: list.isEmpty
                         ? Center(
                             child: Text(
                               l10n.soundLibEmpty,
-                              style: const TextStyle(color: Color(0xFF5C6270)),
+                              style: TextStyle(color: AppColors.textFaint),
                             ),
                           )
                         : ListView.builder(
@@ -371,7 +372,7 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
             const SizedBox(height: 6),
             Text(
               l10n.soundLibFooter,
-              style: const TextStyle(fontSize: 10, color: Color(0xFF5C6270)),
+              style: TextStyle(fontSize: 10, color: AppColors.textFaint),
             ),
           ],
         ),
@@ -394,8 +395,8 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
           minimumSize: const Size(0, 28),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           foregroundColor: selected
-              ? const Color(0xFF4D9DF7)
-              : const Color(0xFF9AA2B1),
+              ? AppColors.accent
+              : AppColors.textDim,
         ),
         onPressed: () => setState(() => category = c),
         child: Row(
@@ -413,7 +414,7 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
             ),
             Text(
               '$count',
-              style: const TextStyle(fontSize: 10, color: Color(0xFF5C6270)),
+              style: TextStyle(fontSize: 10, color: AppColors.textFaint),
             ),
           ],
         ),
@@ -430,11 +431,11 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
           color: selected
-              ? const Color(0xFF4D9DF7).withValues(alpha: 0.20)
-              : const Color(0xFF1B1D22),
+              ? AppColors.accent.withValues(alpha: 0.20)
+              : AppColors.surface,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? const Color(0xFF4D9DF7) : const Color(0xFF32363F),
+            color: selected ? AppColors.accent : AppColors.borderStrong,
           ),
         ),
         child: Text(
@@ -442,7 +443,7 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w600,
-            color: selected ? const Color(0xFFE8EAEE) : const Color(0xFF9AA2B1),
+            color: selected ? AppColors.text : AppColors.textDim,
           ),
         ),
       ),
@@ -468,8 +469,8 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
     final downloaded = isDownloaded(e);
     final downloading = progress.containsKey(e.id);
     final typeColor = e.isLoop
-        ? const Color(0xFF4D9DF7)
-        : const Color(0xFFF5A524);
+        ? AppColors.accent
+        : AppColors.warning;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Tooltip(
@@ -482,7 +483,7 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFF1B1D22),
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(5),
           ),
           child: Row(
@@ -501,9 +502,9 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
                       e.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
-                        color: Color(0xFFE8EAEE),
+                        color: AppColors.text,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -514,9 +515,9 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
                         else
                           _badge(l10n.soundLibOneShot, typeColor),
                         if (e.bpm != null)
-                          _badge('${e.bpm} BPM', const Color(0xFF3DD68C)),
+                          _badge('${e.bpm} BPM', AppColors.success),
                         if (e.durationText.isNotEmpty)
-                          _badge(e.durationText, const Color(0xFF9AA2B1)),
+                          _badge(e.durationText, AppColors.textDim),
                         Flexible(
                           child: Text(
                             '${e.category} · ${e.license}'
@@ -524,9 +525,9 @@ class _SoundLibraryDialogState extends State<_SoundLibraryDialog> {
                             '${e.author.isNotEmpty ? ' · ${e.author}' : ''}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
-                              color: Color(0xFF5C6270),
+                              color: AppColors.textFaint,
                             ),
                           ),
                         ),

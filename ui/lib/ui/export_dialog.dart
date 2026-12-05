@@ -11,6 +11,7 @@ import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
 import 'app_alert.dart';
 import 'progress_dialog.dart';
+import 'design.dart';
 
 Future<void> showExportDialog(BuildContext context, EngineService service) {
   final projectName = service.lastProjectPath != null
@@ -89,23 +90,23 @@ class _ExportBodyState extends State<_ExportBody> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: const Color(0xFF252830),
+      backgroundColor: AppColors.surfaceHigh,
       title: Text(context.l10n.exportTitle,
           style: const TextStyle(fontSize: 15)),
       content: SizedBox(
         width: 340,
         child: _donePath != null
             ? Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.check_circle,
-                    size: 36, color: Color(0xFF3DD68C)),
+                Icon(Icons.check_circle,
+                    size: 36, color: AppColors.success),
                 const SizedBox(height: 8),
                 Text(context.l10n.exportExported,
                     style: const TextStyle(
                         fontSize: 13, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
                 Text(_donePath!,
-                    style: const TextStyle(
-                        fontSize: 10, color: Color(0xFF9BA1AE))),
+                    style: TextStyle(
+                        fontSize: 10, color: AppColors.textDim)),
                 const SizedBox(height: 8),
                 OutlinedButton(
                   onPressed: _openExportsFolder,
@@ -125,7 +126,7 @@ class _ExportBodyState extends State<_ExportBody> {
                 DropdownButton<int>(
                   value: _bits,
                   isExpanded: true,
-                  dropdownColor: const Color(0xFF252830),
+                  dropdownColor: AppColors.surfaceHigh,
                   items: [
                     DropdownMenuItem(
                         value: 16, child: Text(context.l10n.exportWav16)),
@@ -139,12 +140,12 @@ class _ExportBodyState extends State<_ExportBody> {
                   context.l10n.exportRateInfo(
                       widget.service.sampleRate.toStringAsFixed(0)),
                   style:
-                      const TextStyle(fontSize: 10, color: Color(0xFF9BA1AE)),
+                      TextStyle(fontSize: 10, color: AppColors.textDim),
                 ),
                 Text(
                   context.l10n.exportMp3Soon,
                   style:
-                      const TextStyle(fontSize: 10, color: Color(0xFF5C6270)),
+                      TextStyle(fontSize: 10, color: AppColors.textFaint),
                 ),
               ]),
       ),

@@ -1254,7 +1254,7 @@ class _TimelineViewState extends State<TimelineView> {
                   children: [
                     Container(
                       height: kRulerHeight,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: AppColors.bgPanel,
                         border: Border(
                           bottom: BorderSide(color: AppColors.border),
@@ -1264,7 +1264,7 @@ class _TimelineViewState extends State<TimelineView> {
                       padding: const EdgeInsets.only(left: 10, right: 8),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.straighten_rounded,
                             size: 11,
                             color: AppColors.textFaint,
@@ -1272,7 +1272,7 @@ class _TimelineViewState extends State<TimelineView> {
                           const SizedBox(width: 6),
                           Text(
                             context.l10n.timelineTracks.toUpperCase(),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 9,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.9,
@@ -1292,7 +1292,7 @@ class _TimelineViewState extends State<TimelineView> {
                             ),
                             child: Text(
                               '${snapshot.tracks.length}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 8.5,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.textFaint,
@@ -1402,7 +1402,7 @@ class _TimelineViewState extends State<TimelineView> {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.add_rounded,
                                 size: 14,
                                 color: AppColors.accent,
@@ -1410,7 +1410,7 @@ class _TimelineViewState extends State<TimelineView> {
                               const SizedBox(width: 4),
                               Text(
                                 context.l10n.timelineAddTrack,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.accent,
@@ -1436,7 +1436,7 @@ class _TimelineViewState extends State<TimelineView> {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.audio_file_rounded,
                                 size: 14,
                                 color: AppColors.success,
@@ -1444,7 +1444,7 @@ class _TimelineViewState extends State<TimelineView> {
                               const SizedBox(width: 4),
                               Text(
                                 context.l10n.timelineImport,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.textDim,
@@ -1458,7 +1458,7 @@ class _TimelineViewState extends State<TimelineView> {
                   ],
                 ),
               ),
-              const VerticalDivider(width: 1, color: AppColors.border),
+              VerticalDivider(width: 1, color: AppColors.border),
               Expanded(
                 child: Column(
                   children: [
@@ -1830,11 +1830,11 @@ class _TrackHeader extends StatelessWidget {
             color:
                 selected
                     ? blend(
-                      const Color(0xFF111318),
+                      AppColors.bgDeep,
                       AppColors.accent,
                       0.07,
                     )
-                    : const Color(0xFF111318),
+                    : AppColors.bgDeep,
             border: Border(
               top: BorderSide(
                 color: AppColors.border.withValues(alpha: 0.55),
@@ -1882,7 +1882,7 @@ class _TrackHeader extends StatelessWidget {
               const Spacer(),
               Text(
                 formatDb(track.volume),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 7.5,
                   fontWeight: FontWeight.w600,
                   color: AppColors.textFaint,
@@ -1911,7 +1911,7 @@ class _TrackHeader extends StatelessWidget {
             color:
                 selected
                     ? blend(AppColors.bgPanel, AppColors.accent, 0.075)
-                    : (isEvenRow ? AppColors.bgPanel : const Color(0xFF171A20)),
+                    : (isEvenRow ? AppColors.bgPanel : AppColors.bgPanel),
           ),
           // Painted over the child: a border in `decoration` would deflate
           // the 64 px content box by 1 px and shift every row.
@@ -1949,7 +1949,7 @@ class _TrackHeader extends StatelessWidget {
                           children: [
                             Text(
                               (index + 1).toString().padLeft(2, '0'),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 8,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textFaint,
@@ -1962,7 +1962,7 @@ class _TrackHeader extends StatelessWidget {
                                 track.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: AppColors.text,
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
@@ -1987,7 +1987,7 @@ class _TrackHeader extends StatelessWidget {
                                       );
                                     },
                                     borderRadius: BorderRadius.circular(4),
-                                    child: const Padding(
+                                    child: Padding(
                                       padding: EdgeInsets.all(2),
                                       child: Icon(
                                         Icons.more_horiz_rounded,
@@ -2032,7 +2032,7 @@ class _TrackHeader extends StatelessWidget {
                                 ),
                                 child: Text(
                                   'IN ${track.inputChannel == 0 ? 'L' : 'R'}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 7.5,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.textDim,
@@ -2061,7 +2061,7 @@ class _TrackHeader extends StatelessWidget {
                                   ),
                                   child: Text(
                                     '$fxCount FX',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 7,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.accent,
@@ -2126,7 +2126,7 @@ class _TrackHeader extends StatelessWidget {
                         height: 12,
                         child: Row(
                           children: [
-                            const Text(
+                            Text(
                               'L',
                               style: TextStyle(
                                 fontSize: 7.5,
@@ -2145,7 +2145,7 @@ class _TrackHeader extends StatelessWidget {
                                     (v) => service.setTrackPan(track.id, v),
                               ),
                             ),
-                            const Text(
+                            Text(
                               'R',
                               style: TextStyle(
                                 fontSize: 7.5,
@@ -2252,7 +2252,7 @@ class _CompactSlider extends StatefulWidget {
     required this.min,
     required this.max,
     required this.onChangeEnd,
-    this.color = AppColors.accent,
+    this.color,
     this.centerDetent = false,
   });
 
@@ -2260,7 +2260,7 @@ class _CompactSlider extends StatefulWidget {
   final double min;
   final double max;
   final void Function(double) onChangeEnd;
-  final Color color;
+  final Color? color;
   final bool centerDetent;
 
   @override
@@ -2272,13 +2272,14 @@ class _CompactSliderState extends State<_CompactSlider> {
 
   @override
   Widget build(BuildContext context) {
+    final color = widget.color ?? AppColors.accent;
     final slider = SliderTheme(
       data: SliderTheme.of(context).copyWith(
         trackHeight: 2,
-        activeTrackColor: widget.color.withValues(alpha: 0.85),
+        activeTrackColor: color.withValues(alpha: 0.85),
         inactiveTrackColor: AppColors.border,
         thumbColor: AppColors.text,
-        overlayColor: widget.color.withValues(alpha: 0.12),
+        overlayColor: color.withValues(alpha: 0.12),
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 7),
         padding: EdgeInsets.zero,
@@ -2417,7 +2418,7 @@ class _TimelinePainter extends CustomPainter {
   final int? selectedTrackId;
   final PeakData? Function(ClipInfo clip) peaksFor;
 
-  static const _accent = AppColors.accent;
+  static Color get _accent => AppColors.accent;
 
   double get _stride => trackStride(automation: automationOverlay);
 
@@ -2548,7 +2549,7 @@ class _TimelinePainter extends CustomPainter {
         final painter = TextPainter(
           text: TextSpan(
             text: '${bar + 1}',
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textDim,
               fontSize: 9.5,
               fontWeight: FontWeight.w600,
@@ -2586,7 +2587,7 @@ class _TimelinePainter extends CustomPainter {
       final top = kRulerHeight + i * stride;
       final track = snapshot.tracks[i];
       final selected = track.id == selectedTrackId;
-      final base = i.isEven ? AppColors.bgDeep : const Color(0xFF111318);
+      final base = i.isEven ? AppColors.bgDeep : AppColors.bgDeep;
       canvas.drawRect(
         Rect.fromLTWH(0, top, size.width, kTrackRowHeight),
         Paint()..color = selected ? blend(base, AppColors.accent, 0.055) : base,
@@ -2615,7 +2616,7 @@ class _TimelinePainter extends CustomPainter {
     if (beatPx >= 7) {
       final beatPaint =
           Paint()
-            ..color = Colors.white.withValues(alpha: 0.028)
+            ..color = AppColors.text.withValues(alpha: 0.028)
             ..strokeWidth = 1;
       final beats = (size.width / beatPx).ceil();
       for (var i = 0; i < beats; i++) {
@@ -2626,7 +2627,7 @@ class _TimelinePainter extends CustomPainter {
     }
     final barPaint =
         Paint()
-          ..color = Colors.white.withValues(alpha: 0.07)
+          ..color = AppColors.text.withValues(alpha: 0.07)
           ..strokeWidth = 1;
     final bars = (size.width / barPx).ceil();
     for (var i = 0; i <= bars; i++) {
@@ -2652,7 +2653,7 @@ class _TimelinePainter extends CustomPainter {
       size.width,
       kAutomationLaneHeight,
     );
-    final base = const Color(0xFF111318);
+    final base = AppColors.bgDeep;
     canvas.drawRect(
       laneRect,
       Paint()
@@ -2963,7 +2964,7 @@ class _TimelinePainter extends CustomPainter {
         Offset(rect.left, rect.bottom),
         Offset(rect.left + fx, rect.top),
         Paint()
-          ..color = Colors.white.withValues(
+          ..color = AppColors.text.withValues(
             alpha: dragging && previewFadeIsIn ? 0.55 : 0.28,
           )
           ..strokeWidth = 1,
@@ -2983,7 +2984,7 @@ class _TimelinePainter extends CustomPainter {
         Offset(rect.right, rect.bottom),
         Offset(rect.right - fx, rect.top),
         Paint()
-          ..color = Colors.white.withValues(
+          ..color = AppColors.text.withValues(
             alpha: dragging && !previewFadeIsIn ? 0.55 : 0.28,
           )
           ..strokeWidth = 1,

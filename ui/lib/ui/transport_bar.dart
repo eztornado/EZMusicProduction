@@ -58,7 +58,7 @@ class TransportBar extends StatelessWidget {
                         children: [
                           Text(
                             l10n.transportTimeSig,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.textDim,
                             ),
@@ -136,7 +136,7 @@ class TransportBar extends StatelessWidget {
         return Container(
           height: 54,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.bgPanel,
             border: Border(top: BorderSide(color: AppColors.border)),
           ),
@@ -218,7 +218,7 @@ class TransportBar extends StatelessWidget {
                             value: _iqValue(service),
                             dropdownColor: AppColors.surfaceHigh,
                             borderRadius: BorderRadius.circular(8),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.text,
@@ -264,7 +264,7 @@ class TransportBar extends StatelessWidget {
                               children: [
                                 Text(
                                   service.tempoBpm.toStringAsFixed(0),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.text,
@@ -274,7 +274,7 @@ class TransportBar extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 3),
-                                const Text(
+                                Text(
                                   'BPM',
                                   style: TextStyle(
                                     fontSize: 7.5,
@@ -293,7 +293,7 @@ class TransportBar extends StatelessWidget {
                                 Text(
                                   '${service.timeSigNumerator}/'
                                   '${service.timeSigDenominator}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.textDim,
@@ -311,7 +311,7 @@ class TransportBar extends StatelessWidget {
                         alignment: Alignment.center,
                         child: Text(
                           '${service.sampleRate.toStringAsFixed(0)} Hz',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 9.5,
                             fontWeight: FontWeight.w500,
                             color: AppColors.textFaint,
@@ -394,7 +394,7 @@ class _TransportButton extends StatefulWidget {
     this.active = false,
     this.emphasized = false,
     this.enabled = true,
-    this.activeColor = AppColors.accent,
+    this.activeColor,
   });
 
   final String tooltip;
@@ -403,7 +403,7 @@ class _TransportButton extends StatefulWidget {
   final bool active;
   final bool emphasized;
   final bool enabled;
-  final Color activeColor;
+  final Color? activeColor;
 
   @override
   State<_TransportButton> createState() => _TransportButtonState();
@@ -414,6 +414,7 @@ class _TransportButtonState extends State<_TransportButton> {
 
   @override
   Widget build(BuildContext context) {
+    final activeColor = widget.activeColor ?? AppColors.accent;
     final enabled = widget.enabled && widget.onTap != null;
     final Color background;
     final Color foreground;
@@ -421,11 +422,11 @@ class _TransportButtonState extends State<_TransportButton> {
       background = Colors.transparent;
       foreground = AppColors.textFaint.withValues(alpha: 0.45);
     } else if (widget.emphasized) {
-      background = widget.activeColor;
+      background = activeColor;
       foreground = AppColors.bgDeep;
     } else if (widget.active) {
-      background = widget.activeColor.withValues(alpha: 0.18);
-      foreground = widget.activeColor;
+      background = activeColor.withValues(alpha: 0.18);
+      foreground = activeColor;
     } else {
       background = _hovered ? AppColors.surfaceHigh : Colors.transparent;
       foreground = _hovered ? AppColors.text : AppColors.textDim;
@@ -449,7 +450,7 @@ class _TransportButtonState extends State<_TransportButton> {
               border:
                   widget.active && !widget.emphasized
                       ? Border.all(
-                        color: widget.activeColor.withValues(alpha: 0.6),
+                        color: activeColor.withValues(alpha: 0.6),
                       )
                       : null,
             ),
@@ -474,7 +475,7 @@ class _TimeDisplay extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 11),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: const Color(0xFF0A0C0F),
+        color: AppColors.bgDeep,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppColors.border),
       ),
@@ -483,7 +484,7 @@ class _TimeDisplay extends StatelessWidget {
         children: [
           Text(
             current,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'monospace',
               fontSize: 13.5,
               fontWeight: FontWeight.w600,
@@ -491,7 +492,7 @@ class _TimeDisplay extends StatelessWidget {
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: 4),
             child: Text(
               '/',
@@ -500,7 +501,7 @@ class _TimeDisplay extends StatelessWidget {
           ),
           Text(
             total,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'monospace',
               fontSize: 10.5,
               fontWeight: FontWeight.w500,
@@ -531,7 +532,7 @@ class _Chip extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 7.5,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.7,

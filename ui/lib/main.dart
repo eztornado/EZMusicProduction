@@ -31,6 +31,7 @@ import 'ui/automation_lane.dart';
 import 'ui/debug_console_window.dart';
 import 'ui/design.dart';
 import 'ui/export_dialog.dart';
+import 'ui/theme_settings.dart';
 import 'ui/sound_library_dialog.dart';
 import 'ui/mixer_zone.dart';
 import 'ui/performance_panel.dart' show showPerformancePanel;
@@ -49,6 +50,9 @@ Future<void> main(List<String> args) async {
   // Idioma elegido en Preferencias. Cada ventana es un proceso aparte, asi
   // que lo lee tambien la principal.
   LocaleStore.load();
+  // Paleta elegida en Preferencias > Interfaz > Tema. Se aplica antes de
+  // construir MaterialApp para que el primer frame ya salga con sus colores.
+  ThemeStore.load();
   // Preferencias del control remoto (mismo fichero de interfaz). Solo la
   // ventana principal arranca el servidor; las sub-ventanas comparten motor.
   RemoteSettings.load();
@@ -108,23 +112,35 @@ class SubWindowApp extends StatelessWidget {
     return ValueListenableBuilder<Locale?>(
       valueListenable: appLocale,
       builder:
-          (context, locale, _) => MaterialApp(
-            debugShowCheckedModeBanner: false,
-            locale: locale,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            // `supportedUiLocales` (y no la lista generada, que va en orden
-            // alfabetico) para que el idioma de reserva — sistema en un idioma que
-            // no hablamos — sea el espanol, no el ingles.
-            supportedLocales: supportedUiLocales,
-            onGenerateTitle: (context) => context.l10n.appTitle,
-            builder: (context, child) {
-              L10n.bind(context.l10n);
-              return child ?? const SizedBox.shrink();
-            },
-            theme: cadenceTheme(),
-            // El cuerpo se construye DENTRO del MaterialApp: necesita contexto de
-            // traducciones (y `panel` puede ser 'piano_roll' sin clip).
-            home: Builder(builder: (context) => Scaffold(body: _body(context))),
+          (context, locale, _) => ValueListenableBuilder<AppThemeId>(
+            valueListenable: appTheme,
+            builder:
+                (context, theme, _) => MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  locale: locale,
+                  localizationsDelegates:
+                      AppLocalizations.localizationsDelegates,
+                  // `supportedUiLocales` (y no la lista generada, que va en orden
+                  // alfabetico) para que el idioma de reserva — sistema en un idioma que
+                  // no hablamos — sea el espanol, no el ingles.
+                  supportedLocales: supportedUiLocales,
+                  onGenerateTitle: (context) => context.l10n.appTitle,
+                  builder: (context, child) {
+                    L10n.bind(context.l10n);
+                    return child ?? const SizedBox.shrink();
+                  },
+                  theme: cadenceTheme(),
+                  // El cuerpo se construye DENTRO del MaterialApp: necesita contexto de
+                  // traducciones (y `panel` puede ser 'piano_roll' sin clip).
+                  home: ValueListenableBuilder<AppThemeId>(
+                    valueListenable: appTheme,
+                    builder:
+                        (context, theme, _) => Builder(
+                          builder:
+                              (context) => Scaffold(body: _body(context)),
+                        ),
+                  ),
+                ),
           ),
     );
   }
@@ -149,73 +165,104 @@ class SubWindowApp extends StatelessWidget {
   }
 }
 
-/// Tema oscuro comun a la ventana principal y a las sub-ventanas.
-ThemeData cadenceTheme() => ThemeData(
-  brightness: Brightness.dark,
-  useMaterial3: true,
-  scaffoldBackgroundColor: AppColors.bgDeep,
-  canvasColor: AppColors.bgDeep,
-  colorScheme: const ColorScheme.dark(
-    primary: AppColors.accent,
-    onPrimary: AppColors.bgDeep,
-    secondary: AppColors.accent,
-    onSecondary: AppColors.bgDeep,
-    surface: AppColors.surface,
-    onSurface: AppColors.text,
-    error: AppColors.danger,
-    onError: AppColors.text,
-    outline: AppColors.border,
-  ),
-  dividerTheme: const DividerThemeData(
-    color: AppColors.border,
-    thickness: 1,
-    space: 1,
-  ),
-  iconTheme: const IconThemeData(color: AppColors.textDim),
-  textTheme: const TextTheme(
-    bodyLarge: TextStyle(color: AppColors.text, fontSize: 13),
-    bodyMedium: TextStyle(color: AppColors.text, fontSize: 12),
-    bodySmall: TextStyle(color: AppColors.textDim, fontSize: 10.5),
-    labelMedium: TextStyle(color: AppColors.textDim, fontSize: 11),
-  ),
-  tooltipTheme: TooltipThemeData(
-    waitDuration: const Duration(milliseconds: 500),
-    decoration: BoxDecoration(
-      color: AppColors.surfaceHigh,
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: AppColors.borderStrong),
+/// Tema común a la ventana principal y a las sub-ventanas. La paleta activa
+/// la fija [ThemeStore]; las superficies y controles propios leen AppColors.
+ThemeData cadenceTheme() {
+  final p = AppColors.palette;
+  final scheme =
+      p.isLight
+          ? ColorScheme.light(
+            primary: p.accent,
+            onPrimary: p.onAccent,
+            secondary: p.accent,
+            onSecondary: p.onAccent,
+            surface: p.surface,
+            onSurface: p.text,
+            error: p.danger,
+            onError: Colors.white,
+            outline: p.border,
+          )
+          : ColorScheme.dark(
+            primary: p.accent,
+            onPrimary: p.onAccent,
+            secondary: p.accent,
+            onSecondary: p.onAccent,
+            surface: p.surface,
+            onSurface: p.text,
+            error: p.danger,
+            onError: Colors.white,
+            outline: p.border,
+          );
+  return ThemeData(
+    brightness: p.brightness,
+    useMaterial3: true,
+    scaffoldBackgroundColor: p.bgDeep,
+    canvasColor: p.bgDeep,
+    cardColor: p.surface,
+    colorScheme: scheme,
+    dividerTheme: DividerThemeData(
+      color: p.border,
+      thickness: 1,
+      space: 1,
     ),
-    textStyle: const TextStyle(color: AppColors.text, fontSize: 10.5),
-  ),
-  sliderTheme: SliderThemeData(
-    activeTrackColor: AppColors.accent,
-    inactiveTrackColor: AppColors.border,
-    thumbColor: AppColors.text,
-    overlayColor: AppColors.accent.withValues(alpha: 0.12),
-  ),
-  popupMenuTheme: PopupMenuThemeData(
-    color: AppColors.surfaceHigh,
-    surfaceTintColor: Colors.transparent,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
-      side: const BorderSide(color: AppColors.borderStrong),
+    iconTheme: IconThemeData(color: p.textDim),
+    textTheme: TextTheme(
+      bodyLarge: TextStyle(color: p.text, fontSize: 13),
+      bodyMedium: TextStyle(color: p.text, fontSize: 12),
+      bodySmall: TextStyle(color: p.textDim, fontSize: 10.5),
+      labelMedium: TextStyle(color: p.textDim, fontSize: 11),
     ),
-    textStyle: const TextStyle(color: AppColors.text, fontSize: 12),
-  ),
-  dialogTheme: DialogThemeData(
-    backgroundColor: AppColors.surface,
-    surfaceTintColor: Colors.transparent,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: const BorderSide(color: AppColors.borderStrong),
+    inputDecorationTheme: InputDecorationTheme(
+      hintStyle: TextStyle(color: p.textFaint, fontSize: 12),
+      labelStyle: TextStyle(color: p.textDim, fontSize: 12),
+      prefixIconColor: p.textDim,
+      suffixIconColor: p.textDim,
+      focusedBorder: UnderlineInputBorder(
+        borderSide: BorderSide(color: p.accent),
+      ),
+      enabledBorder: UnderlineInputBorder(
+        borderSide: BorderSide(color: p.border),
+      ),
     ),
-  ),
-  scrollbarTheme: ScrollbarThemeData(
-    thumbColor: const WidgetStatePropertyAll(AppColors.borderStrong),
-    trackColor: const WidgetStatePropertyAll(Colors.transparent),
-    radius: const Radius.circular(4),
-  ),
-);
+    tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 500),
+      decoration: BoxDecoration(
+        color: p.surfaceHigh,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: p.borderStrong),
+      ),
+      textStyle: TextStyle(color: p.text, fontSize: 10.5),
+    ),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: p.accent,
+      inactiveTrackColor: p.border,
+      thumbColor: p.text,
+      overlayColor: p.accent.withValues(alpha: 0.12),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: p.surfaceHigh,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: p.borderStrong),
+      ),
+      textStyle: TextStyle(color: p.text, fontSize: 12),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: p.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: p.borderStrong),
+      ),
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      thumbColor: WidgetStatePropertyAll(p.borderStrong),
+      trackColor: const WidgetStatePropertyAll(Colors.transparent),
+      radius: const Radius.circular(4),
+    ),
+  );
+}
 
 /// Compact toolbar button shared by the desktop shell. Hover and active states
 /// are painted locally (the toolbar is a plain Container, not a Material card).
@@ -324,21 +371,35 @@ class CadenceApp extends StatelessWidget {
     return ValueListenableBuilder<Locale?>(
       valueListenable: appLocale,
       builder:
-          (context, locale, _) => MaterialApp(
-            debugShowCheckedModeBanner: false,
-            locale: locale,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            // `supportedUiLocales` (y no la lista generada, que va en orden
-            // alfabetico) para que el idioma de reserva — sistema en un idioma que
-            // no hablamos — sea el espanol, no el ingles.
-            supportedLocales: supportedUiLocales,
-            onGenerateTitle: (context) => context.l10n.appTitle,
-            builder: (context, child) {
-              L10n.bind(context.l10n);
-              return child ?? const SizedBox.shrink();
-            },
-            theme: cadenceTheme(),
-            home: const HomePage(),
+          (context, locale, _) => ValueListenableBuilder<AppThemeId>(
+            valueListenable: appTheme,
+            builder:
+                (context, theme, _) => MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  locale: locale,
+                  localizationsDelegates:
+                      AppLocalizations.localizationsDelegates,
+                  // `supportedUiLocales` (y no la lista generada, que va en orden
+                  // alfabetico) para que el idioma de reserva — sistema en un idioma que
+                  // no hablamos — sea el espanol, no el ingles.
+                  supportedLocales: supportedUiLocales,
+                  onGenerateTitle: (context) => context.l10n.appTitle,
+                  builder: (context, child) {
+                    L10n.bind(context.l10n);
+                    return child ?? const SizedBox.shrink();
+                  },
+                  theme: cadenceTheme(),
+                  // Rebuild the shell when the palette changes: the custom
+                  // painters read AppColors directly and do not depend on
+                  // Theme.of, so the MaterialApp rebuild alone is not enough.
+                  home: ValueListenableBuilder<AppThemeId>(
+                    valueListenable: appTheme,
+                    // New instance (not the const canonical one) so the
+                    // StatefulWidget is updated and its whole subtree is
+                    // rebuilt with the new AppColors values.
+                    builder: (context, theme, _) => HomePage(),
+                  ),
+                ),
           ),
     );
   }
@@ -559,7 +620,7 @@ class _HomePageState extends State<HomePage>
                   ? context.l10n.appEngineUnavailable
                   : context.l10n.appDylibError(_dylibError!),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFFE5484D)),
+              style: TextStyle(color: AppColors.danger),
             ),
           ),
         ),
@@ -626,7 +687,7 @@ class _HomePageState extends State<HomePage>
               Container(
                 height: 40,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.bgPanel,
                   border: Border(bottom: BorderSide(color: AppColors.border)),
                 ),
@@ -652,7 +713,7 @@ class _HomePageState extends State<HomePage>
                             const SizedBox(width: 7),
                             Text(
                               context.l10n.projectAppName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 0.1,
@@ -819,7 +880,7 @@ class _HomePageState extends State<HomePage>
                         ),
                         textAlign: TextAlign.right,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w500,
                           color: AppColors.textFaint,
@@ -830,7 +891,7 @@ class _HomePageState extends State<HomePage>
                   ],
                 ),
               ),
-              const Divider(height: 1, color: AppColors.border),
+              Divider(height: 1, color: AppColors.border),
               Expanded(
                 child: TimelineView(
                   service: service,
@@ -911,7 +972,7 @@ class _HomePageState extends State<HomePage>
                           ),
                     ),
                   ),
-                const Divider(height: 1, color: AppColors.border),
+                Divider(height: 1, color: AppColors.border),
               ],
               TransportBar(
                 service: service,

@@ -15,6 +15,7 @@ import '../engine/engine_service.dart';
 import '../engine/project_snapshot.dart';
 import '../l10n/l10n.dart';
 import '../shortcuts/shortcut_settings.dart';
+import 'design.dart';
 
 const double kPrPixelsPerSecond = 140;
 const double kPrRowHeight = 10;
@@ -638,7 +639,7 @@ class _PianoRollState extends State<PianoRoll> {
   Widget _qSlider(String label, double value, ValueChanged<double> onChanged) {
     return Row(children: [
       Text('$label ${(value * 100).round()}%',
-          style: const TextStyle(fontSize: 9, color: Color(0xFF9BA1AE))),
+          style: TextStyle(fontSize: 9, color: AppColors.textDim)),
       SizedBox(
         width: 60,
         child: SliderTheme(
@@ -668,11 +669,11 @@ class _PianoRollState extends State<PianoRoll> {
         visualDensity: VisualDensity.compact,
         icon: Icon(icon,
             size: 16,
-            color: active ? const Color(0xFF4D9DF7) : const Color(0xFF9BA1AE)),
+            color: active ? AppColors.accent : AppColors.textDim),
         onPressed: () => setState(() => _tool = tool),
         style: IconButton.styleFrom(
           backgroundColor: active
-              ? const Color(0xFF4D9DF7).withValues(alpha: 0.15)
+              ? AppColors.accent.withValues(alpha: 0.15)
               : Colors.transparent,
         ),
       ),
@@ -687,15 +688,15 @@ class _PianoRollState extends State<PianoRoll> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
-            color: const Color(0xFF2C303A),
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(3),
-            border: Border.all(color: const Color(0xFF3E4350)),
+            border: Border.all(color: AppColors.borderStrong),
           ),
           child: Text(label,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFFE9EBF0))),
+                  color: AppColors.text)),
         ),
       ),
     );
@@ -731,7 +732,7 @@ class _PianoRollState extends State<PianoRoll> {
         if (clip == null) {
           return Center(
               child: Text(context.l10n.pianoRollClipUnavailable,
-                  style: const TextStyle(color: Color(0xFF9BA1AE))));
+                  style: TextStyle(color: AppColors.textDim)));
         }
 
         // Grid covers the whole clip (the old fixed 30 s cut longer takes).
@@ -745,34 +746,34 @@ class _PianoRollState extends State<PianoRoll> {
             // Editor header.
             Container(
               height: 30,
-              color: const Color(0xFF1E2026),
+              color: AppColors.surfaceAlt,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
                 children: [
-                  const Icon(Icons.piano, size: 14, color: Color(0xFF9BA1AE)),
+                  Icon(Icons.piano, size: 14, color: AppColors.textDim),
                   const SizedBox(width: 6),
                   Text(context.l10n.pianoRollTitle(_clipName()),
-                      style: const TextStyle(
-                          fontSize: 11, color: Color(0xFFE9EBF0))),
+                      style: TextStyle(
+                          fontSize: 11, color: AppColors.text)),
                   const Spacer(),
                   Expanded(
                     child: Text(
                         context.l10n.pianoRollHint,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 9, color: Color(0xFF5C6270))),
+                        style: TextStyle(
+                            fontSize: 9, color: AppColors.textFaint)),
                   ),
                   IconButton(
                     tooltip: context.l10n.pianoRollUndock,
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.open_in_new, size: 14,
-                        color: Color(0xFF9BA1AE)),
+                    icon: Icon(Icons.open_in_new, size: 14,
+                        color: AppColors.textDim),
                     onPressed: widget.onUndock,
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close, size: 14,
-                        color: Color(0xFF9BA1AE)),
+                    icon: Icon(Icons.close, size: 14,
+                        color: AppColors.textDim),
                     onPressed: () => widget.service.closeEditor(),
                   ),
                 ],
@@ -783,7 +784,7 @@ class _PianoRollState extends State<PianoRoll> {
             // windows instead of overflowing.
             Container(
               height: 34,
-              color: const Color(0xFF1B1D22),
+              color: AppColors.surface,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -799,17 +800,17 @@ class _PianoRollState extends State<PianoRoll> {
                       context.l10n.pianoRollToolErase),
                   const SizedBox(width: 12),
                   Text(context.l10n.pianoRollQuantize,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 9,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF5C6270))),
+                          color: AppColors.textFaint)),
                   const SizedBox(width: 8),
                   DropdownButton<int>(
                     value: _gridIndex,
-                    dropdownColor: const Color(0xFF252830),
+                    dropdownColor: AppColors.surfaceHigh,
                     underline: const SizedBox(),
-                    style: const TextStyle(
-                        fontSize: 11, color: Color(0xFFE9EBF0)),
+                    style: TextStyle(
+                        fontSize: 11, color: AppColors.text),
                     items: [
                       for (var i = 0; i < kQuantizeGrids.length; i++)
                         DropdownMenuItem(
@@ -883,7 +884,7 @@ class _PianoRollState extends State<PianoRoll> {
                   // by translating with the grid's h-scroll offset.
                   Container(
                     height: 16,
-                    color: const Color(0xFF14161A),
+                    color: AppColors.bgPanel,
                     child: Row(children: [
                       const SizedBox(width: kPrKeysWidth),
                       Expanded(
@@ -1050,9 +1051,9 @@ class _KeysPainter extends CustomPainter {
       canvas.drawRect(
           rect,
           Paint()
-            ..color = isBlack ? const Color(0xFF252830) : const Color(0xFFE9EBF0));
+            ..color = isBlack ? AppColors.surfaceHigh : AppColors.text);
       if (pitch % 12 == 0) {
-        const style = TextStyle(fontSize: 8, color: Color(0xFF5C6270));
+        final style = TextStyle(fontSize: 8, color: AppColors.textFaint);
         TextPainter(
           text: TextSpan(text: 'C${pitch ~/ 12 - 1}', style: style),
           textDirection: TextDirection.ltr,
@@ -1089,16 +1090,16 @@ class _PrRulerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(
-        Offset.zero & size, Paint()..color = const Color(0xFF14161A));
+        Offset.zero & size, Paint()..color = AppColors.bgPanel);
     if (barSeconds <= 0 || beatSeconds <= 0) return;
 
     final beatTick = Paint()
-      ..color = const Color(0xFF2A2D35)
+      ..color = AppColors.border
       ..strokeWidth = 1;
     final barTick = Paint()
-      ..color = const Color(0xFF3E4350)
+      ..color = AppColors.borderStrong
       ..strokeWidth = 1;
-    const style = TextStyle(fontSize: 8, color: Color(0xFF9BA1AE));
+    final style = TextStyle(fontSize: 8, color: AppColors.textDim);
 
     // Visible clip-local time range.
     final t0 = offsetX / pixelsPerSecond;
@@ -1161,15 +1162,15 @@ class _GridPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF191B20));
+    canvas.drawRect(Offset.zero & size, Paint()..color = AppColors.surfaceAlt);
 
     // Beat and bar lines on the PROJECT musical grid (they line up with the
     // ruler numbers and with the timeline), phase-shifted into clip-local x.
     final beatLine = Paint()
-      ..color = const Color(0xFF2A2D35)
+      ..color = AppColors.border
       ..strokeWidth = 1;
     final barLine = Paint()
-      ..color = const Color(0xFF3E4350)
+      ..color = AppColors.borderStrong
       ..strokeWidth = 1;
     if (beatSeconds > 0 && barSeconds > 0) {
       final beatsPerBar = (barSeconds / beatSeconds).round();
@@ -1202,7 +1203,7 @@ class _GridPainter extends CustomPainter {
           RRect.fromRectAndRadius(
               Rect.fromLTWH(px, py + 1, pw, kPrRowHeight - 2),
               const Radius.circular(2)),
-          Paint()..color = const Color(0xFF7FB2F0).withValues(alpha: 0.45));
+          Paint()..color = AppColors.accent.withValues(alpha: 0.45));
     }
 
     // Notes (pitch mapped to rows; black keys shaded). Quantized notes draw
@@ -1227,19 +1228,19 @@ class _GridPainter extends CustomPainter {
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1
-              ..color = const Color(0xFF5C6270));
+              ..color = AppColors.textFaint);
       }
       final rect = Rect.fromLTWH(left, top + 1, width, kPrRowHeight - 2);
       canvas.drawRRect(
           RRect.fromRectAndRadius(rect, const Radius.circular(2)),
-          Paint()..color = const Color(0xFF7FB2F0));
+          Paint()..color = AppColors.accent);
     }
 
     // Selection outline, following the drag preview when the note is moving.
     final selectionPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
-      ..color = const Color(0xFF4D9DF7);
+      ..color = AppColors.accent;
     for (final index in selectedNoteIndices) {
       if (index < 0 || index >= clip.notes.length) continue;
       final note = clip.notes[index];
@@ -1261,13 +1262,13 @@ class _GridPainter extends CustomPainter {
         canvas.drawRect(
             clipped,
             Paint()
-              ..color = const Color(0xFF4D9DF7).withValues(alpha: 0.12));
+              ..color = AppColors.accent.withValues(alpha: 0.12));
         canvas.drawRect(
             clipped,
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1
-              ..color = const Color(0xFF4D9DF7));
+              ..color = AppColors.accent);
       }
     }
   }
@@ -1301,7 +1302,7 @@ class _PrPlayheadPainter extends CustomPainter {
         Offset(x, 0),
         Offset(x, size.height),
         Paint()
-          ..color = const Color(0xFFE5484D)
+          ..color = AppColors.danger
           ..strokeWidth = 1.5);
   }
 

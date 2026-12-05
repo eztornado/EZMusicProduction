@@ -160,7 +160,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
     final controller = widget.controller;
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 14, 12, 12),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
       child: Row(
@@ -175,7 +175,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
                 color: AppColors.accent.withValues(alpha: 0.45),
               ),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.graphic_eq_rounded,
               color: AppColors.accent,
               size: 21,
@@ -189,7 +189,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
               children: [
                 Text(
                   l10n.performanceTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.text,
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -201,7 +201,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
                   l10n.performanceSubtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textDim,
                     fontSize: 10.5,
                   ),
@@ -235,7 +235,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
           children: [
             Text(
               l10n.performanceActions,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.text,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
@@ -248,7 +248,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
                 l10n.performanceActionHint,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textFaint,
                   fontSize: 9.5,
                 ),
@@ -304,7 +304,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
               child: tracks.isEmpty
                   ? Text(
                       l10n.performanceNoTrack,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textFaint,
                         fontSize: 11,
                       ),
@@ -313,7 +313,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
                       value: currentTrackId,
                       isExpanded: true,
                       underline: const SizedBox.shrink(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.text,
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -347,7 +347,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
               child: devices.isEmpty
                   ? Text(
                       l10n.performanceNoDevice,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textFaint,
                         fontSize: 11,
                       ),
@@ -356,7 +356,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
                       value: device?.key,
                       isExpanded: true,
                       underline: const SizedBox.shrink(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.text,
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -418,7 +418,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
             const SizedBox(width: 8),
             Text(
               l10n.performanceParamCount(paramCount),
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textFaint,
                 fontSize: 10,
               ),
@@ -446,12 +446,12 @@ class _PerformancePanelState extends State<_PerformancePanel> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.ads_click_rounded,
+          Icon(Icons.ads_click_rounded,
               size: 16, color: AppColors.accent),
           const SizedBox(width: 8),
           Text(
             '$hint $label',
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.text,
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
@@ -472,12 +472,12 @@ class _PerformancePanelState extends State<_PerformancePanel> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.piano_off_rounded,
+          Icon(Icons.piano_off_rounded,
               size: 40, color: AppColors.textFaint),
           const SizedBox(height: 10),
           Text(
             text,
-            style: const TextStyle(color: AppColors.textDim, fontSize: 12),
+            style: TextStyle(color: AppColors.textDim, fontSize: 12),
           ),
         ],
       ),
@@ -488,18 +488,18 @@ class _PerformancePanelState extends State<_PerformancePanel> {
     final l10n = context.l10n;
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 9, 18, 11),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.info_outline_rounded,
+          Icon(Icons.info_outline_rounded,
               size: 14, color: AppColors.textFaint),
           const SizedBox(width: 7),
           Expanded(
             child: Text(
               '${l10n.performanceHintCatch}  ${l10n.performanceHintLearn}',
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textFaint,
                 fontSize: 9.5,
               ),
@@ -508,7 +508,7 @@ class _PerformancePanelState extends State<_PerformancePanel> {
           if (controller.learnTarget != null)
             Text(
               l10n.performanceLearning,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.accent,
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
@@ -555,7 +555,7 @@ class _EncoderCard extends StatelessWidget {
                   '${l10n.performanceEncoder} ${control.index + 1}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textDim,
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
@@ -664,7 +664,7 @@ class _FaderCard extends StatelessWidget {
                   '${l10n.performanceFader} ${control.index + 1}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textDim,
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
@@ -832,7 +832,7 @@ class _ActionCard extends StatelessWidget {
                 child: InkWell(
                   onTap: () => controller.clearAction(binding),
                   borderRadius: BorderRadius.circular(5),
-                  child: const SizedBox(
+                  child: SizedBox(
                     width: 18,
                     height: 22,
                     child: Icon(
@@ -984,7 +984,7 @@ class _CcChip extends StatelessWidget {
       ),
       child: Text(
         cc < 0 ? '—' : 'CC $cc',
-        style: const TextStyle(
+        style: TextStyle(
           color: AppColors.textFaint,
           fontSize: 8.5,
           fontWeight: FontWeight.w600,
@@ -1054,7 +1054,7 @@ class _CatchBadge extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           color: AppColors.warning,
           fontSize: 7.5,
           fontWeight: FontWeight.w800,
@@ -1319,7 +1319,7 @@ class _Field extends StatelessWidget {
       children: [
         Text(
           label.toUpperCase(),
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textFaint,
             fontSize: 7.5,
             fontWeight: FontWeight.w700,
@@ -1437,7 +1437,7 @@ class _InputSelector extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 l10n.performanceNoInput,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textDim,
                   fontSize: 11,
                 ),
@@ -1516,7 +1516,7 @@ class _InputSelector extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 3),
-            const Icon(
+            Icon(
               Icons.expand_more_rounded,
               size: 14,
               color: AppColors.textFaint,
@@ -1565,7 +1565,7 @@ class _StatusChip extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textDim,
                 fontSize: 9.5,
                 fontWeight: FontWeight.w600,

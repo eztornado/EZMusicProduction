@@ -16,11 +16,12 @@ import '../ai/song_plan.dart';
 import '../debug/debug_log.dart';
 import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
+import 'design.dart';
 
-const Color _kDialogBg = Color(0xFF252830);
-const Color _kPanelBg = Color(0xFF1B1D22);
-const Color _kTextDim = Color(0xFF9BA1AE);
-const Color _kAccent = Color(0xFF4D9DF7);
+Color get _kDialogBg => AppColors.surfaceHigh;
+Color get _kPanelBg => AppColors.surface;
+Color get _kTextDim => AppColors.textDim;
+Color get _kAccent => AppColors.accent;
 const Color _kGreen = Color(0xFF4CC38A);
 
 /// Keeps the analyst's document compact and rejects truncated/non-JSON
@@ -510,7 +511,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
         children: [
           Row(
             children: [
-              const Icon(Icons.queue_music_rounded, size: 19, color: _kAccent),
+              Icon(Icons.queue_music_rounded, size: 19, color: _kAccent),
               const SizedBox(width: 8),
               Text(l.arrangerTitle, style: const TextStyle(fontSize: 15)),
             ],
@@ -519,7 +520,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
             padding: const EdgeInsets.only(left: 27, top: 2),
             child: Text(
               l.arrangerSubtitle,
-              style: const TextStyle(fontSize: 11, color: _kTextDim),
+              style: TextStyle(fontSize: 11, color: _kTextDim),
             ),
           ),
         ],
@@ -540,11 +541,11 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
                 decoration: InputDecoration(
                   labelText: l.arrangerBrief,
                   hintText: l.arrangerBriefHint,
-                  hintStyle: const TextStyle(
+                  hintStyle: TextStyle(
                     fontSize: 11,
-                    color: Color(0xFF6B7280),
+                    color: AppColors.textFaint,
                   ),
-                  labelStyle: const TextStyle(fontSize: 11, color: _kTextDim),
+                  labelStyle: TextStyle(fontSize: 11, color: _kTextDim),
                   isDense: true,
                   border: const OutlineInputBorder(),
                 ),
@@ -552,14 +553,14 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
               const SizedBox(height: 5),
               Text(
                 l.arrangerPrivacyHint,
-                style: const TextStyle(fontSize: 10, color: _kTextDim),
+                style: TextStyle(fontSize: 10, color: _kTextDim),
               ),
               const SizedBox(height: 12),
               Row(
                 children: [
                   Text(
                     l.arrangerBars,
-                    style: const TextStyle(fontSize: 11, color: _kTextDim),
+                    style: TextStyle(fontSize: 11, color: _kTextDim),
                   ),
                   const SizedBox(width: 10),
                   SegmentedButton<int>(
@@ -617,11 +618,11 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
                               _customBarsValue == null
                                   ? l.arrangerBarsInvalid
                                   : null,
-                          labelStyle: const TextStyle(
+                          labelStyle: TextStyle(
                             fontSize: 10,
                             color: _kTextDim,
                           ),
-                          helperStyle: const TextStyle(
+                          helperStyle: TextStyle(
                             fontSize: 9,
                             color: _kTextDim,
                           ),
@@ -646,7 +647,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.place_outlined,
                           size: 14,
                           color: _kTextDim,
@@ -656,7 +657,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
                           child: Text(
                             _startDescription(l),
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               color: _kTextDim,
                             ),
@@ -698,7 +699,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
                                 : _refining
                                 ? l.arrangerRefining
                                 : l.arrangerThinking,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: _kAccent,
                             ),
@@ -706,7 +707,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
                           const SizedBox(height: 2),
                           Text(
                             l.arrangerThinkingHint,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               color: _kTextDim,
                             ),
@@ -730,15 +731,15 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
                 Container(
                   padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
-                    color: const Color(0x33E5484D),
+                    color: AppColors.danger.withValues(alpha: 0.20),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0x66E5484D)),
+                    border: Border.all(color: AppColors.danger.withValues(alpha: 0.40)),
                   ),
                   child: Text(
                     _error!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
-                      color: Color(0xFFFF8A8D),
+                      color: AppColors.danger,
                     ),
                   ),
                 ),
@@ -797,7 +798,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
       decoration: BoxDecoration(
         color: _kPanelBg,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF30343D)),
+        border: Border.all(color: AppColors.borderStrong),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -805,7 +806,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.lightbulb_outline_rounded,
                 size: 15,
                 color: _kAccent,
@@ -826,7 +827,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
             const SizedBox(height: 4),
             Text(
               plan.summary,
-              style: const TextStyle(fontSize: 11, color: _kTextDim),
+              style: TextStyle(fontSize: 11, color: _kTextDim),
             ),
           ],
           const SizedBox(height: 7),
@@ -837,7 +838,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
               plan.clipCount,
               plan.noteCount,
             ),
-            style: const TextStyle(fontSize: 10, color: _kTextDim),
+            style: TextStyle(fontSize: 10, color: _kTextDim),
           ),
           const SizedBox(height: 8),
           ...plan.tracks.map(
@@ -849,7 +850,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
           const SizedBox(height: 2),
           Text(
             l.arrangerPreviewHint,
-            style: const TextStyle(fontSize: 10, color: _kTextDim),
+            style: TextStyle(fontSize: 10, color: _kTextDim),
           ),
           const SizedBox(height: 10),
           TextField(
@@ -860,11 +861,11 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
             decoration: InputDecoration(
               labelText: l.arrangerRefineHint,
               hintText: l.arrangerRefineDefault,
-              hintStyle: const TextStyle(
+              hintStyle: TextStyle(
                 fontSize: 10,
-                color: Color(0xFF6B7280),
+                color: AppColors.textFaint,
               ),
-              labelStyle: const TextStyle(fontSize: 10, color: _kTextDim),
+              labelStyle: TextStyle(fontSize: 10, color: _kTextDim),
               isDense: true,
               border: const OutlineInputBorder(),
             ),
@@ -894,7 +895,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFF22252B),
+        color: AppColors.surfaceAlt,
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -914,7 +915,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
                 ),
                 Text(
                   '$role · $instrument',
-                  style: const TextStyle(fontSize: 10, color: _kTextDim),
+                  style: TextStyle(fontSize: 10, color: _kTextDim),
                 ),
               ],
             ),
@@ -924,8 +925,8 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
             decoration: BoxDecoration(
               color:
                   track.reusesExisting
-                      ? const Color(0x264D9DF7)
-                      : const Color(0x264CC38A),
+                      ? AppColors.accent.withValues(alpha: 0.15)
+                      : AppColors.success.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(4),
             ),
             child: Text(
@@ -941,7 +942,7 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
           const SizedBox(width: 8),
           Text(
             l.arrangerTrackStats(track.clips.length, track.noteCount),
-            style: const TextStyle(fontSize: 10, color: _kTextDim),
+            style: TextStyle(fontSize: 10, color: _kTextDim),
           ),
         ],
       ),
@@ -956,18 +957,18 @@ class _SongArrangerBodyState extends State<_SongArrangerBody> {
     return Container(
       padding: const EdgeInsets.fromLTRB(9, 6, 6, 6),
       decoration: BoxDecoration(
-        color: const Color(0x26F5A623),
+        color: AppColors.warning.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0x55F5A623)),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
-          Icon(icon, size: 15, color: const Color(0xFFFFC46B)),
+          Icon(icon, size: 15, color: AppColors.warning),
           const SizedBox(width: 7),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(fontSize: 11, color: Color(0xFFFFD79A)),
+              style: TextStyle(fontSize: 11, color: AppColors.warning),
             ),
           ),
           if (action != null) action,

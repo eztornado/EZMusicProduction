@@ -85,13 +85,13 @@ class _DebugConsoleWindowState extends State<DebugConsoleWindow> {
           Container(
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.bgPanel,
               border: Border(bottom: BorderSide(color: AppColors.border)),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.terminal_rounded,
                   size: 16,
                   color: AppColors.accent,
@@ -99,7 +99,7 @@ class _DebugConsoleWindowState extends State<DebugConsoleWindow> {
                 const SizedBox(width: 8),
                 Text(
                   l.debugConsoleTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.text,
@@ -176,7 +176,7 @@ class _DebugConsoleWindowState extends State<DebugConsoleWindow> {
                           child: Text(
                             l.debugConsoleEmpty,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               color: AppColors.textFaint,
                             ),
@@ -190,7 +190,7 @@ class _DebugConsoleWindowState extends State<DebugConsoleWindow> {
                           padding: const EdgeInsets.all(12),
                           child: SelectableText(
                             _text,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontFamily: 'Menlo',
                               fontFamilyFallback: ['monospace'],
                               fontSize: 10.5,
@@ -205,7 +205,7 @@ class _DebugConsoleWindowState extends State<DebugConsoleWindow> {
           Container(
             height: 24,
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.bgPanel,
               border: Border(top: BorderSide(color: AppColors.border)),
             ),
@@ -215,7 +215,7 @@ class _DebugConsoleWindowState extends State<DebugConsoleWindow> {
                   child: Text(
                     DebugLog.file.path,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 9,
                       color: AppColors.textFaint,
                     ),
@@ -223,7 +223,7 @@ class _DebugConsoleWindowState extends State<DebugConsoleWindow> {
                 ),
                 Text(
                   '${(_size / 1024).toStringAsFixed(1)} KB',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 9,
                     color: AppColors.textFaint,
                   ),

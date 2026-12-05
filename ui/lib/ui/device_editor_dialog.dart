@@ -325,7 +325,7 @@ class _DeviceEditorBodyState extends State<DeviceEditorBody> {
               bypass == null ? null : (on) => _setValue(bypass, on ? 1.0 : 0.0),
           onClose: () => Navigator.of(context).pop(),
         ),
-        const Divider(height: 1, color: AppColors.border),
+        Divider(height: 1, color: AppColors.border),
         Expanded(
           child:
               _loading
@@ -337,7 +337,7 @@ class _DeviceEditorBodyState extends State<DeviceEditorBody> {
                     ),
                   )
                   : visible.isEmpty
-                  ? const Center(
+                  ? Center(
                     child: Text(
                       'This device has no editable parameters.',
                       style: TextStyle(color: AppColors.textDim, fontSize: 12),
@@ -379,17 +379,17 @@ class _DeviceEditorBodyState extends State<DeviceEditorBody> {
                     },
                   ),
         ),
-        const Divider(height: 1, color: AppColors.border),
+        Divider(height: 1, color: AppColors.border),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Row(
             children: [
-              const Icon(Icons.auto_awesome, size: 13, color: AppColors.accent),
+              Icon(Icons.auto_awesome, size: 13, color: AppColors.accent),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   'Drag a knob to edit · double-click to reset · changes apply instantly',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textFaint,
                     fontSize: 10,
                   ),
@@ -397,7 +397,7 @@ class _DeviceEditorBodyState extends State<DeviceEditorBody> {
               ),
               Text(
                 '${visible.length} parameters',
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textFaint,
                   fontSize: 10,
                 ),
@@ -439,7 +439,7 @@ class _Header extends StatelessWidget {
               color: AppColors.accentSoft,
               borderRadius: BorderRadius.circular(7),
             ),
-            child: const Icon(Icons.tune, size: 17, color: AppColors.accent),
+            child: Icon(Icons.tune, size: 17, color: AppColors.accent),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -450,7 +450,7 @@ class _Header extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppColors.text,
@@ -459,7 +459,7 @@ class _Header extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   '$count parameters · built-in device',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
                     color: AppColors.textFaint,
                   ),
@@ -488,7 +488,7 @@ class _Header extends StatelessWidget {
             ),
           IconButton(
             onPressed: onClose,
-            icon: const Icon(Icons.close, size: 17, color: AppColors.textDim),
+            icon: Icon(Icons.close, size: 17, color: AppColors.textDim),
           ),
         ],
       ),
@@ -549,7 +549,7 @@ class _KnobTile extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 9.5, color: AppColors.textDim),
+            style: TextStyle(fontSize: 9.5, color: AppColors.textDim),
           ),
           const SizedBox(height: 1),
           Text(
@@ -557,7 +557,7 @@ class _KnobTile extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w600,
               color: AppColors.text,
@@ -706,7 +706,7 @@ class _BoolTile extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 10, color: AppColors.textDim),
+            style: TextStyle(fontSize: 10, color: AppColors.textDim),
           ),
           const SizedBox(height: 4),
           Switch(
@@ -748,7 +748,7 @@ class _ChoiceTile extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: AppColors.text,
@@ -761,7 +761,7 @@ class _ChoiceTile extends StatelessWidget {
             param.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 9.5, color: AppColors.textDim),
+            style: TextStyle(fontSize: 9.5, color: AppColors.textDim),
           ),
           const SizedBox(height: 2),
           DecoratedBox(
@@ -777,8 +777,8 @@ class _ChoiceTile extends StatelessWidget {
                 isExpanded: true,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 dropdownColor: AppColors.surfaceHigh,
-                style: const TextStyle(fontSize: 10, color: AppColors.text),
-                icon: const Icon(
+                style: TextStyle(fontSize: 10, color: AppColors.text),
+                icon: Icon(
                   Icons.expand_more,
                   size: 14,
                   color: AppColors.textDim,

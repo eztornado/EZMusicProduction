@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../engine/project_snapshot.dart';
 import '../l10n/l10n.dart';
+import 'design.dart';
 
 class AddTrackResult {
   const AddTrackResult(this.name, this.colorIndex, this.type);
@@ -17,7 +18,7 @@ Future<AddTrackResult?> showAddTrackDialog(
   return showDialog<AddTrackResult>(
     context: context,
     builder: (_) => Dialog(
-      backgroundColor: const Color(0xFF252830),
+      backgroundColor: AppColors.surfaceHigh,
       child: _AddTrackBody(nextColorIndex: nextColorIndex),
     ),
   );
@@ -63,7 +64,7 @@ class _AddTrackBodyState extends State<_AddTrackBody> {
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
           const SizedBox(height: 16),
           Text(context.l10n.addTrackName,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF9BA1AE))),
+              style: TextStyle(fontSize: 12, color: AppColors.textDim)),
           TextField(
             controller: _name,
             autofocus: true,
@@ -71,7 +72,7 @@ class _AddTrackBodyState extends State<_AddTrackBody> {
           ),
           const SizedBox(height: 16),
           Text(context.l10n.addTrackColor,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF9BA1AE))),
+              style: TextStyle(fontSize: 12, color: AppColors.textDim)),
           const SizedBox(height: 6),
           Wrap(
             spacing: 6,
@@ -98,7 +99,7 @@ class _AddTrackBodyState extends State<_AddTrackBody> {
           ),
           const SizedBox(height: 16),
           Text(context.l10n.addTrackType,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF9BA1AE))),
+              style: TextStyle(fontSize: 12, color: AppColors.textDim)),
           const SizedBox(height: 6),
           Row(
             children: [
@@ -170,11 +171,11 @@ class _TypeButton extends StatelessWidget {
         height: 44,
         decoration: BoxDecoration(
           color: selected
-              ? const Color(0xFF4D9DF7).withValues(alpha: 0.18)
-              : const Color(0xFF2C303A),
+              ? AppColors.accent.withValues(alpha: 0.18)
+              : AppColors.surface,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-              color: selected ? const Color(0xFF4D9DF7) : const Color(0xFF3E4350),
+              color: selected ? AppColors.accent : AppColors.borderStrong,
               width: selected ? 2 : 1),
         ),
         child: Row(
@@ -183,16 +184,16 @@ class _TypeButton extends StatelessWidget {
             Icon(icon,
                 size: 18,
                 color: selected
-                    ? const Color(0xFF4D9DF7)
-                    : const Color(0xFF9BA1AE)),
+                    ? AppColors.accent
+                    : AppColors.textDim),
             const SizedBox(width: 8),
             Text(label,
                 style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: selected
-                        ? const Color(0xFFE9EBF0)
-                        : const Color(0xFF9BA1AE))),
+                        ? AppColors.text
+                        : AppColors.textDim)),
           ],
         ),
       ),

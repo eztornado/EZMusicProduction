@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
 import '../remote/remote_settings.dart';
+import 'design.dart';
 
 class RemoteControlPanel extends StatefulWidget {
   const RemoteControlPanel({super.key, required this.service});
@@ -170,7 +171,7 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
             Expanded(
               child: Text(
                 l10n.prefRemoteEnable,
-                style: const TextStyle(fontSize: 11, color: Color(0xFFE9EBF0)),
+                style: TextStyle(fontSize: 11, color: AppColors.text),
               ),
             ),
             Switch(value: running, onChanged: _setEnabled),
@@ -204,8 +205,8 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                 style: TextStyle(
                   fontSize: 11,
                   color: running
-                      ? const Color(0xFF3DD68C)
-                      : const Color(0xFF9BA1AE),
+                      ? AppColors.success
+                      : AppColors.textDim,
                 ),
               ),
             ),
@@ -217,12 +218,12 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
             '${l10n.prefRemoteAddress}: '
             'ws://${_host.isEmpty ? '<IP>' : _host}:'
             '${_service.remoteServerPort}',
-            style: const TextStyle(fontSize: 11, color: Color(0xFF9BA1AE)),
+            style: TextStyle(fontSize: 11, color: AppColors.textDim),
           ),
           const SizedBox(height: 8),
           Text(
             l10n.prefRemoteCode,
-            style: const TextStyle(fontSize: 10, color: Color(0xFF9BA1AE)),
+            style: TextStyle(fontSize: 10, color: AppColors.textDim),
           ),
           const SizedBox(height: 4),
           Row(
@@ -233,17 +234,17 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF16171B),
+                  color: AppColors.bgPanel,
                   borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: const Color(0xFF3E4350)),
+                  border: Border.all(color: AppColors.borderStrong),
                 ),
                 child: SelectableText(
                   _code.isEmpty ? '······' : _code,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     letterSpacing: 3,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFFE9EBF0),
+                    color: AppColors.text,
                   ),
                 ),
               ),
@@ -263,9 +264,9 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
               if (_clients > 0)
                 Text(
                   l10n.prefRemoteClients(_clients),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
-                    color: Color(0xFF3DD68C),
+                    color: AppColors.success,
                   ),
                 ),
             ],
@@ -274,19 +275,19 @@ class _RemoteControlPanelState extends State<RemoteControlPanel> {
         const SizedBox(height: 4),
         Text(
           l10n.prefRemoteHelp,
-          style: const TextStyle(fontSize: 9, color: Color(0xFF5C6270)),
+          style: TextStyle(fontSize: 9, color: AppColors.textFaint),
         ),
         const SizedBox(height: 2),
         Text(
           l10n.prefRemoteWarning,
-          style: const TextStyle(fontSize: 9, color: Color(0xFFF5A524)),
+          style: TextStyle(fontSize: 9, color: AppColors.warning),
         ),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               l10n.prefRemoteError(_error!),
-              style: const TextStyle(fontSize: 10, color: Color(0xFFF5A524)),
+              style: TextStyle(fontSize: 10, color: AppColors.warning),
             ),
           ),
       ],

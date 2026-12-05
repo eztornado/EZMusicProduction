@@ -8,10 +8,11 @@ import 'package:flutter/material.dart';
 import '../ai/ai_settings.dart';
 import '../ai/llm_client.dart';
 import '../l10n/l10n.dart';
+import '../ui/design.dart';
 
-const Color _kDialogBg = Color(0xFF252830);
-const Color _kTextDim = Color(0xFF9BA1AE);
-const Color _kAccent = Color(0xFF4D9DF7);
+Color get _kDialogBg => AppColors.surfaceHigh;
+Color get _kTextDim => AppColors.textDim;
+Color get _kAccent => AppColors.accent;
 
 Future<bool?> showAiSettingsDialog(BuildContext context) {
   return showDialog<bool>(
@@ -166,7 +167,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
       actionsPadding: const EdgeInsets.fromLTRB(12, 8, 20, 14),
       title: Row(
         children: [
-          const Icon(Icons.tune_rounded, size: 18, color: _kAccent),
+          Icon(Icons.tune_rounded, size: 18, color: _kAccent),
           const SizedBox(width: 8),
           Text(l.arrangerSettingsTitle, style: const TextStyle(fontSize: 15)),
         ],
@@ -180,7 +181,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
             children: [
               Text(
                 l.arrangerSettingsHint,
-                style: const TextStyle(fontSize: 11, color: _kTextDim),
+                style: TextStyle(fontSize: 11, color: _kTextDim),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -223,7 +224,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
                       AiSettings.hasKey
                           ? l.arrangerApiKeyPresent
                           : l.arrangerApiKeyMissing,
-                  helperStyle: const TextStyle(fontSize: 10, color: _kTextDim),
+                  helperStyle: TextStyle(fontSize: 10, color: _kTextDim),
                   suffixIcon: IconButton(
                     tooltip: _showKey ? l.arrangerHideKey : l.arrangerShowKey,
                     icon: Icon(
@@ -244,7 +245,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     l.arrangerLocalNoKey,
-                    style: const TextStyle(fontSize: 10, color: _kTextDim),
+                    style: TextStyle(fontSize: 10, color: _kTextDim),
                   ),
                 ),
               const SizedBox(height: 6),
@@ -262,7 +263,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
               const SizedBox(height: 4),
               Text(
                 '${l.arrangerTemperature} ${_temperature.toStringAsFixed(2)}',
-                style: const TextStyle(fontSize: 11, color: _kTextDim),
+                style: TextStyle(fontSize: 11, color: _kTextDim),
               ),
               Slider(
                 value: _temperature,
@@ -279,7 +280,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
               const SizedBox(height: 2),
               Text(
                 '${l.arrangerMaxTokens} $_maxTokens',
-                style: const TextStyle(fontSize: 11, color: _kTextDim),
+                style: TextStyle(fontSize: 11, color: _kTextDim),
               ),
               Slider(
                 value: _maxTokens.toDouble(),
@@ -296,7 +297,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
               const SizedBox(height: 2),
               Text(
                 '${l.arrangerTimeout} $_timeoutSeconds s',
-                style: const TextStyle(fontSize: 11, color: _kTextDim),
+                style: TextStyle(fontSize: 11, color: _kTextDim),
               ),
               Slider(
                 value: _timeoutSeconds.toDouble(),
@@ -312,7 +313,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
               ),
               Text(
                 l.arrangerTimeoutHint,
-                style: const TextStyle(fontSize: 10, color: _kTextDim),
+                style: TextStyle(fontSize: 10, color: _kTextDim),
               ),
               const SizedBox(height: 8),
               SwitchListTile(
@@ -331,7 +332,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
                 ),
                 subtitle: Text(
                   l.arrangerAnalyzeBriefHelp,
-                  style: const TextStyle(fontSize: 10, color: _kTextDim),
+                  style: TextStyle(fontSize: 10, color: _kTextDim),
                 ),
               ),
               SwitchListTile(
@@ -350,7 +351,7 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
                 ),
                 subtitle: Text(
                   l.arrangerAutoRepairHelp,
-                  style: const TextStyle(fontSize: 10, color: _kTextDim),
+                  style: TextStyle(fontSize: 10, color: _kTextDim),
                 ),
               ),
               if (_testMessage != null)
@@ -360,14 +361,14 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
                   decoration: BoxDecoration(
                     color:
                         _testOk
-                            ? const Color(0x334CC38A)
-                            : const Color(0x33E5484D),
+                            ? AppColors.success.withValues(alpha: 0.20)
+                            : AppColors.danger.withValues(alpha: 0.20),
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
                       color:
                           _testOk
-                              ? const Color(0x664CC38A)
-                              : const Color(0x66E5484D),
+                              ? AppColors.success.withValues(alpha: 0.40)
+                              : AppColors.danger.withValues(alpha: 0.40),
                     ),
                   ),
                   child: Row(
@@ -379,8 +380,8 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
                         size: 15,
                         color:
                             _testOk
-                                ? const Color(0xFF8BE0B4)
-                                : const Color(0xFFFF8A8D),
+                                ? AppColors.success
+                                : AppColors.danger,
                       ),
                       const SizedBox(width: 7),
                       Expanded(
@@ -390,8 +391,8 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
                             fontSize: 11,
                             color:
                                 _testOk
-                                    ? const Color(0xFF8BE0B4)
-                                    : const Color(0xFFFF8A8D),
+                                    ? AppColors.success
+                                    : AppColors.danger,
                           ),
                         ),
                       ),
@@ -403,22 +404,22 @@ class _AiSettingsBodyState extends State<_AiSettingsBody> {
                   margin: const EdgeInsets.only(top: 6),
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: const Color(0x33E5484D),
+                    color: AppColors.danger.withValues(alpha: 0.20),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0x66E5484D)),
+                    border: Border.all(color: AppColors.danger.withValues(alpha: 0.40)),
                   ),
                   child: Text(
                     _error!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
-                      color: Color(0xFFFF8A8D),
+                      color: AppColors.danger,
                     ),
                   ),
                 ),
               const SizedBox(height: 8),
               Text(
                 l.arrangerKeySecurity,
-                style: const TextStyle(fontSize: 10, color: _kTextDim),
+                style: TextStyle(fontSize: 10, color: _kTextDim),
               ),
             ],
           ),

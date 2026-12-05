@@ -1309,6 +1309,42 @@ abstract class AppLocalizations {
   /// **'Preferencias'**
   String get prefTitle;
 
+  /// No description provided for @prefSectionTheme.
+  ///
+  /// In es, this message translates to:
+  /// **'Tema'**
+  String get prefSectionTheme;
+
+  /// No description provided for @prefThemeHelp.
+  ///
+  /// In es, this message translates to:
+  /// **'Color de fondo y color principal de botones, faders y controles.'**
+  String get prefThemeHelp;
+
+  /// No description provided for @prefThemeRed.
+  ///
+  /// In es, this message translates to:
+  /// **'Rojo'**
+  String get prefThemeRed;
+
+  /// No description provided for @prefThemeBlue.
+  ///
+  /// In es, this message translates to:
+  /// **'Azul'**
+  String get prefThemeBlue;
+
+  /// No description provided for @prefThemeBlack.
+  ///
+  /// In es, this message translates to:
+  /// **'Negro'**
+  String get prefThemeBlack;
+
+  /// No description provided for @prefThemeWhite.
+  ///
+  /// In es, this message translates to:
+  /// **'Blanco'**
+  String get prefThemeWhite;
+
   /// No description provided for @prefSectionLanguage.
   ///
   /// In es, this message translates to:
@@ -2410,7 +2446,7 @@ abstract class AppLocalizations {
   /// No description provided for @prefInterfaceIntro.
   ///
   /// In es, this message translates to:
-  /// **'Idioma de la interfaz y opciones de desarrollo.'**
+  /// **'Tema, idioma de la interfaz y opciones de desarrollo.'**
   String get prefInterfaceIntro;
 
   /// No description provided for @prefShortcutsIntro.

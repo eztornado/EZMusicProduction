@@ -14,6 +14,7 @@ import '../engine/engine_service.dart';
 import '../l10n/l10n.dart';
 import 'app_alert.dart';
 import 'progress_dialog.dart';
+import 'design.dart';
 
 Future<void> showSaveAsDialog(BuildContext context, EngineService service) {
   final controller = TextEditingController(
@@ -27,7 +28,7 @@ Future<void> showSaveAsDialog(BuildContext context, EngineService service) {
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      backgroundColor: const Color(0xFF252830),
+      backgroundColor: AppColors.surfaceHigh,
       title: Text(context.l10n.projectSaveAs,
           style: const TextStyle(fontSize: 15)),
       content: TextField(
@@ -90,7 +91,7 @@ Future<void> showAboutAppDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      backgroundColor: const Color(0xFF252830),
+      backgroundColor: AppColors.surfaceHigh,
       title: Text(
         context.l10n.projectAppName,
         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
@@ -127,11 +128,11 @@ class AppAboutContent extends StatelessWidget {
           const SizedBox(height: 4),
         ],
         Text(context.l10n.projectVersion(kAppVersion),
-            style: const TextStyle(
-                fontSize: 12, color: Color(0xFFC7CBD4))),
+            style: TextStyle(
+                fontSize: 12, color: AppColors.textDim)),
         const SizedBox(height: 10),
         Text(context.l10n.projectAuthors,
-            style: const TextStyle(fontSize: 12, color: Color(0xFF9BA1AE))),
+            style: TextStyle(fontSize: 12, color: AppColors.textDim)),
         const SizedBox(height: 10),
         InkWell(
           onTap: () {
@@ -139,9 +140,9 @@ class AppAboutContent extends StatelessWidget {
           },
           child: Text(
             context.l10n.projectWeb,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 12,
-                color: Color(0xFF4D9DF7),
+                color: AppColors.accent,
                 decoration: TextDecoration.underline),
           ),
         ),

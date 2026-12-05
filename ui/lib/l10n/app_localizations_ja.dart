@@ -681,6 +681,24 @@ class AppLocalizationsJa extends AppLocalizations {
   String get prefTitle => '環境設定';
 
   @override
+  String get prefSectionTheme => 'テーマ';
+
+  @override
+  String get prefThemeHelp => '背景色と、ボタン・フェーダー・コントロールのメインカラー。';
+
+  @override
+  String get prefThemeRed => 'レッド';
+
+  @override
+  String get prefThemeBlue => 'ブルー';
+
+  @override
+  String get prefThemeBlack => 'ブラック';
+
+  @override
+  String get prefThemeWhite => 'ホワイト';
+
+  @override
   String get prefSectionLanguage => '言語';
 
   @override
@@ -1260,7 +1278,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get prefRemoteIntro => 'ローカルネットワーク上の別のデバイスから DAW を操作します。';
 
   @override
-  String get prefInterfaceIntro => 'インターフェースの言語と開発向けオプション。';
+  String get prefInterfaceIntro => 'テーマ、インターフェースの言語、開発向けオプション。';
 
   @override
   String get prefShortcutsIntro => 'アプリのキーボードショートカットを確認・変更します。';

@@ -12,13 +12,14 @@ import '../l10n/l10n.dart';
 import 'plugin_picker_dialog.dart' show showPluginPickerDialog;
 import 'device_editor_dialog.dart'
     show showDeviceEditorDialog, editTrackInstrument;
+import 'design.dart';
 
 Future<void> showChannelSettingsDialog(
     BuildContext context, EngineService service, int trackId) {
   return showDialog<void>(
     context: context,
     builder: (context) => Dialog(
-      backgroundColor: const Color(0xFF252830),
+      backgroundColor: AppColors.surfaceHigh,
       child: SizedBox(
         width: 380,
         child: ChannelSettingsBody(service: service, trackId: trackId),
@@ -70,7 +71,7 @@ class _ChannelSettingsBodyState extends State<ChannelSettingsBody> {
       return Padding(
         padding: const EdgeInsets.all(20),
         child: Text(context.l10n.channelUnavailable,
-            style: const TextStyle(color: Color(0xFF9BA1AE))),
+            style: TextStyle(color: AppColors.textDim)),
       );
     }
     final track = found;
@@ -82,7 +83,7 @@ class _ChannelSettingsBodyState extends State<ChannelSettingsBody> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            const Icon(Icons.tune, size: 15, color: Color(0xFF4D9DF7)),
+            Icon(Icons.tune, size: 15, color: AppColors.accent),
             const SizedBox(width: 6),
             Expanded(
               child: Text(context.l10n.channelTitle(track.name),
@@ -92,7 +93,7 @@ class _ChannelSettingsBodyState extends State<ChannelSettingsBody> {
             IconButton(
               visualDensity: VisualDensity.compact,
               icon:
-                  const Icon(Icons.close, size: 16, color: Color(0xFF9BA1AE)),
+                  Icon(Icons.close, size: 16, color: AppColors.textDim),
               onPressed: () => Navigator.pop(context),
             ),
           ]),
@@ -100,10 +101,10 @@ class _ChannelSettingsBodyState extends State<ChannelSettingsBody> {
 
           if (track.type == 1) ...[
             Text(context.l10n.channelInstrumentSection,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 9,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF5C6270))),
+                    color: AppColors.textFaint)),
             const SizedBox(height: 4),
             _SlotRow(
               indexLabel: 'I',
@@ -133,10 +134,10 @@ class _ChannelSettingsBodyState extends State<ChannelSettingsBody> {
           ],
 
           Text(context.l10n.channelInsertsSection,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF5C6270))),
+                  color: AppColors.textFaint)),
           const SizedBox(height: 4),
           for (var i = 0; i < track.fxNames.length; i++)
             Padding(
@@ -173,20 +174,20 @@ class _ChannelSettingsBodyState extends State<ChannelSettingsBody> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 6),
               decoration: BoxDecoration(
-                color: const Color(0xFF4D9DF7).withValues(alpha: 0.12),
+                color: AppColors.accent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: const Color(0xFF4D9DF7), width: 1),
+                border: Border.all(color: AppColors.accent, width: 1),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.add, size: 14, color: Color(0xFF4D9DF7)),
+                  Icon(Icons.add, size: 14, color: AppColors.accent),
                   const SizedBox(width: 4),
                   Text(context.l10n.channelAddFx,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF4D9DF7))),
+                          color: AppColors.accent)),
                 ],
               ),
             ),
@@ -219,18 +220,18 @@ class _SlotRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: const Color(0xFF2C303A),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: const Color(0xFF3E4350)),
+        border: Border.all(color: AppColors.borderStrong),
       ),
       child: Row(children: [
         SizedBox(
           width: 16,
           child: Text(indexLabel,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF5C6270))),
+                  color: AppColors.textFaint)),
         ),
         Expanded(
           child: Text(name,
@@ -238,7 +239,7 @@ class _SlotRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                   fontSize: 12,
-                  color: bypassed ? Colors.white24 : const Color(0xFFE9EBF0),
+                  color: bypassed ? AppColors.textFaint.withValues(alpha: 0.55) : AppColors.text,
                   decoration:
                       bypassed ? TextDecoration.lineThrough : null)),
         ),
@@ -247,19 +248,19 @@ class _SlotRow extends StatelessWidget {
           tooltip: context.l10n.channelBypass,
           icon: Icon(Icons.power_settings_new,
               size: 15,
-              color: bypassed ? const Color(0xFF5C6270) : const Color(0xFF3DD68C)),
+              color: bypassed ? AppColors.textFaint : AppColors.success),
           onPressed: onToggleBypass,
         ),
         IconButton(
           visualDensity: VisualDensity.compact,
           tooltip: context.l10n.channelEditPlugin,
-          icon: const Icon(Icons.settings, size: 15, color: Color(0xFF9BA1AE)),
+          icon: Icon(Icons.settings, size: 15, color: AppColors.textDim),
           onPressed: onEdit,
         ),
         IconButton(
           visualDensity: VisualDensity.compact,
           tooltip: context.l10n.channelRemove,
-          icon: const Icon(Icons.close, size: 15, color: Color(0xFF9BA1AE)),
+          icon: Icon(Icons.close, size: 15, color: AppColors.textDim),
           onPressed: onRemove,
         ),
       ]),
