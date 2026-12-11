@@ -1,0 +1,490 @@
+// The composition planner: turns an Intent (+ project state, + options that
+// later carry corpus retrieval and learned preferences) into a concrete
+// musical decision sheet — key, tempo, form, harmonic plan, orchestration —
+// that the generators then fill note by note.
+library;
+
+import '../knowledge/instruments.dart';
+import '../knowledge/styles.dart';
+import '../knowledge/theory.dart';
+import '../world/project_state.dart';
+import 'intent.dart';
+import 'rng.dart';
+
+/// Knobs the caller (UI, corpus retrieval, learning) can set before
+/// planning. All optional; defaults come from style knowledge.
+class CompositionOptions {
+  const CompositionOptions({
+    this.seed,
+    this.forceStyleId,
+    this.forceFormId,
+    this.forceProgressionRoman,
+    this.forceTempo,
+    this.preferMinor,
+    this.densityBias = 0,
+    this.allowedStyles,
+  });
+
+  /// Deterministic seed; null derives one from the prompt.
+  final int? seed;
+
+  final String? forceStyleId;
+  final String? forceFormId;
+  final String? forceProgressionRoman;
+  final double? forceTempo;
+  final bool? preferMinor;
+
+  /// -1 sparse … +1 dense; later set by learned preferences.
+  final double densityBias;
+
+  /// Restriction set (used by tests and by the UI style picker).
+  final List<String>? allowedStyles;
+}
+
+/// One bar-level decision of the harmonic plan.
+class HarmonicBar {
+  const HarmonicBar(this.bar, this.chord, this.sectionIndex);
+  final int bar;
+  final Chord chord;
+  final int sectionIndex;
+}
+
+class PlannedSection {
+  const PlannedSection({
+    required this.section,
+    required this.startBar,
+    required this.bars,
+    required this.intensity,
+    required this.roles,
+    required this.chords,
+  });
+  final SectionPlan section;
+  final int startBar;
+  final int bars;
+  final double intensity;
+  final List<InstrumentRole> roles;
+  final List<Chord> chords; // one per bar
+
+  double get startBeat => startBar * 4.0;
+  double get lengthBeats => bars * 4.0;
+}
+
+/// The full decision sheet.
+class CompositionPlan {
+  const CompositionPlan({
+    required this.intent,
+    required this.style,
+    required this.key,
+    required this.tempoBpm,
+    required this.form,
+    required this.sections,
+    required this.harmonicBars,
+    required this.casting,
+    required this.swing,
+    required this.humanize,
+    required this.bars,
+  });
+
+  final Intent intent;
+  final StyleDef style;
+  final Key key;
+  final double tempoBpm;
+  final FormTemplate form;
+  final List<PlannedSection> sections;
+  final List<HarmonicBar> harmonicBars;
+  final Map<InstrumentRole, ResolvedInstrument> casting;
+  final double swing;
+  final double humanize;
+  final int bars;
+
+  int get totalBars => sections.fold(0, (sum, s) => sum + s.bars);
+
+  Chord chordAtBar(int bar) {
+    final entry = harmonicBars.where((h) => h.bar == bar).toList();
+    return entry.isNotEmpty ? entry.first.chord : harmonicBars.last.chord;
+  }
+
+  PlannedSection? sectionAtBar(int bar) {
+    for (final s in sections) {
+      if (bar >= s.startBar && bar < s.startBar + s.bars) return s;
+    }
+    return null;
+  }
+}
+
+/// Plans the composition. Pure and deterministic: same inputs + options
+/// (including seed) always yield the same sheet.
+CompositionPlan planComposition(
+  Intent intent,
+  ProjectState project,
+  CompositionOptions options,
+) {
+  final style = options.forceStyleId != null
+      ? (styleById(options.forceStyleId!) ?? intent.style)
+      : intent.style;
+  final rng = Rng(options.seed ?? Rng.seedFromString(intent.prompt ?? style.id));
+
+  // ---- key -------------------------------------------------------------
+  final key = _decideKey(intent, project, style, options, rng);
+
+  // ---- tempo -----------------------------------------------------------
+  final tempo = _decideTempo(intent, project, style, options);
+
+  // ---- form ------------------------------------------------------------
+  final barsTarget = intent.barsHint ??
+      (project.hasMaterial
+          ? ((project.lastMaterialBeat / 4).ceil() * 2)
+          : 0);
+  final form = _decideForm(style, intent, options, barsTarget, rng);
+
+  // ---- harmonic plan ---------------------------------------------------
+  final progression = _decideProgression(style, intent, options, key, rng);
+
+  // ---- sections --------------------------------------------------------
+  final sections = <PlannedSection>[];
+  final harmonicBars = <HarmonicBar>[];
+  var bar = 0;
+  for (var si = 0; si < form.sections.length; si++) {
+    final section = form.sections[si];
+    final intensity = (section.intensity + intent.energyBias * 0.15).clamp(0.05, 1.0);
+    final roles = _rolesForSection(style, intent, intensity);
+    final chords = <Chord>[];
+    for (var b = 0; b < section.bars; b++) {
+      // Chord rotation: repeat the progression across the section's bars.
+      final chord = progression[(b + si * 2) % progression.length];
+      chords.add(chord);
+      harmonicBars.add(HarmonicBar(bar + b, chord, si));
+    }
+    sections.add(PlannedSection(
+      section: section,
+      startBar: bar,
+      bars: section.bars,
+      intensity: intensity,
+      roles: roles,
+      chords: chords,
+    ));
+    bar += section.bars;
+  }
+
+  // ---- casting ---------------------------------------------------------
+  final casting = _castInstruments(style, project, intent, sections);
+
+  return CompositionPlan(
+    intent: intent,
+    style: style,
+    key: key,
+    tempoBpm: tempo,
+    form: form,
+    sections: sections,
+    harmonicBars: harmonicBars,
+    casting: casting,
+    swing: style.swing,
+    humanize: style.humanize,
+    bars: bar,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// decisions
+// ---------------------------------------------------------------------------
+
+Key _decideKey(
+  Intent intent,
+  ProjectState project,
+  StyleDef style,
+  CompositionOptions options,
+  Rng rng,
+) {
+  // 1. Explicit in the prompt wins.
+  if (intent.keyHint != null) return intent.keyHint!;
+  // 2. The project key is kept when material exists.
+  if (project.key != null && project.hasMaterial) return project.key!;
+  // 3. Style preference with energy bias: happy bias -> major, sad -> minor.
+  final preferMinor = options.preferMinor ??
+      (intent.energyBias < -0.2
+          ? true
+          : intent.energyBias > 0.2
+              ? false
+              : style.preferMinor);
+  final minorModes = style.modes.where(_isMinorMode).toList();
+  final majorModes = style.modes.where((m) => !_isMinorMode(m)).toList();
+  final mode = preferMinor
+      ? (minorModes.isNotEmpty ? minorModes.first : ScaleMode.naturalMinor)
+      : (majorModes.isNotEmpty ? majorModes.first : ScaleMode.major);
+  // Tonic: stable per style (A minor-ish territory keeps EZ instruments comfy).
+  const tonics = [9, 2, 4, 7, 0];
+  return Key(tonics[rng.nextInt(tonics.length)], mode);
+}
+
+bool _isMinorMode(ScaleMode mode) => switch (mode) {
+      ScaleMode.major ||
+      ScaleMode.lydian ||
+      ScaleMode.mixolydian ||
+      ScaleMode.pentatonicMajor => false,
+      _ => true,
+    };
+
+double _decideTempo(Intent intent, ProjectState project, StyleDef style, CompositionOptions options) {
+  // 1. Project tempo is authoritative when there is material.
+  if (project.hasMaterial) return project.tempoBpm;
+  // 2. Explicit request.
+  if (intent.tempoHint != null) {
+    return intent.tempoHint!.clamp(style.tempo.min, style.tempo.max);
+  }
+  if (options.forceTempo != null) {
+    return options.forceTempo!.clamp(style.tempo.min, style.tempo.max);
+  }
+  // 3. Energy nudges inside the style range.
+  final range = style.tempo.max - style.tempo.min;
+  final bias = intent.energyBias.clamp(-1, 1) * 0.25;
+  return (style.tempo.preferred + range * bias).clamp(style.tempo.min, style.tempo.max);
+}
+
+FormTemplate _decideForm(
+  StyleDef style,
+  Intent intent,
+  CompositionOptions options,
+  int barsTarget,
+  Rng rng,
+) {
+  var forms = style.forms;
+  if (options.forceFormId != null) {
+    final forced = forms.where((f) => f.id == options.forceFormId).toList();
+    if (forced.isNotEmpty) return forced.first;
+  }
+  // Structure hints filter: a prompt asking for a bridge prefers forms
+  // containing one; a prompt asking only for an intro keeps it short.
+  if (intent.structureHints.contains('bridge') || intent.structureHints.contains('climax')) {
+    final withBridge = forms.where((f) => f.sections.any((s) => s.kind == 'bridge' || s.kind == 'climax')).toList();
+    if (withBridge.isNotEmpty) forms = withBridge;
+  }
+  // A bars target filters forms close to the requested length.
+  if (barsTarget > 0) {
+    final sorted = List<FormTemplate>.of(forms)
+      ..sort((a, b) => (a.totalBars - barsTarget).abs().compareTo((b.totalBars - barsTarget).abs()));
+    // Only accept the closest form if it isn't wildly off (within 2x).
+    final best = sorted.first;
+    if (best.totalBars <= barsTarget * 2 || barsTarget >= best.totalBars) {
+      return best;
+    }
+  }
+  return rng.pickWeighted(forms, (_) => 1) ?? forms.first;
+}
+
+List<Chord> _decideProgression(
+  StyleDef style,
+  Intent intent,
+  CompositionOptions options,
+  Key key,
+  Rng rng,
+) {
+  if (options.forceProgressionRoman != null) {
+    final chords = parseProgression(options.forceProgressionRoman!, key);
+    if (chords.isNotEmpty) return chords;
+  }
+  final optionsList = List<ProgressionOption>.of(style.progressions);
+  final chosen = rng.pickWeighted(optionsList, (p) => p.weight) ?? style.progressions.first;
+  final chords = parseProgression(chosen.roman, key);
+  return chords.isNotEmpty ? chords : parseProgression(style.progressions.first.roman, key);
+}
+
+List<InstrumentRole> _rolesForSection(StyleDef style, Intent intent, double intensity) {
+  final roles = <InstrumentRole>[];
+  for (final range in style.rolePlan) {
+    if (intensity < range.minIntensity || intensity > range.maxIntensity) continue;
+    if (intent.excludedRoles.contains(range.role)) continue;
+    roles.add(range.role);
+  }
+  // Explicit requests always enter.
+  for (final role in intent.requestedRoles) {
+    if (!roles.contains(role)) roles.add(role);
+  }
+  return roles;
+}
+
+Map<InstrumentRole, ResolvedInstrument> _castInstruments(
+  StyleDef style,
+  ProjectState project,
+  Intent intent,
+  List<PlannedSection> sections,
+) {
+  final roles = <InstrumentRole>{};
+  for (final section in sections) {
+    roles.addAll(section.roles);
+  }
+  final casting = <InstrumentRole, ResolvedInstrument>{};
+  for (final role in roles) {
+    final resolved = pickInstrument(project.catalog, role, styleId: style.id,
+        preferredGmProgram: style.fallbackGm[role]);
+    if (resolved != null) casting[role] = resolved;
+  }
+  return casting;
+}
+
+/// Plans a continuation: keeps the project's key and tempo, skips intro
+/// sections, and places new sections after the existing material.
+CompositionPlan planContinuation(
+  Intent intent,
+  ProjectState project,
+  CompositionOptions options,
+) {
+  final style = options.forceStyleId != null
+      ? (styleById(options.forceStyleId!) ?? intent.style)
+      : intent.style;
+  final rng = Rng(options.seed ?? Rng.seedFromString('${intent.prompt ?? style.id}-continue'));
+  final key = project.key ?? _decideKey(intent, project, style, options, rng);
+  final tempo = project.tempoBpm;
+
+  final continuationForms = style.forms
+      .map((f) => FormTemplate(
+            f.id,
+            f.sections.where((s) => s.kind != 'intro').toList(),
+          ))
+      .where((f) => f.sections.isNotEmpty)
+      .toList();
+  final form = continuationForms.isNotEmpty ? continuationForms.first : style.forms.first;
+
+  final startBar = (project.lastMaterialBeat / 4).ceil();
+  final progression = _decideProgression(style, intent, options, key, rng);
+
+  final sections = <PlannedSection>[];
+  final harmonicBars = <HarmonicBar>[];
+  var bar = startBar;
+  for (var si = 0; si < form.sections.length; si++) {
+    final section = form.sections[si];
+    final intensity = (section.intensity + intent.energyBias * 0.15).clamp(0.05, 1.0);
+    final roles = _rolesForSection(style, intent, intensity);
+    final chords = <Chord>[];
+    for (var b = 0; b < section.bars; b++) {
+      final chord = progression[(b + si * 2) % progression.length];
+      chords.add(chord);
+      harmonicBars.add(HarmonicBar(bar + b, chord, si));
+    }
+    sections.add(PlannedSection(
+      section: section,
+      startBar: bar,
+      bars: section.bars,
+      intensity: intensity,
+      roles: roles,
+      chords: chords,
+    ));
+    bar += section.bars;
+  }
+
+  final casting = _castInstruments(style, project, intent, sections);
+  return CompositionPlan(
+    intent: intent,
+    style: style,
+    key: key,
+    tempoBpm: tempo,
+    form: form,
+    sections: sections,
+    harmonicBars: harmonicBars,
+    casting: casting,
+    swing: style.swing,
+    humanize: style.humanize,
+    bars: bar,
+  );
+}
+
+/// Plans a complement: layers the missing roles ON TOP of the existing
+/// span (same bars, same harmony) without touching what is there.
+CompositionPlan planComplement(
+  Intent intent,
+  ProjectState project,
+  CompositionOptions options,
+) {
+  final style = options.forceStyleId != null
+      ? (styleById(options.forceStyleId!) ?? intent.style)
+      : intent.style;
+  final rng = Rng(options.seed ?? Rng.seedFromString('${intent.prompt ?? style.id}-complement'));
+  final key = project.key ?? _decideKey(intent, project, style, options, rng);
+
+  // Existing harmony wins: use the project's chord spans, else a style loop.
+  final existingChords = project.chordSpans.isNotEmpty
+      ? project.chordSpans.map((s) => s.chord).toList()
+      : _decideProgression(style, intent, options, key, rng);
+
+  // Roles already present in the project are not duplicated.
+  final presentRoles = <InstrumentRole>{};
+  for (final track in project.tracks) {
+    if (!track.isMidi) continue;
+    final resolved = resolveInstrumentToken(
+      track.instrument.isNotEmpty ? track.instrument : track.name,
+    );
+    if (resolved != null) presentRoles.add(resolved.profile.role);
+    if (track.role.isNotEmpty) {
+      final byToken = _roleFromToken(track.role);
+      if (byToken != null) presentRoles.add(byToken);
+    }
+  }
+
+  // One layered section over the existing span (or 8 fresh bars).
+  final startBar = 0;
+  final bars = project.lastMaterialBeat > 0
+      ? (project.lastMaterialBeat / 4).ceil().clamp(4, 64)
+      : 8;
+  final intensity = 0.8;
+  final roles = _rolesForSection(style, intent, intensity)
+      .where((r) => !presentRoles.contains(r))
+      .toList();
+  if (roles.isEmpty) roles.addAll([InstrumentRole.pad, InstrumentRole.texture]);
+
+  final chords = <Chord>[];
+  final harmonicBars = <HarmonicBar>[];
+  for (var b = 0; b < bars; b++) {
+    final chord = existingChords[b % existingChords.length];
+    chords.add(chord);
+    harmonicBars.add(HarmonicBar(startBar + b, chord, 0));
+  }
+  final section = PlannedSection(
+    section: const SectionPlan('chorus', 8, 0.8),
+    startBar: startBar,
+    bars: bars,
+    intensity: intensity,
+    roles: roles,
+    chords: chords,
+  );
+
+  final casting = _castInstruments(style, project, intent, [section]);
+  return CompositionPlan(
+    intent: intent,
+    style: style,
+    key: key,
+    tempoBpm: project.tempoBpm,
+    form: FormTemplate('complement', [section.section]),
+    sections: [section],
+    harmonicBars: harmonicBars,
+    casting: casting,
+    swing: style.swing,
+    humanize: style.humanize,
+    bars: startBar + bars,
+  );
+}
+
+InstrumentRole? _roleFromToken(String token) => switch (token) {
+      'drums' => InstrumentRole.drums,
+      'bass' => InstrumentRole.bass,
+      'chords' => InstrumentRole.chords,
+      'melody' => InstrumentRole.melody,
+      'pad' => InstrumentRole.pad,
+      'arp' => InstrumentRole.arp,
+      'texture' => InstrumentRole.texture,
+      'fx' => InstrumentRole.fx,
+      'strings' => InstrumentRole.strings,
+      'brass' => InstrumentRole.brass,
+      'woodwinds' => InstrumentRole.woodwinds,
+      'percussion' => InstrumentRole.percussion,
+      _ => null,
+    };
+
+/// Section kinds that should start with a crash and end with a fill.
+bool sectionStartsWithCrash(String kind) => switch (kind) {
+      'chorus' || 'hook' || 'drop' || 'climax' => true,
+      _ => false,
+    };
+
+bool sectionEndsWithFill(String kind) => switch (kind) {
+      'intro' || 'breakdown' || 'outro' => false,
+      _ => true,
+    };
