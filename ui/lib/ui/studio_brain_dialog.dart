@@ -45,6 +45,7 @@ class _StudioBrainBodyState extends State<_StudioBrainBody> {
   late final BrainService _brainService =
       BrainService.instance(widget.service.engine);
   late final TextEditingController _prompt = TextEditingController();
+  late String _statsText = _brainService.statsText();
 
   BrainTask _task = BrainTask.compose;
   String? _styleId; // null = leave it to the intent
@@ -133,7 +134,7 @@ class _StudioBrainBodyState extends State<_StudioBrainBody> {
     final result = _result;
     if (result == null) return;
     _brainService.recordFeedback(result, accepted);
-    setState(() {});
+    setState(() => _statsText = _brainService.statsText());
   }
 
   @override
@@ -210,7 +211,7 @@ class _StudioBrainBodyState extends State<_StudioBrainBody> {
           ),
         ),
         Text(
-          _brainService.statsText(),
+          _statsText,
           style: TextStyle(fontSize: 11, color: AppColors.textDim),
         ),
       ],

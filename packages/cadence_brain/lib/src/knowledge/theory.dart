@@ -586,7 +586,7 @@ List<int> voiceChord(
     final anchor = previous != null && v < previous.length
         ? previous[v]
         : lowMidi + 12 + v * 4;
-    var best = anchor;
+    var best = -1;
     var bestDist = 1 << 30;
     for (final pc in pcs) {
       for (var octave = (lowMidi - pc) ~/ 12 - 1; octave <= (highMidi - pc) ~/ 12 + 1; octave++) {
@@ -600,8 +600,23 @@ List<int> voiceChord(
         }
       }
     }
-    // All candidates used (pathological): keep the anchor-free fallback.
-    if (out.contains(best)) best = anchor.clamp(lowMidi, highMidi).toInt();
+    if (best < 0) {
+      // All candidates used (e.g. a 2-pitch power chord with 3 voices):
+      // reuse the nearest chord tone rather than emitting a foreign pitch.
+      best = lowMidi;
+      var reuseDist = 1 << 30;
+      for (final pc in pcs) {
+        for (var octave = (lowMidi - pc) ~/ 12 - 1; octave <= (highMidi - pc) ~/ 12 + 1; octave++) {
+          final cand = pc + 12 * octave;
+          if (cand < lowMidi || cand > highMidi) continue;
+          final dist = (cand - anchor).abs();
+          if (dist < reuseDist) {
+            reuseDist = dist;
+            best = cand;
+          }
+        }
+      }
+    }
     out.add(best);
   }
   if (rootInBass) {
@@ -638,8 +653,14 @@ List<int> voiceChord(
     } else {
       // Insert a new root below the current lowest voice (rare edge case:
       // no root octave fits under the second voice inside the range).
+      // Stay inside the caller's window (the caller derives lowMidi from
+      // the instrument's comfortable register): at most one octave below
+      // the floor, never out of range or below MIDI 0.
       final nearest = foldPitchToRegister(rootPc, lowMidi, highMidi);
-      out.insert(0, nearest >= out.first ? nearest - 12 : nearest);
+      var below = nearest >= out.first ? nearest - 12 : nearest;
+      final floor = lowMidi - 12 < 0 ? 0 : lowMidi - 12;
+      if (below < floor) below = floor;
+      out.insert(0, below);
     }
   }
   out.sort();

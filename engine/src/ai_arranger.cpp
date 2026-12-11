@@ -387,6 +387,18 @@ bool parseArrangementPlan(const juce::String& json, ArrangementPlan& out,
         out.tracks.push_back(std::move(track));
     }
 
+    // Optional clean-up pass, applied inside the SAME undo entry: erase the
+    // MIDI clips of these tracks (fix mode replaces their content).
+    if (const auto* clearArray = property(root, "clear_tracks").getArray())
+    {
+        for (const auto& value : *clearArray)
+        {
+            int trackId = -1;
+            if (integerValue(value, trackId) && trackId > 0)
+                out.clearTracks.push_back(static_cast<juce::int64>(trackId));
+        }
+    }
+
     out.totalNotes = totalNotes;
     return true;
 }

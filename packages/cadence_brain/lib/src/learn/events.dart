@@ -25,14 +25,18 @@ class BrainEvent {
         ...payload,
       };
 
-  static BrainEvent fromJson(Map<String, dynamic> json) => BrainEvent(
-        timestamp: DateTime.tryParse(json['ts'] as String? ?? '') ?? DateTime.now(),
-        type: BrainEventType.values.firstWhere(
-          (t) => t.name == json['type'],
-          orElse: () => BrainEventType.generation,
-        ),
-        payload: Map<String, dynamic>.of(json)..remove('ts')..remove('type'),
-      );
+  static BrainEvent fromJson(Map<String, dynamic> json) {
+    final rawTs = json['ts'];
+    return BrainEvent(
+      timestamp:
+          rawTs is String ? (DateTime.tryParse(rawTs) ?? DateTime.now()) : DateTime.now(),
+      type: BrainEventType.values.firstWhere(
+        (t) => t.name == json['type'],
+        orElse: () => BrainEventType.generation,
+      ),
+      payload: Map<String, dynamic>.of(json)..remove('ts')..remove('type'),
+    );
+  }
 }
 
 /// Append-only store backed by `<dir>/events.jsonl`.
@@ -64,6 +68,10 @@ class EventStore {
         events.add(BrainEvent.fromJson(jsonDecode(line) as Map<String, dynamic>));
       } on FormatException {
         // Skip corrupted lines; the store stays usable.
+      } on TypeError {
+        // Valid JSON with wrong field types: skip too.
+      } catch (_) {
+        // Anything else malformed: skip.
       }
     }
     return events;
@@ -99,17 +107,20 @@ class EventStore {
 
   /// Convenience: record the user's verdict on a generation.
   /// [outcome]: accepted | rejected | partial. [editedRoles] lists roles the
-  /// user modified afterwards.
+  /// user modified afterwards. [patternIds] carries the grooves the plan
+  /// used, so groove preferences get reinforced/penalized on replay.
   void recordOutcome({
     required String planId,
     required String outcome,
     List<String> editedRoles = const [],
+    List<String> patternIds = const [],
     String? comment,
   }) =>
       append(BrainEventType.outcome, {
         'planId': planId,
         'outcome': outcome,
         if (editedRoles.isNotEmpty) 'editedRoles': editedRoles,
+        if (patternIds.isNotEmpty) 'patternIds': patternIds,
         if (comment != null) 'comment': comment,
       });
 }

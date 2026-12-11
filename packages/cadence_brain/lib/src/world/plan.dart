@@ -206,8 +206,13 @@ class PlanTrack {
 }
 
 class ArrangementPlan {
-  ArrangementPlan({this.title = '', this.summary = '', List<PlanTrack>? tracks})
-      : tracks = tracks ?? [];
+  ArrangementPlan({
+    this.title = '',
+    this.summary = '',
+    List<PlanTrack>? tracks,
+    List<int>? clearTracks,
+  })  : tracks = tracks ?? [],
+        clearTracks = clearTracks ?? [];
 
   factory ArrangementPlan.fromJson(Map<String, dynamic> json) {
     // Accept the nesting variants the engine accepts.
@@ -234,6 +239,13 @@ class ArrangementPlan {
         plan.tracks.add(PlanTrack.fromJson(t.cast<String, dynamic>(), plan.tracks.length, errors: errors));
       }
     }
+    final clear = root['clear_tracks'];
+    if (clear is List) {
+      for (final id in clear) {
+        final trackId = (id as num?)?.toInt() ?? -1;
+        if (trackId > 0) plan.clearTracks.add(trackId);
+      }
+    }
     plan.parseErrors.addAll(errors);
     return plan;
   }
@@ -241,6 +253,10 @@ class ArrangementPlan {
   String title;
   String summary;
   List<PlanTrack> tracks;
+
+  /// Track ids whose MIDI clips the engine erases in the SAME undo entry
+  /// (fix mode replaces their content). Engine: `clear_tracks` in the plan.
+  final List<int> clearTracks;
   final List<String> parseErrors = [];
 
   int get totalNotes => tracks.fold(0, (sum, t) => sum + t.noteCount);
@@ -257,10 +273,22 @@ class ArrangementPlan {
     if (tracks.length > kMaxTracks) {
       errors.add('the plan has ${tracks.length} tracks; the maximum is $kMaxTracks');
     }
+    for (final id in clearTracks) {
+      if (id <= 0) errors.add('clear_tracks ids must be positive track ids');
+    }
     for (final track in tracks) {
       if (track.clips.length > kMaxClipsPerTrack) {
         errors.add('track "${track.name}" has ${track.clips.length} clips; '
             'the maximum is $kMaxClipsPerTrack');
+      }
+      for (final clip in track.clips) {
+        if (clip.notes.length > kMaxNotesPerClip) {
+          errors.add('clip of track "${track.name}" has ${clip.notes.length} '
+              'notes; the maximum per clip is $kMaxNotesPerClip');
+        }
+        if (clip.lengthBeats <= 0 || clip.lengthBeats > kMaxBeat) {
+          errors.add('clip of track "${track.name}" has an invalid length');
+        }
       }
     }
     var total = 0;
@@ -276,6 +304,7 @@ class ArrangementPlan {
   Map<String, dynamic> toJson() => {
         if (title.isNotEmpty) 'title': title,
         if (summary.isNotEmpty) 'summary': summary,
+        if (clearTracks.isNotEmpty) 'clear_tracks': clearTracks,
         'tracks': tracks.map((t) => t.toJson()).toList(),
       };
 

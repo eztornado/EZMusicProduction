@@ -313,9 +313,14 @@ class McpServer {
   Future<Map<String, dynamic>> _compositionTool(String name, Map<String, dynamic> args) async {
     final prompt = args['prompt'] as String? ?? '';
     final apply = args['apply'] as bool? ?? false;
+    final requestedStyle = args['style'] as String?;
+    if (requestedStyle != null && styleById(requestedStyle) == null) {
+      throw McpToolError('bad_style',
+          'estilos: ${styleLibrary.map((s) => s.id).join(", ")}');
+    }
     final options = CompositionOptions(
       seed: args['seed'] as int?,
-      forceStyleId: _validStyle(args['style'] as String?),
+      forceStyleId: _validStyle(requestedStyle),
       preferences: _loadPreferences(),
     );
 
@@ -336,17 +341,10 @@ class McpServer {
 
     if (apply) {
       if (!hasApp) throw McpToolError('app_required', _appRequirement);
-      // Fix mode replaces content: clear those tracks' clips first.
-      if (result.requiresClearTracks.isNotEmpty) {
-        final state = await controller!.projectState();
-        final tracks = (state['state']?['tracks'] as List?) ?? const [];
-        for (final track in tracks.whereType<Map>()) {
-          final id = (track['id'] as num?)?.toInt() ?? -1;
-          if (!result.requiresClearTracks.contains(id)) continue;
-          for (final clip in ((track['clips'] as List?) ?? const []).whereType<Map>()) {
-            await controller!.command('clip.remove', {'clipId': clip['id']});
-          }
-        }
+      // Guard: an invalid plan would be rejected AFTER the fix-mode clear,
+      // leaving tracks empty. Validate before touching the app.
+      if (!result.isValid) {
+        throw McpToolError('invalid_plan', result.errors.join('; '));
       }
       final applied = await controller!.applyArrangementPlan(result.plan.toJsonString());
       return {

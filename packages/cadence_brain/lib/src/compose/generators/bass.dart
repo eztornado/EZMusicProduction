@@ -112,14 +112,32 @@ GeneratedNote _note(int pitch, double start, double length, double velocity, Rng
   );
 }
 
-/// Removes exact duplicates and overlapping same-pitch notes (keeps the
-/// earlier, extends it instead).
+/// Removes exact duplicates (same pitch and start). Overlapping same-pitch
+/// notes are legitimate re-articulations only when separated, so legitimate
+/// eighth-note repeats survive; true overlaps get truncated to the onset of
+/// the next note (sustained, not lost).
 List<GeneratedNote> _dedupe(List<GeneratedNote> notes) {
-  final sorted = List<GeneratedNote>.of(notes)..sort((a, b) => a.startBeat.compareTo(b.startBeat));
+  final sorted = List<GeneratedNote>.of(notes)
+    ..sort((a, b) => a.startBeat.compareTo(b.startBeat));
   final out = <GeneratedNote>[];
   for (final note in sorted) {
-    final clash = out.indexWhere((n) => n.pitch == note.pitch && note.startBeat < n.endBeat - 1e-6);
-    if (clash >= 0) continue;
+    // Exact duplicate (same pitch and onset): drop.
+    final exact = out.indexWhere((n) =>
+        n.pitch == note.pitch && (n.startBeat - note.startBeat).abs() < 1e-6);
+    if (exact >= 0) continue;
+    // Same pitch overlapping the previous one: truncate the previous so the
+    // re-articulation is preserved (both notes survive).
+    final prevIndex = out.indexWhere((n) =>
+        n.pitch == note.pitch && n.startBeat < note.startBeat && n.endBeat > note.startBeat + 1e-6);
+    if (prevIndex >= 0) {
+      final prev = out[prevIndex];
+      out[prevIndex] = GeneratedNote(
+        pitch: prev.pitch,
+        startBeat: prev.startBeat,
+        lengthBeats: (note.startBeat - prev.startBeat - 0.02).clamp(0.05, 8),
+        velocity: prev.velocity,
+      );
+    }
     out.add(note);
   }
   return out;

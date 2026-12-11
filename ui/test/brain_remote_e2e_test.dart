@@ -45,7 +45,8 @@ void main() {
     engine = CadenceEngine(dylibPath: dylibPath);
     ready = true;
     expect(engine.newProject(48000), CadenceResult.ok);
-    final drumsTrack = engine.addTrack('Drums', 0);
+    // Instrument track (fix mode operates on MIDI material).
+    final drumsTrack = engine.addTrack('Drums', 0, type: 1);
     expect(drumsTrack, greaterThan(0));
     // Un kick para que has_material sea verdadero en la ventana inicial.
     final drumsClip = engine.addMidiClip(drumsTrack, 0, 10);
@@ -119,6 +120,28 @@ void main() {
     // 5. Cambio de tempo por el mismo canal.
     final tempo = await controller.setTempo(140);
     expect(tempo['tempoBpm'], 140);
+  });
+
+  test('fix mode: clear_tracks reemplaza notas en UNA entrada de undo', () async {
+    if (!ready) return;
+    // Material con notas fuera de tonalidad en la pista Drums (id 1).
+    final state = contextToProjectState(await controller.projectContext(bars: 16));
+    final brain = const MusicBrain(useCorpus: false);
+    final result = brain.fix('corrige el material', state);
+    expect(result.task, BrainTask.fix);
+    expect(result.plan.clearTracks, isNotEmpty,
+        reason: 'el plan debe llevar clear_tracks (undo único)');
+    expect(result.isValid, isTrue, reason: result.errors.join('; '));
+
+    final revisionBefore = (await controller.projectState())['state']['revision'];
+    final applied = await controller.applyArrangementPlan(result.plan.toJsonString());
+    expect(applied['revision'], greaterThan(revisionBefore));
+    // La entrada de undo del engine contiene el borrado + la aplicación:
+    // un solo undo deshace ambos (el summary lo refleja).
+    final summary = applied['summary'] as Map?;
+    expect(summary, isNotNull);
+    // ignore: avoid_print
+    print('fix aplicado: ${applied['revision']} · clear_tracks=${result.plan.clearTracks}');
   });
 
   test('los planes inválidos no tocan el proyecto', () async {

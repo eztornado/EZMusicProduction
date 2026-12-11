@@ -13,6 +13,9 @@ class LocalAppController implements CommandController {
 
   final CadenceEngine engine;
 
+  /// Identity for controller re-binding (multi-window / test engines).
+  int get engineHandleAddress => engine.handleAddress;
+
   String? get _lastError {
     try {
       final error = engine.lastError;
