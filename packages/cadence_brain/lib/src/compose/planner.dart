@@ -4,9 +4,11 @@
 // that the generators then fill note by note.
 library;
 
+import '../corpus/corpus.dart';
 import '../knowledge/instruments.dart';
 import '../knowledge/styles.dart';
 import '../knowledge/theory.dart';
+import '../learn/preferences.dart';
 import '../world/project_state.dart';
 import 'intent.dart';
 import 'rng.dart';
@@ -23,6 +25,8 @@ class CompositionOptions {
     this.preferMinor,
     this.densityBias = 0,
     this.allowedStyles,
+    this.corpusEntry,
+    this.preferences,
   });
 
   /// Deterministic seed; null derives one from the prompt.
@@ -39,6 +43,20 @@ class CompositionOptions {
 
   /// Restriction set (used by tests and by the UI style picker).
   final List<String>? allowedStyles;
+
+  /// A retrieved corpus entry used as inspiration (form/progression/key).
+  final CorpusEntry? corpusEntry;
+
+  /// Learned preferences that bias progression and groove choices.
+  final PreferenceModel? preferences;
+}
+
+/// The chosen progression plus its Roman numeral label (for events, tests
+/// and learning).
+class ProgressionChoice {
+  const ProgressionChoice(this.chords, this.roman);
+  final List<Chord> chords;
+  final String roman;
 }
 
 /// One bar-level decision of the harmonic plan.
@@ -83,10 +101,20 @@ class CompositionPlan {
     required this.swing,
     required this.humanize,
     required this.bars,
+    this.learned,
+    this.corpusEntryId,
+    this.progressionRoman = '',
   });
 
   final Intent intent;
   final StyleDef style;
+
+  /// Learned preferences active for this composition (drum groove bias).
+  final StylePreferences? learned;
+  final String? corpusEntryId;
+
+  /// Roman-numeral label of the chosen progression (events + learning).
+  final String progressionRoman;
   final Key key;
   final double tempoBpm;
   final FormTemplate form;
@@ -138,7 +166,8 @@ CompositionPlan planComposition(
   final form = _decideForm(style, intent, options, barsTarget, rng);
 
   // ---- harmonic plan ---------------------------------------------------
-  final progression = _decideProgression(style, intent, options, key, rng);
+  final progressionChoice = _decideProgression(style, intent, options, key, rng);
+  final progression = progressionChoice.chords;
 
   // ---- sections --------------------------------------------------------
   final sections = <PlannedSection>[];
@@ -181,6 +210,9 @@ CompositionPlan planComposition(
     swing: style.swing,
     humanize: style.humanize,
     bars: bar,
+    learned: options.preferences?.forStyle(style.id),
+    corpusEntryId: options.corpusEntry?.id,
+    progressionRoman: progressionChoice.roman,
   );
 }
 
@@ -199,6 +231,8 @@ Key _decideKey(
   if (intent.keyHint != null) return intent.keyHint!;
   // 2. The project key is kept when material exists.
   if (project.key != null && project.hasMaterial) return project.key!;
+  // 2b. A retrieved corpus entry sets the key for fresh compositions.
+  if (options.corpusEntry != null) return options.corpusEntry!.key;
   // 3. Style preference with energy bias: happy bias -> major, sad -> minor.
   final preferMinor = options.preferMinor ??
       (intent.energyBias < -0.2
@@ -271,21 +305,37 @@ FormTemplate _decideForm(
   return rng.pickWeighted(forms, (_) => 1) ?? forms.first;
 }
 
-List<Chord> _decideProgression(
+ProgressionChoice _decideProgression(
   StyleDef style,
   Intent intent,
   CompositionOptions options,
   Key key,
   Rng rng,
 ) {
+  // 1. Explicit override.
   if (options.forceProgressionRoman != null) {
     final chords = parseProgression(options.forceProgressionRoman!, key);
-    if (chords.isNotEmpty) return chords;
+    if (chords.isNotEmpty) return ProgressionChoice(chords, options.forceProgressionRoman!);
   }
+  // 2. Corpus inspiration.
+  if (options.corpusEntry != null) {
+    final chords = parseProgression(options.corpusEntry!.progressionRoman, key);
+    if (chords.isNotEmpty) {
+      return ProgressionChoice(chords, options.corpusEntry!.progressionRoman);
+    }
+  }
+  // 3. Style weights × learned preferences.
   final optionsList = List<ProgressionOption>.of(style.progressions);
-  final chosen = rng.pickWeighted(optionsList, (p) => p.weight) ?? style.progressions.first;
+  final learned = options.preferences?.forStyle(style.id);
+  final chosen = rng.pickWeighted(
+        optionsList,
+        (p) => p.weight * (learned?.progressionWeight(p.roman) ?? 1.0),
+      ) ??
+      style.progressions.first;
   final chords = parseProgression(chosen.roman, key);
-  return chords.isNotEmpty ? chords : parseProgression(style.progressions.first.roman, key);
+  if (chords.isNotEmpty) return ProgressionChoice(chords, chosen.roman);
+  final fallback = parseProgression(style.progressions.first.roman, key);
+  return ProgressionChoice(fallback, style.progressions.first.roman);
 }
 
 List<InstrumentRole> _rolesForSection(StyleDef style, Intent intent, double intensity) {
@@ -345,7 +395,8 @@ CompositionPlan planContinuation(
   final form = continuationForms.isNotEmpty ? continuationForms.first : style.forms.first;
 
   final startBar = (project.lastMaterialBeat / 4).ceil();
-  final progression = _decideProgression(style, intent, options, key, rng);
+  final progressionChoice = _decideProgression(style, intent, options, key, rng);
+  final progression = progressionChoice.chords;
 
   final sections = <PlannedSection>[];
   final harmonicBars = <HarmonicBar>[];
@@ -384,6 +435,9 @@ CompositionPlan planContinuation(
     swing: style.swing,
     humanize: style.humanize,
     bars: bar,
+    learned: options.preferences?.forStyle(style.id),
+    corpusEntryId: options.corpusEntry?.id,
+    progressionRoman: progressionChoice.roman,
   );
 }
 
@@ -403,7 +457,7 @@ CompositionPlan planComplement(
   // Existing harmony wins: use the project's chord spans, else a style loop.
   final existingChords = project.chordSpans.isNotEmpty
       ? project.chordSpans.map((s) => s.chord).toList()
-      : _decideProgression(style, intent, options, key, rng);
+      : _decideProgression(style, intent, options, key, rng).chords;
 
   // Roles already present in the project are not duplicated.
   final presentRoles = <InstrumentRole>{};
@@ -459,6 +513,10 @@ CompositionPlan planComplement(
     swing: style.swing,
     humanize: style.humanize,
     bars: startBar + bars,
+    learned: options.preferences?.forStyle(style.id),
+    corpusEntryId: options.corpusEntry?.id,
+    progressionRoman:
+        existingChords.map((c) => chordToRoman(c, key)).join('-'),
   );
 }
 

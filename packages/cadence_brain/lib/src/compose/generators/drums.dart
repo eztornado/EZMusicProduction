@@ -4,6 +4,7 @@
 library;
 
 import '../../knowledge/instruments.dart';
+import '../../knowledge/styles.dart';
 import '../../knowledge/theory.dart';
 import '../rng.dart';
 import '../planner.dart';
@@ -16,8 +17,12 @@ List<GeneratedNote> generateDrums(PlannedSection section, CompositionPlan plan, 
   final active = section.roles.contains(InstrumentRole.drums);
   if (!active) return notes;
 
-  // A base groove per section; vary every other bar for life.
-  final pattern = rng.pickWeighted(style.drumPatterns, (p) => p.weight <= 0 ? 0.01 : p.weight) ??
+  // A base groove per section; vary every other bar for life. Learned
+  // preferences bias which grooves are picked.
+  final learned = plan.learned;
+  double weightOf(DrumPattern p) =>
+      p.weight * (learned?.drumWeight(p.id) ?? 1.0);
+  final pattern = rng.pickWeighted(style.drumPatterns, weightOf) ??
       style.drumPatterns.first;
   final fillAtEnd = sectionEndsWithFill(section.section.kind);
   final crashAtStart = sectionStartsWithCrash(section.section.kind) && section.intensity >= 0.5;
@@ -25,7 +30,7 @@ List<GeneratedNote> generateDrums(PlannedSection section, CompositionPlan plan, 
   for (var bar = 0; bar < section.bars; bar++) {
     final isLastBar = bar == section.bars - 1;
     final activePattern = bar.isOdd && style.drumPatterns.length > 1
-        ? rng.pickWeighted(style.drumPatterns, (p) => p.weight) ?? pattern
+        ? rng.pickWeighted(style.drumPatterns, weightOf) ?? pattern
         : pattern;
 
     if (isLastBar && fillAtEnd && section.intensity >= 0.4) {

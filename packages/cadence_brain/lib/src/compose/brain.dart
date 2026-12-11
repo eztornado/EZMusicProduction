@@ -3,6 +3,7 @@
 // repair what is already there. Deterministic and fully local.
 library;
 
+import '../corpus/corpus.dart';
 import '../knowledge/instruments.dart';
 import '../knowledge/styles.dart';
 import '../knowledge/theory.dart';
@@ -24,6 +25,8 @@ class BrainResult {
     required this.warnings,
     this.startBeat = 0,
     this.requiresClearTracks = const [],
+    this.planId = '',
+    this.corpusInspiration,
   });
 
   final BrainTask task;
@@ -42,6 +45,12 @@ class BrainResult {
   /// (fix mode replaces notes; the control layer deletes first, then applies).
   final List<int> requiresClearTracks;
 
+  /// Stable id for recording outcomes in the event store.
+  final String planId;
+
+  /// The corpus entry that inspired this composition, if any.
+  final CorpusEntry? corpusInspiration;
+
   bool get isValid => plan.validate().isEmpty;
   List<String> get errors => plan.validate();
 
@@ -52,17 +61,53 @@ class BrainResult {
 }
 
 class MusicBrain {
-  const MusicBrain({this.defaultOptions = const CompositionOptions()});
+  const MusicBrain({
+    this.defaultOptions = const CompositionOptions(),
+    this.useCorpus = true,
+  });
 
   final CompositionOptions defaultOptions;
+
+  /// When true, fresh compositions draw inspiration from the internal
+  /// reference corpus (retrieval by style/tempo/mood).
+  final bool useCorpus;
 
   // -------------------------------------------------------------------------
 
   BrainResult compose(String prompt, ProjectState project, {CompositionOptions? options}) {
-    final opts = options ?? defaultOptions;
+    final opts = _withCorpus(prompt, options ?? defaultOptions, project);
     final intent = interpretIntent(prompt, projectHasMaterial: project.hasMaterial);
     final composition = planComposition(intent, project, opts);
-    return _finish(BrainTask.compose, intent, composition, opts);
+    final corpusEntry = opts.corpusEntry;
+    return _finish(BrainTask.compose, intent, composition, opts, corpusEntry: corpusEntry);
+  }
+
+  /// Merges corpus retrieval into the options: the top match for the
+  /// prompt's style becomes the inspiration (form + progression + key).
+  CompositionOptions _withCorpus(String prompt, CompositionOptions opts, ProjectState project) {
+    if (!useCorpus || opts.corpusEntry != null) return opts;
+    final intent = interpretIntent(prompt, projectHasMaterial: project.hasMaterial);
+    final styleId = opts.forceStyleId ?? intent.style.id;
+    final matches = retrieveFromCorpus(CorpusQuery(
+      styleId: styleId,
+      tempoBpm: intent.tempoHint,
+      energy: intent.energyBias,
+      moodTags: intent.structureHints,
+    ));
+    if (matches.isEmpty) return opts;
+    final entry = matches.first.entry;
+    return CompositionOptions(
+      seed: opts.seed,
+      forceStyleId: opts.forceStyleId,
+      forceFormId: opts.forceFormId ?? entry.formId,
+      forceProgressionRoman: opts.forceProgressionRoman ?? entry.progressionRoman,
+      forceTempo: opts.forceTempo,
+      preferMinor: opts.preferMinor,
+      densityBias: opts.densityBias,
+      allowedStyles: opts.allowedStyles,
+      preferences: opts.preferences,
+      corpusEntry: entry,
+    );
   }
 
   BrainResult extend(String prompt, ProjectState project, {CompositionOptions? options}) {
@@ -81,6 +126,8 @@ class MusicBrain {
       analysis: result.analysis,
       warnings: result.warnings,
       startBeat: (project.lastMaterialBeat / 4).ceil() * 4.0,
+      planId: result.planId,
+      corpusInspiration: result.corpusInspiration,
     );
   }
 
@@ -250,7 +297,13 @@ class MusicBrain {
 
   // -------------------------------------------------------------------------
 
-  BrainResult _finish(BrainTask task, Intent intent, CompositionPlan composition, CompositionOptions opts) {
+  BrainResult _finish(
+    BrainTask task,
+    Intent intent,
+    CompositionPlan composition,
+    CompositionOptions opts, {
+    CorpusEntry? corpusEntry,
+  }) {
     final seed = opts.seed ?? Rng.seedFromString(intent.prompt ?? composition.style.id);
     final plan = buildArrangementPlan(composition, seed);
     final notes = <PlannedNote>[];
@@ -281,6 +334,8 @@ class MusicBrain {
       plan: plan,
       analysis: analysis,
       warnings: warnings,
+      planId: '${composition.style.id}-$seed-${plan.totalNotes}',
+      corpusInspiration: corpusEntry,
     );
   }
 
