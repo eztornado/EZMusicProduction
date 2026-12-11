@@ -10,3 +10,6 @@ export 'src/knowledge/effects.dart';
 export 'src/knowledge/instruments.dart';
 export 'src/knowledge/styles.dart';
 export 'src/knowledge/theory.dart';
+export 'src/world/analyzer.dart';
+export 'src/world/plan.dart';
+export 'src/world/project_state.dart';
