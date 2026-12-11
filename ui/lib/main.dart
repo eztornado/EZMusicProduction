@@ -25,6 +25,7 @@ import 'debug/debug_log.dart';
 import 'debug/debug_settings.dart';
 import 'shortcuts/shortcut_settings.dart';
 import 'ui/song_arranger_dialog.dart' show showSongArrangerDialog;
+import 'ui/studio_brain_dialog.dart' show showStudioBrainDialog;
 import 'ui/mix_assistant_dialog.dart' show showMixAssistantDialog;
 import 'ui/app_alert.dart';
 import 'ui/automation_lane.dart';
@@ -573,6 +574,19 @@ class _HomePageState extends State<HomePage>
     );
   }
 
+  /// Toolbar entry point for the LOCAL brain: intent, composition and
+  /// application without any LLM or network. Same apply path as the LLM
+  /// arranger (one validated plan, one undo entry).
+  Future<void> _openStudioBrain() async {
+    final service = _service;
+    if (service == null) return;
+    await showStudioBrainDialog(
+      context,
+      service,
+      anchorSeconds: service.positionSeconds,
+    );
+  }
+
   /// Toolbar entry point: compose several tracks at once. The dialog owns the
   /// HTTP request and the engine applies the returned plan as one undo entry.
   Future<void> _openSongArranger() async {
@@ -766,9 +780,15 @@ class _HomePageState extends State<HomePage>
                                       showSoundLibraryDialog(context, service),
                             ),
                             _ToolbarButton(
+                              icon: Icons.psychology_alt_rounded,
+                              label: context.l10n.brainToolbarButton,
+                              accent: true,
+                              tooltip: context.l10n.brainToolbarTooltip,
+                              onTap: _openStudioBrain,
+                            ),
+                            _ToolbarButton(
                               icon: Icons.queue_music_rounded,
                               label: context.l10n.arrangerToolbarButton,
-                              accent: true,
                               tooltip: context.l10n.arrangerToolbarTooltip,
                               onTap: _openSongArranger,
                             ),

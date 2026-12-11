@@ -1,6 +1,5 @@
 {
   "@@locale": "ja",
-
   "appTitle": "Cadence",
   "appNoClip": "クリップなし",
   "appEngineUnavailable": "エンジンを利用できません",
@@ -10,7 +9,6 @@
   "appWindowMixer": "ミキサー — EZMusicProduction",
   "appWindowPianoRoll": "ピアノロール",
   "appWindowAutomation": "オートメーション",
-
   "appMenuNew": "新規",
   "appMenuOpen": "開く…",
   "appMenuSave": "保存",
@@ -24,7 +22,6 @@
   "appMenuRemote": "リモートコントロール",
   "appMenuDebug": "デバッグ",
   "appMenuDebugTooltip": "リアルタイムデバッグコンソールを開く",
-
   "transportTempoTimeSig": "テンポと拍子",
   "transportTempoHint": "テンポ（BPM、20〜300）",
   "transportTimeSig": "拍子",
@@ -41,13 +38,11 @@
   "transportRestartAudio": "オーディオを再起動（音が途切れたときに復帰します）",
   "transportUndo": "元に戻す",
   "transportRedo": "やり直す",
-
   "mixerUndock": "ミキサーを別ウィンドウに分離",
   "mixerFxOf": "{name} の FX",
   "mixerMaster": "マスター",
   "mixerMasterFx": "マスター FX",
   "mixerMinusInf": "-inf",
-
   "timelineSplitAtPlayhead": "再生ヘッドで分割",
   "timelineDeleteClip": "クリップを削除",
   "timelineTracks": "トラック",
@@ -70,7 +65,6 @@
   "timelineTrackColor": "トラックの色",
   "timelineInternalSynth": "シンセ",
   "timelineTrackInstrument": "トラック音源",
-
   "pianoRollClipUnavailable": "クリップを利用できません",
   "pianoRollTitle": "ピアノロール — {name}",
   "pianoRollHint": "空白ドラッグ: 選択 · ドラッグ: 移動 · 端: 長さ · Del: 削除",
@@ -85,7 +79,6 @@
   "pianoRollIQ": "iQ",
   "pianoRollReset": "リセット",
   "pianoRollFreeze": "フリーズ",
-
   "automationAddPluginHint": "このチャンネルにプラグインを追加すると、パラメーターを自動化できます",
   "automationChoosePlugin": "プラグインを選択",
   "automationParams": "パラメーター — {name}",
@@ -101,7 +94,6 @@
   "automationNoSelection": "ヘッダーでトラックを選択するとオートメーションを編集できます",
   "automationEmpty": "オートメーションなし — クリックでポイントを追加",
   "automationParamLaneDefault": "パラメーター",
-
   "channelUnavailable": "チャンネルを利用できません",
   "channelTitle": "チャンネル — {name}",
   "channelInstrumentSection": "インストゥルメント",
@@ -112,7 +104,6 @@
   "channelBypass": "バイパス",
   "channelEditPlugin": "プラグインを編集",
   "channelRemove": "削除",
-
   "exportTitle": "書き出し",
   "exportExported": "書き出し完了",
   "exportOpenFolder": "フォルダを開く",
@@ -124,17 +115,24 @@
   "exportClose": "閉じる",
   "exportCancel": "キャンセル",
   "exportExporting": "書き出し中…",
-
   "progressLoadingProject": "プロジェクトを読み込み中",
   "progressReadingProject": "プロジェクトを読み込み中…",
   "progressLoadingInstruments": "楽器を読み込み中… {done}/{total}",
-  "@progressLoadingInstruments": { "placeholders": { "done": { "type": "int" }, "total": { "type": "int" } } },
+  "@progressLoadingInstruments": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "progressRenderingProject": "プロジェクトをレンダリング中",
   "progressPreparingRender": "レンダリングを準備中…",
   "progressMixingAudio": "オーディオをミックス中…",
   "progressImporting": "インポート中…",
   "progressDontClose": "完了するまでこのウィンドウを閉じないでください。",
-
   "addTrackTitle": "トラックを追加",
   "addTrackName": "名前",
   "addTrackColor": "色",
@@ -145,14 +143,12 @@
   "addTrackTrack": "トラック",
   "addTrackCreate": "トラックを作成",
   "addTrackDefaultName": "トラック {n}",
-
   "pluginAddTitle": "プラグインを追加",
   "pluginSearchHint": "プラグインを検索…",
   "pluginScanning": "スキャン中…",
   "pluginNoResults": "結果なし",
   "pluginKindInstrument": "インストゥルメント",
   "pluginKindEffect": "エフェクト",
-
   "projectDefaultName": "マイプロジェクト",
   "projectSaveAs": "プロジェクトを別名で保存…",
   "projectNameLabel": "プロジェクト名",
@@ -163,7 +159,6 @@
   "projectAuthors": "制作: EzTornado — Iván Pastor Simarro",
   "projectWeb": "www.ezmusicproduction.com",
   "projectClose": "閉じる",
-
   "soundLibTitle": "サウンド ライブラリ",
   "soundLibSearchHint": "検索…",
   "soundLibAllTypes": "すべて",
@@ -186,7 +181,6 @@
   "soundLibAdd": "追加",
   "soundLibDownload": "ダウンロード",
   "soundLibLicenseFile": "出典: {url}\nEZMusicProduction が {date} にダウンロード。\n商用利用の前に、リンク先の利用条件をご確認ください。",
-
   "servicePluginsLoaded": "プラグインを読み込みました",
   "serviceAddFailed": "{path} を追加できませんでした — `cadence-cli tone` でトーンを生成するか、CADENCE_ASSETS_DIR を確認してください。（{detail}）",
   "serviceAudioDeviceError": "オーディオデバイスを開けませんでした: {detail}",
@@ -212,13 +206,11 @@
   "serviceProjectLoaded": "プロジェクトを読み込みました: {path}",
   "serviceProjectNeedsName": "プロジェクト名を入力してください",
   "serviceSaved": "保存しました: {path}",
-
   "alertTitleError": "エラー",
   "alertTitleWarning": "警告",
   "alertTitleInfo": "情報",
   "alertClose": "閉じる",
   "alertTechnicalDetail": "技術的な詳細",
-
   "prefTitle": "環境設定",
   "prefSectionTheme": "テーマ",
   "prefThemeHelp": "背景色と、ボタン・フェーダー・コントロールのメインカラー。",
@@ -240,7 +232,6 @@
   "prefRescan": "デバイスを再スキャン",
   "prefMidiInputTitle": "MIDI 入力（デバイスを選択）",
   "prefNoMidi": "MIDI デバイスが接続されていません",
-
   "aiTitle": "AI で生成",
   "aiTrackLabel": "トラック: {name}",
   "aiModeMelody": "メロディ",
@@ -285,7 +276,13 @@
   "arrangerBarsInvalid": "1〜64の数値を入力してください。",
   "arrangerStartBeginning": "プロジェクトの先頭から",
   "arrangerStartAtBar": "{bar}小節から",
-  "@arrangerStartAtBar": { "placeholders": { "bar": { "type": "int" } } },
+  "@arrangerStartAtBar": {
+    "placeholders": {
+      "bar": {
+        "type": "int"
+      }
+    }
+  },
   "arrangerNoKey": "AI設定でAPIキーを設定するか、ローカルサーバーを使用してください。",
   "arrangerSettings": "AI設定",
   "arrangerThinking": "モデルが作曲しています…",
@@ -300,12 +297,39 @@
   "arrangerDiscard": "破棄",
   "arrangerApply": "アレンジを適用",
   "arrangerApplyFailed": "適用できませんでした：{error}",
-  "@arrangerApplyFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@arrangerApplyFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "arrangerGenerationFailed": "生成できませんでした：{error}",
-  "@arrangerGenerationFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@arrangerGenerationFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "arrangerProposal": "提案",
   "arrangerSummary": "新規 {newTracks} · 再利用 {reusedTracks} · {clips} クリップ · {notes} ノート",
-  "@arrangerSummary": { "placeholders": { "newTracks": { "type": "int" }, "reusedTracks": { "type": "int" }, "clips": { "type": "int" }, "notes": { "type": "int" } } },
+  "@arrangerSummary": {
+    "placeholders": {
+      "newTracks": {
+        "type": "int"
+      },
+      "reusedTracks": {
+        "type": "int"
+      },
+      "clips": {
+        "type": "int"
+      },
+      "notes": {
+        "type": "int"
+      }
+    }
+  },
   "arrangerPreviewHint": "適用すると元に戻す操作は1回分になります。",
   "arrangerRefineHint": "改善点（任意）",
   "arrangerRefineDefault": "グルーヴ、声部進行、セクションの対比を改善してください。",
@@ -315,7 +339,16 @@
   "arrangerExistingTrack": "既存",
   "arrangerNewTrack": "新規",
   "arrangerTrackStats": "{clips} クリップ · {notes} ノート",
-  "@arrangerTrackStats": { "placeholders": { "clips": { "type": "int" }, "notes": { "type": "int" } } },
+  "@arrangerTrackStats": {
+    "placeholders": {
+      "clips": {
+        "type": "int"
+      },
+      "notes": {
+        "type": "int"
+      }
+    }
+  },
   "arrangerSettingsTitle": "AI設定",
   "arrangerSettingsHint": "OpenAI、OpenRouter、LM Studio、Ollama などの互換サーバーに対応しています。",
   "arrangerBaseUrl": "サーバーURL",
@@ -339,7 +372,13 @@
   "arrangerTestingConnection": "テスト中…",
   "arrangerTestOk": "接続に成功しました。モデルが応答しました。",
   "arrangerTestFailed": "接続に失敗しました：{error}",
-  "@arrangerTestFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@arrangerTestFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "arrangerKeySecurity": "キーは制限された権限の別ファイルに保存され、プロジェクトやログには書き込まれません。",
   "arrangerInvalidUrl": "URLは http:// または https:// で始まり、サーバーを含む必要があります。",
   "arrangerSave": "保存",
@@ -400,13 +439,31 @@
   "prefRemoteNewCode": "新しいコード",
   "prefRemoteAddress": "アドレス",
   "prefRemoteClients": "{count} クライアント接続中",
-  "@prefRemoteClients": { "placeholders": { "count": { "type": "int" } } },
+  "@prefRemoteClients": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "prefRemoteRunning": "ポート {port} でサーバー稼働中",
-  "@prefRemoteRunning": { "placeholders": { "port": { "type": "int" } } },
+  "@prefRemoteRunning": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
   "prefRemoteStopped": "サーバー停止中",
   "prefRemoteWarning": "コードを知っているローカルネットワーク上の誰でもこの DAW を操作できます。",
   "prefRemoteError": "起動できませんでした: {error}",
-  "@prefRemoteError": { "placeholders": { "error": { "type": "String" } } },
+  "@prefRemoteError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "prefRemoteHelp": "リモートアプリでこのアドレスとコードを入力してください。",
   "prefNavAudio": "オーディオ",
   "prefNavPlugins": "プラグイン",
@@ -424,7 +481,13 @@
   "prefVersionIntro": "インストールされているバージョンの情報。",
   "prefSectionAudio": "オーディオデバイス",
   "prefPluginsStatus": "{count} 個のプラグインを索引済み",
-  "@prefPluginsStatus": { "placeholders": { "count": { "type": "int" } } },
+  "@prefPluginsStatus": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "prefPluginsScanning": "ライブラリをスキャン中…",
   "prefPluginsRescan": "プラグインを再スキャン",
   "prefPluginsScanHint": "スキャンはバックグラウンドで実行され、終了すると一覧が更新されます。",
@@ -437,7 +500,13 @@
   "prefPluginsRestoreDefaults": "デフォルトに戻す",
   "prefPluginsDirsChanged": "変更を保存しました。ライブラリを更新するには再スキャンを押してください。",
   "prefPluginsDataDir": "設定の保存先: {path}",
-  "@prefPluginsDataDir": { "placeholders": { "path": { "type": "String" } } },
+  "@prefPluginsDataDir": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "prefPluginsPathEmpty": "パスを入力してください。",
   "prefPluginsDirsHelp": "VST3 プラグイン（.vst3）をここに置いてください。エンジンがこれらのフォルダーを走査して登録します。",
   "prefPluginsDirExists": "利用可能",
@@ -468,7 +537,6 @@
   "prefShortcutSplitClip": "再生ヘッドでクリップを分割",
   "prefShortcutKeySpace": "スペース",
   "prefShortcutKeyDelete": "Delete",
-
   "appMenuPerformance": "パフォーマンス (MiniLab 3)",
   "performanceTitle": "パフォーマンス",
   "performanceSubtitle": "選択トラックのハードウェア操作",
@@ -502,5 +570,26 @@
   "performanceCatch": "キャッチ",
   "performanceMidiActivity": "MIDI アクティビティ",
   "performanceGenericController": "汎用コントローラー",
-  "performanceMiniLab": "MiniLab 3"
+  "performanceMiniLab": "MiniLab 3",
+  "brainDialogTitle": "Studio Brain（ローカルAI）",
+  "brainLocalBadge": "LLMなし・オフライン",
+  "brainTaskCompose": "ゼロから作曲",
+  "brainTaskExtend": "拡張",
+  "brainTaskComplement": "補完",
+  "brainTaskFix": "修正",
+  "brainPromptHint": "やりたいことを書いてください：\"ダークなトラップ\"、\"明るいポップ\"、\"壮大なサントラ\"など",
+  "brainStyleLabel": "スタイル：",
+  "brainStyleAuto": "自動（プロンプトから）",
+  "brainSeedLabel": "シード：",
+  "brainPrivacyNote": "100%ローカル・外部送信なし",
+  "brainReplacesTrack": "内容を置き換え",
+  "brainFeedbackQuestion": "このプランは役に立ちましたか？",
+  "brainFeedbackUpTooltip": "良い — これから学ぶ",
+  "brainFeedbackDownTooltip": "今ひとつ — この方向を避ける",
+  "brainFeedbackNote": "フィードバックは今後の生成に反映されます（ローカルファイル）",
+  "brainClose": "閉じる",
+  "brainApplyButton": "プロジェクトに適用",
+  "brainGenerateButton": "生成",
+  "brainToolbarButton": "Brain",
+  "brainToolbarTooltip": "Studio Brain：作曲・拡張・補完・修正 — LLMなしのローカルAI"
 }
