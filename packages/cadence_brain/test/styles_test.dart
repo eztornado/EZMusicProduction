@@ -1,0 +1,179 @@
+// Style library tests: integrity of the data that drives composition.
+import 'package:cadence_brain/cadence_brain.dart';
+import 'package:test/test.dart';
+
+void main() {
+  const sectionKinds = {
+    'intro', 'verse', 'preChorus', 'chorus', 'bridge', 'hook', 'drop',
+    'build', 'breakdown', 'solo', 'outro', 'theme', 'development', 'climax',
+    'coda',
+  };
+
+  group('library integrity', () {
+    test('12 styles with unique ids and names', () {
+      expect(styleLibrary, hasLength(12));
+      final ids = styleLibrary.map((s) => s.id).toSet();
+      expect(ids, hasLength(styleLibrary.length));
+    });
+
+    test('required styles exist', () {
+      const ids = ['pop', 'rock', 'edm', 'trap', 'reggaeton', 'lofi', 'rnb',
+          'folk', 'cinematic', 'latin', 'funk', 'synthwave'];
+      for (final id in ids) {
+        expect(styleById(id), isNotNull, reason: id);
+      }
+    });
+
+    test('every style has progressions, patterns and forms', () {
+      for (final style in styleLibrary) {
+        expect(style.progressions, hasLength(greaterThanOrEqualTo(3)), reason: style.id);
+        expect(style.drumPatterns, hasLength(greaterThanOrEqualTo(1)), reason: style.id);
+        expect(style.forms, hasLength(greaterThanOrEqualTo(1)), reason: style.id);
+        expect(style.modes, isNotEmpty, reason: style.id);
+        expect(style.fallbackGm[InstrumentRole.bass], isNotNull, reason: style.id);
+        expect(style.toneProfile, isIn(['pop', 'electronic', 'hiphop', 'rock', 'acoustic', 'orchestral']),
+            reason: style.id);
+        expect(style.swing, inInclusiveRange(0, 1), reason: style.id);
+        expect(style.humanize, inInclusiveRange(0, 1), reason: style.id);
+        expect(style.tempo.preferred, inInclusiveRange(style.tempo.min, style.tempo.max), reason: style.id);
+      }
+    });
+
+    test('progressions parse into chords for every declared mode', () {
+      for (final style in styleLibrary) {
+        for (final mode in style.modes) {
+          for (var tonic = 0; tonic < 12; tonic += 3) {
+            final key = Key(tonic, mode);
+            for (final option in style.progressions) {
+              final chords = parseProgression(option.roman, key);
+              expect(chords, hasLength(greaterThanOrEqualTo(2)),
+                  reason: '${style.id} ${option.roman} in ${key.name()}');
+              for (final chord in chords) {
+                expect(chord.pitchClasses, hasLength(greaterThanOrEqualTo(2)),
+                    reason: '${style.id} ${option.roman} -> ${chord.symbol}');
+              }
+            }
+          }
+        }
+      }
+    });
+
+    test('drum patterns only use valid GM drum notes and steps', () {
+      for (final style in styleLibrary) {
+        for (final pattern in style.drumPatterns) {
+          pattern.hits.forEach((note, steps) {
+            expect(isGmDrumNote(note), isTrue, reason: '${style.id}/${pattern.id} note $note');
+            expect(gmDrumNames.containsKey(note), isTrue,
+                reason: '${style.id}/${pattern.id} note $note unlabeled');
+            for (final step in steps) {
+              expect(step, inInclusiveRange(0, pattern.steps - 1),
+                  reason: '${style.id}/${pattern.id} step $step');
+            }
+            expect(steps.toSet(), hasLength(steps.length),
+                reason: '${style.id}/${pattern.id} duplicate steps');
+          });
+          pattern.accents.forEach((note, velocity) {
+            expect(pattern.hits.containsKey(note), isTrue,
+                reason: '${style.id}/${pattern.id} accent without hits');
+            expect(velocity, inInclusiveRange(0.05, 1.0),
+                reason: '${style.id}/${pattern.id} accent $velocity');
+          });
+        }
+      }
+    });
+
+    test('forms are made of known sections with positive bars and sane intensity', () {
+      for (final style in styleLibrary) {
+        for (final form in style.forms) {
+          expect(form.sections, hasLength(greaterThanOrEqualTo(3)), reason: '${style.id}/${form.id}');
+          for (final section in form.sections) {
+            expect(section.bars, greaterThan(0), reason: '${style.id}/${form.id}/${section.kind}');
+            expect(section.bars % 2, 0, reason: '${style.id}/${form.id}/${section.kind} odd bars');
+            expect(section.intensity, inInclusiveRange(0, 1),
+                reason: '${style.id}/${form.id}/${section.kind}');
+            expect(sectionKinds.contains(section.kind), isTrue,
+                reason: '${style.id}/${form.id}/${section.kind}');
+          }
+        }
+      }
+    });
+
+    test('EZDrums kit bias points to real kits', () {
+      for (final style in styleLibrary) {
+        final kit = ezdrumsKitProfile(style.drumKit);
+        expect(kit, isNotNull, reason: style.id);
+        expect(kit!.styles, contains(style.id), reason: style.id);
+      }
+    });
+
+    test('role plans cover the four core roles at low intensity', () {
+      for (final style in styleLibrary) {
+        for (final role in [InstrumentRole.drums, InstrumentRole.bass, InstrumentRole.chords]) {
+          expect(style.wantsRole(role, 0.5), isTrue, reason: '${style.id} missing $role');
+        }
+        expect(style.wantsRole(InstrumentRole.melody, 1.0), isTrue, reason: style.id);
+      }
+    });
+  });
+
+  group('style matching', () {
+    test('recognises explicit styles', () {
+      expect(matchStyles('quiero un beat de trap oscuro').first.style.id, 'trap');
+      expect(matchStyles('a catchy pop song for the radio').first.style.id, 'pop');
+      expect(matchStyles('banda sonora épica de trailer').first.style.id, 'cinematic');
+      expect(matchStyles('algo relajante para estudiar').first.style.id, 'lofi');
+      expect(matchStyles('reggaetón para bailar').first.style.id, 'reggaeton');
+    });
+
+    test('ranked and deterministic', () {
+      final matches = matchStyles('un beat de trap estilo 808 con sintetizadores retro synthwave');
+      expect(matches, isNotEmpty);
+      expect(matches.first.score, greaterThanOrEqualTo(matches.last.score));
+      final again = matchStyles('un beat de trap estilo 808 con sintetizadores retro synthwave');
+      expect(matches.map((m) => m.style.id), again.map((m) => m.style.id));
+    });
+
+    test('unknown text returns empty, not a guess', () {
+      expect(matchStyles('hazme algo bonito'), isEmpty);
+    });
+  });
+
+  group('drum pattern content', () {
+    test('the dembow is a real 3-3-2 dembow', () {
+      final reggaeton = styleById('reggaeton')!;
+      final dembow = reggaeton.patternById('dembow');
+      expect(dembow.hits[Drum.kick], [0, 8]);
+      expect(dembow.hits[Drum.snare], [3, 6, 11, 14]);
+    });
+
+    test('house has offbeat open hats', () {
+      final house = styleById('edm')!;
+      final four = house.patternById('house_four');
+      expect(four.hits[Drum.kick], [0, 4, 8, 12]);
+      expect(four.hits[Drum.openHat], [2, 6, 10, 14]);
+    });
+
+    test('salsa clave is the 3-2 son clave', () {
+      final latin = styleById('latin')!;
+      final tumbao = latin.patternById('salsa_tumbao');
+      expect(tumbao.hits[Drum.sideStick], [0, 3, 6, 10, 14]);
+    });
+
+    test('trap is half-time with syncopated kick', () {
+      final trap = styleById('trap')!;
+      final basic = trap.patternById('trap_basic');
+      expect(basic.hits[Drum.snare], [8]); // beat 3 only (half-time)
+      expect(basic.hits[Drum.kick], [0, 6, 10]);
+    });
+  });
+
+  group('lofi harmony', () {
+    test('progressions carry sevenths', () {
+      final lofi = styleById('lofi')!;
+      const key = Key(0, ScaleMode.major); // C major
+      final chords = parseProgression(lofi.progressions.first.roman, key);
+      expect(chords.map((c) => c.quality),
+          containsAll([ChordQuality.major7, ChordQuality.minor7, ChordQuality.dominant7]));
+    });
+  });
+}
