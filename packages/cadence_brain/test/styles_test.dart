@@ -58,26 +58,56 @@ void main() {
       }
     });
 
-    test('drum patterns only use valid GM drum notes and steps', () {
+    test('drum grooves only use valid GM notes, steps and velocities', () {
       for (final style in styleLibrary) {
         for (final pattern in style.drumPatterns) {
+          expect(pattern.bars, inInclusiveRange(1, 4),
+              reason: '${style.id}/${pattern.id} bars');
+          final totalSteps = pattern.bars * pattern.stepsPerBar;
           pattern.hits.forEach((note, steps) {
             expect(isGmDrumNote(note), isTrue, reason: '${style.id}/${pattern.id} note $note');
             expect(gmDrumNames.containsKey(note), isTrue,
                 reason: '${style.id}/${pattern.id} note $note unlabeled');
             for (final step in steps) {
-              expect(step, inInclusiveRange(0, pattern.steps - 1),
+              expect(step, inInclusiveRange(0, totalSteps - 1),
                   reason: '${style.id}/${pattern.id} step $step');
             }
             expect(steps.toSet(), hasLength(steps.length),
                 reason: '${style.id}/${pattern.id} duplicate steps');
           });
-          pattern.accents.forEach((note, velocity) {
+          // Velocity shapes: values sane, steps inside the groove.
+          pattern.vel.forEach((note, shape) {
             expect(pattern.hits.containsKey(note), isTrue,
-                reason: '${style.id}/${pattern.id} accent without hits');
-            expect(velocity, inInclusiveRange(0.05, 1.0),
-                reason: '${style.id}/${pattern.id} accent $velocity');
+                reason: '${style.id}/${pattern.id} vel without hits');
+            shape.forEach((step, velocity) {
+              expect(step, inInclusiveRange(-1, totalSteps - 1),
+                  reason: '${style.id}/${pattern.id} vel step $step');
+              expect(velocity, inInclusiveRange(0.05, 1.0),
+                  reason: '${style.id}/${pattern.id} velocity $velocity');
+            });
           });
+        }
+      }
+    });
+
+    test('multi-bar grooves exist for groove-critical styles (Kody user report)', () {
+      // Un solo compás en loop = groove muerto: los estilos con identidad
+      // rítmica fuerte llevan grooves de 2+ compases con variación interna.
+      for (final styleId in ['trap', 'edm', 'rock', 'funk', 'reggaeton', 'synthwave']) {
+        final style = styleById(styleId)!;
+        expect(style.drumPatterns.any((p) => p.bars >= 2), isTrue,
+            reason: '$styleId necesita un groove multi-compás');
+      }
+    });
+
+    test('grooves have real accent structure, not flat noise', () {
+      // Cada groove debe tener velocity shapes explícitos (acento musical),
+      // no solo el default — hallazgo del usuario: hats sin acentos.
+      for (final style in styleLibrary) {
+        for (final pattern in style.drumPatterns) {
+          if (pattern.hits.isEmpty) continue;
+          expect(pattern.vel, isNotEmpty,
+              reason: '${style.id}/${pattern.id} sin velocity shapes');
         }
       }
     });
@@ -188,28 +218,40 @@ void main() {
     test('the dembow is a real 3-3-2 dembow', () {
       final reggaeton = styleById('reggaeton')!;
       final dembow = reggaeton.patternById('dembow');
-      expect(dembow.hits[Drum.kick], [0, 8]);
-      expect(dembow.hits[Drum.snare], [3, 6, 11, 14]);
+      final kicksPerBar = dembow.hits[Drum.kick]!.map((s) => s % 16).toSet();
+      final snaresPerBar = dembow.hits[Drum.snare]!.map((s) => s % 16).toSet();
+      expect(kicksPerBar, [0, 8]);
+      expect(snaresPerBar, [3, 6, 11, 14]);
     });
 
     test('house has offbeat open hats', () {
       final house = styleById('edm')!;
       final four = house.patternById('house_four');
-      expect(four.hits[Drum.kick], [0, 4, 8, 12]);
-      expect(four.hits[Drum.openHat], [2, 6, 10, 14]);
+      final kicksPerBar = four.hits[Drum.kick]!.map((s) => s % 16).toSet();
+      final openPerBar = four.hits[Drum.openHat]!.map((s) => s % 16).toSet();
+      expect(kicksPerBar, [0, 4, 8, 12]);
+      expect(openPerBar, [2, 6, 10, 14]);
     });
 
     test('salsa clave is the 3-2 son clave', () {
       final latin = styleById('latin')!;
       final tumbao = latin.patternById('salsa_tumbao');
-      expect(tumbao.hits[Drum.sideStick], [0, 3, 6, 10, 14]);
+      // Clave son 3-2 real: lado 3 en el compás 1, lado 2 en el compás 2.
+      final clavePerBar = tumbao.hits[Drum.sideStick]!
+          .map((s) => s % 16)
+          .toSet();
+      expect(clavePerBar, containsAll([0, 3, 6]));
+      expect(tumbao.hits[Drum.sideStick]!.where((s) => s < 16).toSet(), [0, 3, 6]);
+      expect(tumbao.hits[Drum.sideStick]!.where((s) => s >= 16).toSet(), [26, 30]);
     });
 
     test('trap is half-time with syncopated kick', () {
       final trap = styleById('trap')!;
-      final basic = trap.patternById('trap_basic');
-      expect(basic.hits[Drum.snare], [8]); // beat 3 only (half-time)
-      expect(basic.hits[Drum.kick], [0, 6, 10]);
+      final basic = trap.patternById('trap_clasico');
+      final snaresPerBar = basic.hits[Drum.snare]!.map((s) => s % 16).toSet();
+      final kicksPerBar = basic.hits[Drum.kick]!.map((s) => s % 16).toSet();
+      expect(snaresPerBar, [8]); // beat 3 only (half-time)
+      expect(kicksPerBar, [0, 10]); // beat 1 y "and" del 3
     });
   });
 
