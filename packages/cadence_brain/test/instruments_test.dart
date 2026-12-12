@@ -135,6 +135,23 @@ void main() {
       expect(pickInstrument(catalog, InstrumentRole.drums)!.token, 'drums');
     });
 
+    test('ezorq strings never inherit a wrong-role profile (Kody #1)', () {
+      // When an EZOrchestra program resolves, it must carry the matching
+      // profile; unknown names fall through to the GM fallback instead of
+      // borrowing e.g. the woodwind profile.
+      final catalog = InstrumentCatalog(
+        ezsynthPresets: const [],
+        gmPrograms: const [],
+        ezorqPrograms: const ['violin'],
+        ezdrumsKits: const [],
+        vstInstruments: const [],
+      );
+      final resolved = pickInstrument(catalog, InstrumentRole.strings)!;
+      expect(resolved.token, 'ezorq:violin');
+      expect(resolved.profile.role, InstrumentRole.melody); // violin profile
+      expect(resolved.profile.id, 'ezorq-violin');
+    });
+
     test('bass prefers EZSynth presets, sub for trap', () {
       expect(pickInstrument(catalog, InstrumentRole.bass)!.token, 'ezsynth:Bass · Acid Line');
       final trapBass = pickInstrument(catalog, InstrumentRole.bass, styleId: 'trap')!;

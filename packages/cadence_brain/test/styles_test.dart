@@ -133,6 +133,24 @@ void main() {
       expect(matches.map((m) => m.style.id), again.map((m) => m.style.id));
     });
 
+    test('short aliases never match inside longer words (Kody #2)', () {
+      // 'son' (latin) must not fire inside 'song'; 'beat' must not fire
+      // inside 'beats'/'beatbox' in an otherwise unrelated prompt.
+      final matches = matchStyles('a catchy pop song for the radio');
+      expect(matches.map((m) => m.style.id), everyElement(isNot('latin')));
+      final beats = matchStyles('playlist de canciones alegres');
+      expect(beats.map((m) => m.style.id), everyElement(isNot('trap')));
+    });
+
+    test('long aliases still match derived words', () {
+      final matches = matchStyles('quiero un reguetonero pegado');
+      expect(matches.map((m) => m.style.id), contains('reggaeton'));
+    });
+
+    test('short aliases match with punctuation at the end', () {
+      expect(matchStyles('¡hazme un trap!').first.style.id, 'trap');
+    });
+
     test('unknown text returns empty, not a guess', () {
       expect(matchStyles('hazme algo bonito'), isEmpty);
     });

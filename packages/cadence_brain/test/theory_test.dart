@@ -150,6 +150,26 @@ void main() {
     });
   });
 
+  group('note names vs Spanish solfège (Kody #3 regression)', () {
+    test('English letters are never shadowed by Spanish syllables', () {
+      // 'd4' does not start with 'do': single letter + digit never forms a
+      // Spanish syllable, so English names must parse by their letter.
+      expect(parseNoteName('D4'), 62);
+      expect(parseNoteName('E4'), 64);
+      expect(parseNoteName('A4'), 69);
+      expect(parseNoteName('G4'), 67);
+      expect(parseNoteName('G#4'), 68);
+      expect(parseNoteName('Bb2'), 46);
+      expect(parseNoteName('Ab2'), 44);
+    });
+
+    test('Spanish names still work', () {
+      expect(parseNoteName('Do4'), 60);
+      expect(parseNoteName('Sol#3'), 56);
+      expect(parseNoteName('Lab2'), 44);
+    });
+  });
+
   group('key detection', () {
     test('detects C major from weights', () {
       final weights = <int, double>{};
@@ -219,6 +239,43 @@ void main() {
       for (var i = 0; i < 3; i++) {
         expect((second[i] - first[i]).abs(), lessThanOrEqualTo(7));
       }
+    });
+
+    test('root stays strictly in the bass with unsorted previous voicing '
+        '(Kody #4)', () {
+      // The previous voicing's first voice is NOT the lowest: the naive
+      // replacement targeted out[0] and could duplicate the root.
+      const aMinor = Chord(9, ChordQuality.minor);
+      final voicing = voiceChord(aMinor,
+          lowMidi: 55, highMidi: 79, voices: 3, previous: const [74, 66, 60]);
+      expect(pitchClass(voicing.first), 9, reason: 'root A in the bass');
+      expect(voicing.toSet().length, voicing.length, reason: 'no duplicate pitches');
+      expect(voicing, everyElement(inInclusiveRange(55, 79)));
+      for (final pitch in voicing) {
+        expect(aMinor.containsPitch(pitch), isTrue);
+      }
+    });
+
+    test('root picks the octave nearest the previous bass, not the first '
+        'in range (Kody #4)', () {
+      const cMajor = Chord(0, ChordQuality.major);
+      final voicing = voiceChord(cMajor,
+          lowMidi: 45, highMidi: 79, voices: 3, previous: const [60, 64, 67]);
+      expect(pitchClass(voicing.first), 0);
+      // Nearest root octave to the previous bass (60) is 60, not 48.
+      expect(voicing.first, 60);
+    });
+
+    test('no-root-fits edge case inserts a new bass instead of breaking the '
+        'contract (Kody #4)', () {
+      // Voices cramped just above the range floor: no root octave fits
+      // strictly below the second voice, so a bass voice is added.
+      const aMinor = Chord(9, ChordQuality.minor);
+      final voicing = voiceChord(aMinor,
+          lowMidi: 55, highMidi: 79, voices: 3, previous: const [55, 56, 74]);
+      expect(pitchClass(voicing.first), 9, reason: 'contract holds');
+      expect(voicing.first, lessThan(voicing[1]), reason: 'root is the bass');
+      expect(voicing, everyElement(inInclusiveRange(43, 79)));
     });
 
     test('parallel detector', () {

@@ -1120,6 +1120,10 @@ String foldAccents(String s) => s
 
 /// Scores every style against free text (prompt, artist references, mood
 /// words). Deterministic: word-boundary alias matching with weights.
+///
+/// Long aliases (≥5 chars) may match with a letter suffix so derived words
+/// count ('reguetonero' for 'regueton'); short aliases require an exact
+/// word — otherwise 'son' (latin) would fire inside 'song' or 'sonido'.
 List<StyleMatch> matchStyles(String text) {
   final lower = ' ${foldAccents(text.toLowerCase())} ';
   final matches = <StyleMatch>[];
@@ -1127,7 +1131,12 @@ List<StyleMatch> matchStyles(String text) {
     var score = 0.0;
     final matched = <String>[];
     for (final alias in style.aliases) {
-      final pattern = RegExp(' ${RegExp.escape(foldAccents(alias))}[a-z]* ');
+      final needle = RegExp.escape(foldAccents(alias));
+      final pattern = alias.length >= 5
+          // Derived forms allowed: 'reguetonero', 'salsas'…
+          ? RegExp(' $needle[a-z]*[^a-z]')
+          // Exact word (terminator may be a space or punctuation).
+          : RegExp(' $needle[^a-z]');
       if (pattern.hasMatch(lower)) {
         score += alias.length > 5 ? 2.0 : 1.5;
         matched.add(alias);

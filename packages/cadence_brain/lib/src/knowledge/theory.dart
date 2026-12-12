@@ -592,6 +592,7 @@ List<int> voiceChord(
       for (var octave = (lowMidi - pc) ~/ 12 - 1; octave <= (highMidi - pc) ~/ 12 + 1; octave++) {
         final cand = pc + 12 * octave;
         if (cand < lowMidi || cand > highMidi) continue;
+        if (out.contains(cand)) continue; // never double an already-picked pitch
         final dist = (cand - anchor).abs();
         if (dist < bestDist) {
           bestDist = dist;
@@ -599,21 +600,46 @@ List<int> voiceChord(
         }
       }
     }
+    // All candidates used (pathological): keep the anchor-free fallback.
+    if (out.contains(best)) best = anchor.clamp(lowMidi, highMidi).toInt();
     out.add(best);
   }
   if (rootInBass) {
-    // Move the lowest voice to the root pitch class inside range.
+    // The lowest voice must carry the root: pick the root octave closest to
+    // the previous bass (smooth voice leading) that stays strictly below the
+    // second voice — no duplicates, no octave jumps. When no such pitch
+    // exists in range, add a new bass voice below everything instead of
+    // silently breaking the contract.
+    out.sort();
+    if (out.isNotEmpty && pitchClass(out.first) == chord.rootPc) {
+      return out; // already satisfied
+    }
     final rootPc = chord.rootPc;
-    for (var octave = (lowMidi - rootPc) ~/ 12; octave <= (highMidi - rootPc) ~/ 12; octave++) {
+    final anchor = previous != null && previous.isNotEmpty
+        ? previous.reduce(_minInt)
+        : (out.isNotEmpty ? out.first : lowMidi);
+    final ceiling = out.length > 1 ? out[1] : highMidi + 1;
+    int? best;
+    var bestDist = 1 << 30;
+    for (var octave = (lowMidi - rootPc) ~/ 12 - 1;
+        octave <= (highMidi - rootPc) ~/ 12 + 1;
+        octave++) {
       final cand = rootPc + 12 * octave;
-      if (cand >= lowMidi && cand <= highMidi && (out.isEmpty || cand <= out.reduce(_minInt) + 7)) {
-        if (out.isEmpty) {
-          out.add(cand);
-        } else {
-          out[0] = cand;
-        }
-        break;
+      if (cand < lowMidi || cand > highMidi) continue;
+      if (cand >= ceiling) break; // ascending: anything further is higher
+      final dist = (cand - anchor).abs();
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = cand;
       }
+    }
+    if (best != null) {
+      out[0] = best;
+    } else {
+      // Insert a new root below the current lowest voice (rare edge case:
+      // no root octave fits under the second voice inside the range).
+      final nearest = foldPitchToRegister(rootPc, lowMidi, highMidi);
+      out.insert(0, nearest >= out.first ? nearest - 12 : nearest);
     }
   }
   out.sort();
