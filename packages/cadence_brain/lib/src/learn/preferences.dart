@@ -49,7 +49,18 @@ class PreferenceModel {
   /// Global learned density bias (-1 sparse … +1 dense), from outcomes.
   double densityBias = 0;
 
-  StylePreferences forStyle(String styleId) => byStyle[styleId] ??= StylePreferences();
+  /// Read-only lookup: does NOT insert empty entries (keeps preferences.json
+  /// small). reinforce/penalize are the only writers.
+  /// Shared empty instance for read-only lookups: keeps preferences.json
+  /// free of empty style entries.
+  static final StylePreferences _empty = StylePreferences();
+
+  /// Read-only lookup: never mutates [byStyle].
+  StylePreferences forStyle(String styleId) => byStyle[styleId] ?? _empty;
+
+  /// Writable lookup: creates the entry (only writers use this).
+  StylePreferences _writable(String styleId) =>
+      byStyle[styleId] ??= StylePreferences();
 
   // --- updates ---------------------------------------------------------------
 
@@ -59,7 +70,7 @@ class PreferenceModel {
     String? progressionRoman,
     List<String> drumPatternIds = const [],
   }) {
-    final prefs = forStyle(styleId);
+    final prefs = _writable(styleId);
     if (progressionRoman != null) {
       prefs.progressions[progressionRoman] =
           (prefs.progressions[progressionRoman] ?? 1.0) + 0.6;
@@ -76,7 +87,7 @@ class PreferenceModel {
     String? progressionRoman,
     List<String> drumPatternIds = const [],
   }) {
-    final prefs = forStyle(styleId);
+    final prefs = _writable(styleId);
     if (progressionRoman != null) {
       prefs.progressions[progressionRoman] =
           (prefs.progressions[progressionRoman] ?? 1.0) - 0.4;

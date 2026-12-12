@@ -132,12 +132,11 @@ List<int> _arpCycle(Chord chord, List<int> voicing, bool up) {
   return cycle;
 }
 
-/// Texture/FX tracks: sparse sparkle notes high in the register (used by
-/// 'texture' role at high intensity; cinematic shimmers, EDM sweeps).
+/// Texture tracks: sparse sparkle notes high in the register (cinematic
+/// shimmers, ambient layers).
 List<GeneratedNote> generateTexture(PlannedSection section, CompositionPlan plan, Rng rng) {
   final notes = <GeneratedNote>[];
-  if (!section.roles.contains(InstrumentRole.texture) &&
-      !section.roles.contains(InstrumentRole.fx)) {
+  if (!section.roles.contains(InstrumentRole.texture)) {
     return notes;
   }
   for (var bar = 0; bar < section.bars; bar++) {
@@ -151,5 +150,21 @@ List<GeneratedNote> generateTexture(PlannedSection section, CompositionPlan plan
       velocity: 0.4 + rng.jitter(0.05),
     ));
   }
+  return notes;
+}
+
+/// FX tracks: one riser/sweep per section start — a different layer than
+/// the texture sparkles, not a copy of them.
+List<GeneratedNote> generateFx(PlannedSection section, CompositionPlan plan, Rng rng) {
+  final notes = <GeneratedNote>[];
+  if (!section.roles.contains(InstrumentRole.fx)) {
+    return notes;
+  }
+  notes.add(GeneratedNote(
+    pitch: rng.pick([72, 79, 84]),
+    startBeat: 0,
+    lengthBeats: (section.bars * 4.0 * 0.75).clamp(1.0, 16),
+    velocity: 0.45,
+  ));
   return notes;
 }

@@ -464,7 +464,10 @@ final List<StyleDef> styleLibrary = [
     id: 'pop',
     name: 'Pop',
     nameEs: 'Pop',
-    aliases: ['pop', 'comercial', 'radio', 'radiofriendly', 'pegadizo', 'catchy'],
+    aliases: [
+      'pop', 'comercial', 'radio', 'radiofriendly', 'pegadizo', 'catchy',
+      'popero',
+    ],
     tempo: const TempoRange(96, 124, 108),
     modes: [ScaleMode.major, ScaleMode.naturalMinor],
     progressions: const [
@@ -635,7 +638,10 @@ final List<StyleDef> styleLibrary = [
     id: 'trap',
     name: 'Trap / Hip-hop',
     nameEs: 'Trap / Hip-hop',
-    aliases: ['trap', 'hiphop', 'hip-hop', 'rap', 'drill', '808', 'beat'],
+    aliases: [
+      'trap', 'hiphop', 'hip-hop', 'rap', 'drill', '808', '808s', 'beat',
+      'rapero', 'rapper',
+    ],
     tempo: const TempoRange(130, 160, 140),
     modes: [ScaleMode.naturalMinor, ScaleMode.harmonicMinor],
     progressions: const [
@@ -831,8 +837,10 @@ final List<StyleDef> styleLibrary = [
     id: 'folk',
     name: 'Acoustic / Folk',
     nameEs: 'Acústico / Folk',
-    aliases: ['folk', 'acustico', 'acústico', 'acoustic', 'cantautor', 'singer',
-        'country', 'balada', 'guitarra'],
+    aliases: [
+      'folk', 'acustico', 'acústico', 'acoustic', 'cantautor', 'singer',
+      'country', 'balada', 'guitarra', 'folklore',
+    ],
     tempo: const TempoRange(84, 116, 96),
     modes: [ScaleMode.major, ScaleMode.dorian],
     progressions: const [
@@ -882,8 +890,8 @@ final List<StyleDef> styleLibrary = [
     name: 'Cinematic / Orchestral',
     nameEs: 'Cinemática / Orquestal',
     aliases: ['cinematic', 'cine', 'orquestal', 'orquesta', 'orchestral', 'epic',
-        'épica', 'trailer', 'banda sonora', 'soundtrack', 'pelicula', 'película',
-        'piano emocional', 'emotiva', 'emotional'],
+        'épica', 'epico', 'épico', 'trailer', 'banda sonora', 'soundtrack',
+        'pelicula', 'película', 'piano emocional', 'emotiva', 'emotional'],
     tempo: const TempoRange(60, 100, 76),
     modes: [ScaleMode.naturalMinor, ScaleMode.dorian, ScaleMode.major],
     progressions: const [
@@ -1132,11 +1140,20 @@ List<StyleMatch> matchStyles(String text) {
     final matched = <String>[];
     for (final alias in style.aliases) {
       final needle = RegExp.escape(foldAccents(alias));
-      final pattern = alias.length >= 5
-          // Derived forms allowed: 'reguetonero', 'salsas'…
-          ? RegExp(' $needle[a-z]*[^a-z]')
-          // Exact word (terminator may be a space or punctuation).
-          : RegExp(' $needle[^a-z]');
+      // Matching rule (Kody round 2):
+      //  - <4 chars: exact word only ('son' never matches 'song').
+      //  - >=4 chars: optional plural 's' ('beat' matches 'beats').
+      //  - >=7 chars: any letter suffix up to 4 chars ('reguetonero').
+      // The terminator is a non-letter, so punctuation ('¡trap!') works and
+      // digit-ending aliases ('808s' via its own alias) stay intact.
+      final RegExp pattern;
+      if (alias.length >= 7) {
+        pattern = RegExp(' $needle[a-z]{0,4}[^a-z]');
+      } else if (alias.length >= 4) {
+        pattern = RegExp(' $needle(s?)[^a-z]');
+      } else {
+        pattern = RegExp(' $needle[^a-z]');
+      }
       if (pattern.hasMatch(lower)) {
         score += alias.length > 5 ? 2.0 : 1.5;
         matched.add(alias);

@@ -32,8 +32,8 @@ class AnalysisResult {
   /// Raw detection over the material, for disagreement diagnostics.
   final DetectedKey detected;
 
-  /// True when the material suggests a different tonic than [key].
-  bool get keyDisagrees => detected.key.tonicPc != key.key.tonicPc;
+  /// True when the material suggests a different tonic OR mode than [key].
+  bool get keyDisagrees => detected.key != key.key;
 
   final List<ChordSpan> chordSpans;
   final List<double> densityPerBar; // notes per bar index
@@ -109,12 +109,18 @@ AnalysisResult analyzeProject(ProjectState project, {double beatsPerBar = 4}) {
   // chroma) is authoritative; detection fills the void and flags disagreement.
   final key = project.key ?? detected.key;
 
-  // Chord extraction per bar over the analyzed span.
+  // Chord extraction per bar (one pass bucketing, then per-bar scoring).
   final spanBars = (lastBeat / bpb).ceil();
+  final barWeights = _weightsPerBar(
+    notes
+        .map((n) => (startBeat: n.startBeat, endBeat: n.endBeat, pitch: n.pitch)),
+    spanBars,
+    bpb,
+  );
   final chordSpans = <ChordSpan>[];
   Chord? previous;
   for (var bar = 0; bar < spanBars; bar++) {
-    final chord = _chordForBar(notes, bar, bpb) ?? previous;
+    final chord = _chordForBar(barWeights[bar]) ?? previous;
     previous = chord;
     if (chord != null) {
       chordSpans.add(ChordSpan(
@@ -126,7 +132,7 @@ AnalysisResult analyzeProject(ProjectState project, {double beatsPerBar = 4}) {
     }
   }
 
-  // Density per bar.
+  // Density per bar (from the same buckets: onsets counted once per bar).
   final density = List<double>.filled(spanBars, 0);
   for (final note in notes) {
     final bar = (note.startBeat / bpb).floor();
@@ -200,10 +206,16 @@ AnalysisResult analyzePlannedNotes(
   final key = knownKey ?? detected.key;
 
   final spanBars = (lastBeat / beatsPerBar).ceil();
+  final barWeights = _weightsPerBar(
+    notes.map((n) =>
+        (startBeat: n.startBeat, endBeat: n.endBeat, pitch: n.pitch)),
+    spanBars,
+    beatsPerBar,
+  );
   final chordSpans = <ChordSpan>[];
   Chord? previous;
   for (var bar = 0; bar < spanBars; bar++) {
-    final chord = _chordForBarPlanned(notes, bar, beatsPerBar) ?? previous;
+    final chord = _chordForBar(barWeights[bar]) ?? previous;
     previous = chord;
     if (chord != null) {
       chordSpans.add(ChordSpan(bar: bar, startBeat: bar * beatsPerBar, lengthBeats: beatsPerBar, chord: chord));
@@ -262,30 +274,31 @@ String _roleOfTrack(TrackState track) {
 
 /// Root + quality scoring per bar: the pitch classes sounding in the bar
 /// weighted by duration score each candidate chord; best wins.
-Chord? _chordForBar(List<NoteState> notes, int bar, double beatsPerBar) {
-  final start = bar * beatsPerBar;
-  final end = start + beatsPerBar;
-  final weights = <int, double>{};
+/// Buckets notes by bar in one pass (avoids rescanning everything per bar).
+List<Map<int, double>> _weightsPerBar(
+  Iterable<({double startBeat, double endBeat, int pitch})> notes,
+  int bars,
+  double beatsPerBar,
+) {
+  final buckets = List<Map<int, double>?>.filled(bars, null);
   for (final note in notes) {
-    if (note.endBeat <= start || note.startBeat >= end) continue;
-    final overlap = (note.endBeat < end ? note.endBeat : end) -
-        (note.startBeat > start ? note.startBeat : start);
-    weights[pitchClass(note.pitch)] = (weights[pitchClass(note.pitch)] ?? 0) + overlap;
+    final firstBar = (note.startBeat / beatsPerBar).floor().clamp(0, bars - 1);
+    final lastBar = ((note.endBeat - 1e-9) / beatsPerBar).floor().clamp(0, bars - 1);
+    for (var bar = firstBar; bar <= lastBar; bar++) {
+      final start = bar * beatsPerBar;
+      final end = start + beatsPerBar;
+      final overlap = (note.endBeat < end ? note.endBeat : end) -
+          (note.startBeat > start ? note.startBeat : start);
+      if (overlap <= 0) continue;
+      final weights = buckets[bar] ??= <int, double>{};
+      weights[pitchClass(note.pitch)] =
+          (weights[pitchClass(note.pitch)] ?? 0) + overlap;
+    }
   }
-  if (weights.isEmpty) return null;
-  return _bestChord(weights);
+  return List.generate(bars, (i) => buckets[i] ?? const {});
 }
 
-Chord? _chordForBarPlanned(List<PlannedNote> notes, int bar, double beatsPerBar) {
-  final start = bar * beatsPerBar;
-  final end = start + beatsPerBar;
-  final weights = <int, double>{};
-  for (final note in notes) {
-    if (note.endBeat <= start || note.startBeat >= end) continue;
-    final overlap = (note.endBeat < end ? note.endBeat : end) -
-        (note.startBeat > start ? note.startBeat : start);
-    weights[pitchClass(note.pitch)] = (weights[pitchClass(note.pitch)] ?? 0) + overlap;
-  }
+Chord? _chordForBar(Map<int, double> weights) {
   if (weights.isEmpty) return null;
   return _bestChord(weights);
 }

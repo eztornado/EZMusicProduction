@@ -345,8 +345,10 @@ List<InstrumentRole> _rolesForSection(StyleDef style, Intent intent, double inte
     if (intent.excludedRoles.contains(range.role)) continue;
     roles.add(range.role);
   }
-  // Explicit requests always enter.
+  // Explicit requests always enter — unless the prompt explicitly
+  // excluded them ("trap sin batería" wins over the 'beat' alias hit).
   for (final role in intent.requestedRoles) {
+    if (intent.excludedRoles.contains(role)) continue;
     if (!roles.contains(role)) roles.add(role);
   }
   return roles;
@@ -371,6 +373,11 @@ Map<InstrumentRole, ResolvedInstrument> _castInstruments(
   return casting;
 }
 
+/// First free bar after the project's material, as a beat position.
+/// Single source of truth for planContinuation and BrainResult.startBeat.
+double continuationStartBeat(ProjectState project) =>
+    (project.lastMaterialBeat / 4).ceil() * 4.0;
+
 /// Plans a continuation: keeps the project's key and tempo, skips intro
 /// sections, and places new sections after the existing material.
 CompositionPlan planContinuation(
@@ -394,7 +401,7 @@ CompositionPlan planContinuation(
       .toList();
   final form = continuationForms.isNotEmpty ? continuationForms.first : style.forms.first;
 
-  final startBar = (project.lastMaterialBeat / 4).ceil();
+  final startBar = (continuationStartBeat(project) / 4).round();
   final progressionChoice = _decideProgression(style, intent, options, key, rng);
   final progression = progressionChoice.chords;
 

@@ -51,12 +51,21 @@ class RemoteAppController implements CommandController {
       onDone: _onDone,
       onError: (Object error) => _onDone(),
     );
-    // Hello with the pairing code.
-    final welcome = await command('hello', {
-      'token': config.token,
-      'client': {'name': config.clientName},
-    });
-    _authenticated = welcome['protocol'] != null || welcome.isNotEmpty;
+    // Hello with the pairing code. On failure, close the socket so a later
+    // connect() starts clean instead of leaking the half-open connection.
+    try {
+      final welcome = await command('hello', {
+        'token': config.token,
+        'client': {'name': config.clientName},
+      });
+      _authenticated = welcome['protocol'] != null || welcome.isNotEmpty;
+    } on Object {
+      _authenticated = false;
+      _pending.clear();
+      await socket.close().catchError((_) {});
+      if (identical(_socket, socket)) _socket = null;
+      rethrow;
+    }
   }
 
   void _onMessage(String text) {
@@ -109,7 +118,12 @@ class RemoteAppController implements CommandController {
     final frame = <String, dynamic>{'v': 1, 'id': id, 'cmd': cmd, ...params};
     final completer = Completer<Map<String, dynamic>>();
     _pending[id] = completer;
-    socket.add(jsonEncode(frame));
+    try {
+      socket.add(jsonEncode(frame));
+    } on Object {
+      _pending.remove(id);
+      throw const ControllerException('disconnected', 'send failed');
+    }
     return completer.future.timeout(config.timeout, onTimeout: () {
       _pending.remove(id);
       throw ControllerException('timeout', 'command $cmd timed out');

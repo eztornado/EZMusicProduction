@@ -49,6 +49,7 @@ struct ArrangementPlan
     juce::String title;
     juce::String summary;
     std::vector<PlanTrack> tracks;
+    std::vector<juce::int64> clearTracks; // erase these tracks' MIDI clips
     int totalNotes = 0;
 };
 

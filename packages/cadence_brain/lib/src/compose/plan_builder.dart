@@ -128,8 +128,10 @@ ArrangementPlan buildArrangementPlan(CompositionPlan composition, int seed) {
           notes = generateMelody(section, composition, rng);
           break;
         case InstrumentRole.texture:
-        case InstrumentRole.fx:
           notes = generateTexture(section, composition, rng);
+          break;
+        case InstrumentRole.fx:
+          notes = generateFx(section, composition, rng);
           break;
         case InstrumentRole.percussion:
           // Latin/percussive layers reuse the drum grid lightly.

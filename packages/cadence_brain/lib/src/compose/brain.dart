@@ -125,7 +125,7 @@ class MusicBrain {
       plan: result.plan,
       analysis: result.analysis,
       warnings: result.warnings,
-      startBeat: (project.lastMaterialBeat / 4).ceil() * 4.0,
+      startBeat: continuationStartBeat(project),
       planId: result.planId,
       corpusInspiration: result.corpusInspiration,
     );
@@ -151,13 +151,18 @@ class MusicBrain {
     final analyzed = analyzeProject(project);
     final key = analyzed.key.key;
 
-    final out = ArrangementPlan(title: 'Corrección · ${project.projectName}', summary: _fixSummary(analyzed));
+    final out = ArrangementPlan(
+      title: 'Corrección · ${project.projectName}',
+      summary: _fixSummary(analyzed),
+    );
     final cleared = <int>[];
     var fixedNotes = 0;
     var removedNotes = 0;
 
     for (final track in project.tracks) {
-      if (!track.isMidi || track.clips.isEmpty) continue;
+      // Tracks without a real id can never be applied: skip them before
+      // counting so fixedNotes/removedNotes reflect only what is applied.
+      if (!track.isMidi || track.clips.isEmpty || track.trackId <= 0) continue;
       final resolved = resolveInstrumentToken(
         track.instrument.isNotEmpty ? track.instrument : track.name,
       );
@@ -257,6 +262,7 @@ class MusicBrain {
       }
       if (planTrack.clips.isNotEmpty && planTrack.trackId > 0) {
         out.tracks.add(planTrack);
+        out.clearTracks.add(planTrack.trackId);
         cleared.add(planTrack.trackId);
       }
     }
@@ -270,7 +276,7 @@ class MusicBrain {
       if (removedNotes > 0) '$removedNotes notas rotas eliminadas',
       if (fixedNotes > 0) '$fixedNotes notas ajustadas (registro/tonalidad/velocity)',
       if (cleared.isNotEmpty)
-        'Las pistas ${cleared.join(', ')} se reemplazan: elimina sus clips antes de aplicar',
+        'Las pistas ${cleared.join(', ')} se reemplazan (misma entrada de undo)',
     ];
     return BrainResult(
       task: BrainTask.fix,

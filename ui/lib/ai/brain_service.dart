@@ -55,7 +55,14 @@ class BrainService {
   }
 
   void attach(dynamic engine) {
-    controller ??= LocalAppController(engine);
+    // Re-bind when the engine changes: controllers are bound to one engine,
+    // and run()/apply() must operate on the project the user sees.
+    final address = (engine as dynamic).handleAddress as int;
+    final current = controller;
+    if (current == null || current.engineHandleAddress != address) {
+      controller?.close();
+      controller = LocalAppController(engine);
+    }
   }
 
   /// Runs a brain task against the live project and returns the result.
@@ -101,21 +108,13 @@ class BrainService {
     return result;
   }
 
-  /// Applies a result through the engine (fix mode clears the tracks it
-  /// replaces first). Returns the engine summary.
+  /// Applies a result through the engine. Fix mode travels inside the plan
+  /// itself (`clear_tracks`), so the engine erases the replaced clips in the
+  /// SAME undo entry — one undo restores everything.
   Future<Map<String, dynamic>> apply(BrainResult result) async {
     final controller = this.controller!;
-    if (result.requiresClearTracks.isNotEmpty) {
-      final state = await controller.projectState();
-      final tracks = (state['state']?['tracks'] as List?) ?? const [];
-      for (final track in tracks.whereType<Map>()) {
-        final id = (track['id'] as num?)?.toInt() ?? -1;
-        if (!result.requiresClearTracks.contains(id)) continue;
-        for (final clip in ((track['clips'] as List?) ?? const []).whereType<Map>()) {
-          final clipId = (clip['id'] as num?)?.toInt() ?? -1;
-          if (clipId > 0) await controller.command('clip.remove', {'clipId': clipId});
-        }
-      }
+    if (!result.isValid) {
+      throw ControllerException('invalid_plan', result.errors.join('; '));
     }
     return controller.applyArrangementPlan(result.plan.toJsonString());
   }

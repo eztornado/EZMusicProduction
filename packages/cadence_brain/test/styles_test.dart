@@ -151,6 +151,34 @@ void main() {
       expect(matchStyles('¡hazme un trap!').first.style.id, 'trap');
     });
 
+    test('plurals and derived forms (Kody round 2 edge cases)', () {
+      // Plural 's' allowed for >=4-char aliases.
+      expect(matchStyles('hazme unos beats').first.style.id, 'trap');
+      // 'song' sigue sin disparar latin ('son' exact-only).
+      final song = matchStyles('a catchy pop song');
+      expect(song.map((m) => m.style.id), everyElement(isNot('latin')));
+      // Sufijo libre <=4 para alias >=7.
+      expect(matchStyles('quiero un reguetonero pegado').first.style.id,
+          'reggaeton');
+      // Alias explícitos para derivadas comunes.
+      expect(matchStyles('suena a rapero').first.style.id, 'trap');
+      expect(matchStyles('vibes de folklore').first.style.id, 'folk');
+    });
+
+    test('aliases with punctuation and digits (Kody round 2)', () {
+      expect(matchStyles('un tema hip-hop oscuro').first.style.id, 'trap');
+      expect(matchStyles('algo de r&b tranquilo').first.style.id, 'rnb');
+      expect(matchStyles('808s pesados').first.style.id, 'trap');
+      expect(matchStyles('vibes 80s retro').first.style.id, 'synthwave');
+    });
+
+    test('accent folding on aliases (Kody round 2 note)', () {
+      expect(matchStyles('algo épico para una escena').first.style.id,
+          'cinematic');
+      expect(matchStyles('algo epico para una escena').first.style.id,
+          'cinematic');
+    });
+
     test('unknown text returns empty, not a guess', () {
       expect(matchStyles('hazme algo bonito'), isEmpty);
     });
