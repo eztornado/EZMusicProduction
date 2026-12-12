@@ -1,0 +1,780 @@
+// Instrument knowledge: what every sound in the app is, what it is for and
+// how to write (and mix) for it.
+//
+// Built-in instruments with real identifiers from the engine:
+//  - EZSynth 2 presets use "Category · Name" (Bass, Lead, Pad, Keys, Pluck,
+//    Arp, Perc, Texture, Strings, Brass, Horn, Hybrid, MPE).
+//  - EZDrums synthesized kits: "808 Clásica", "909", "Acústica", "LoFi",
+//    "Trap 808", "SynthWave", "Jazz", "Latina".
+//  - EZOrchestra programs: piccolo, flute, oboe, bass clarinet, clarinet,
+//    bassoon, e horn, horn, bass trombone, trombone, tuba, trumpet, sax,
+//    violin, viola, cello, basses.
+//  - EZInstruments: the 128 General MIDI programs (`gm:<0-127>`).
+// External VST3/AU instruments are profiled by name heuristics.
+library;
+
+enum InstrumentRole {
+  drums,
+  percussion,
+  bass,
+  chords,
+  pad,
+  melody,
+  arp,
+  texture,
+  fx,
+  strings,
+  brass,
+  woodwinds,
+  other,
+}
+
+/// Static knowledge about one kind of instrument sound.
+class InstrumentProfile {
+  const InstrumentProfile({
+    required this.id,
+    required this.display,
+    required this.role,
+    required this.lowMidi,
+    required this.highMidi,
+    this.sweetLowMidi,
+    this.sweetHighMidi,
+    this.polyphonic = true,
+    this.freqLowHz = 20,
+    this.freqHighHz = 20000,
+    this.gainDbBias = 0,
+    this.panBias = 0,
+    this.highPassHz = 0,
+    this.reverbWet = 0.15,
+    this.notes = '',
+  });
+
+  final String id;
+  final String display;
+  final InstrumentRole role;
+
+  /// Comfortable writing range, MIDI note numbers.
+  final int lowMidi;
+  final int highMidi;
+
+  /// Where the instrument is most expressive (falls back to range).
+  final int? sweetLowMidi;
+  final int? sweetHighMidi;
+  final bool polyphonic;
+
+  /// Dominant frequency footprint in Hz (for mixing/masking awareness).
+  final double freqLowHz;
+  final double freqHighHz;
+
+  /// Mix starting points.
+  final double gainDbBias;
+  final double panBias; // -1 = left, +1 = right
+  final double highPassHz;
+  final double reverbWet;
+
+  final String notes;
+
+  int get sweetLow => sweetLowMidi ?? lowMidi;
+  int get sweetHigh => sweetHighMidi ?? highMidi;
+
+  bool covers(int midi) => midi >= lowMidi && midi <= highMidi;
+
+  /// Folds a pitch into the instrument's comfortable register.
+  int fitPitch(int midi) {
+    var p = midi;
+    while (p < lowMidi) {
+      p += 12;
+    }
+    while (p > highMidi) {
+      p -= 12;
+    }
+    if (p > highMidi) p = highMidi;
+    return p;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// General MIDI
+// ---------------------------------------------------------------------------
+
+/// GM program families (program / 8) with shared writing knowledge.
+const Map<int, InstrumentProfile> _gmFamilies = {
+  0: InstrumentProfile( // Piano
+      id: 'gm-piano',
+      display: 'Piano',
+      role: InstrumentRole.chords,
+      lowMidi: 21, highMidi: 108, sweetLowMidi: 48, sweetHighMidi: 84,
+      freqLowHz: 27, freqHighHz: 4200, gainDbBias: -1, highPassHz: 40, reverbWet: 0.18),
+  1: InstrumentProfile( // Chromatic percussion
+      id: 'gm-chromatic',
+      display: 'Chromatic percussion',
+      role: InstrumentRole.chords,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 84,
+      freqLowHz: 130, freqHighHz: 6000, gainDbBias: -3, panBias: 0.15, reverbWet: 0.25),
+  2: InstrumentProfile( // Organ
+      id: 'gm-organ',
+      display: 'Organ',
+      role: InstrumentRole.chords,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 79,
+      freqLowHz: 65, freqHighHz: 8000, gainDbBias: -3, highPassHz: 60, reverbWet: 0.2),
+  3: InstrumentProfile( // Guitar
+      id: 'gm-guitar',
+      display: 'Guitar',
+      role: InstrumentRole.chords,
+      lowMidi: 40, highMidi: 88, sweetLowMidi: 52, sweetHighMidi: 79,
+      freqLowHz: 82, freqHighHz: 5200, gainDbBias: -3, panBias: 0.25, highPassHz: 80, reverbWet: 0.15),
+  4: InstrumentProfile( // Bass
+      id: 'gm-bass',
+      display: 'Bass',
+      role: InstrumentRole.bass,
+      lowMidi: 28, highMidi: 60, sweetLowMidi: 33, sweetHighMidi: 50,
+      polyphonic: false,
+      freqLowHz: 41, freqHighHz: 400, gainDbBias: 0, highPassHz: 0, reverbWet: 0.05),
+  5: InstrumentProfile( // Strings (solo)
+      id: 'gm-strings',
+      display: 'Strings',
+      role: InstrumentRole.strings,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 55, sweetHighMidi: 88,
+      freqLowHz: 65, freqHighHz: 5000, gainDbBias: -4, panBias: 0.2, highPassHz: 70, reverbWet: 0.3),
+  6: InstrumentProfile( // Ensemble
+      id: 'gm-ensemble',
+      display: 'String ensemble',
+      role: InstrumentRole.strings,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 86,
+      freqLowHz: 65, freqHighHz: 5000, gainDbBias: -5, panBias: 0, highPassHz: 70, reverbWet: 0.35),
+  7: InstrumentProfile( // Brass
+      id: 'gm-brass',
+      display: 'Brass',
+      role: InstrumentRole.brass,
+      lowMidi: 36, highMidi: 94, sweetLowMidi: 52, sweetHighMidi: 79,
+      freqLowHz: 87, freqHighHz: 4000, gainDbBias: -4, highPassHz: 80, reverbWet: 0.22),
+  8: InstrumentProfile( // Reed / pipe (woodwinds)
+      id: 'gm-woodwinds',
+      display: 'Woodwinds',
+      role: InstrumentRole.woodwinds,
+      lowMidi: 48, highMidi: 108, sweetLowMidi: 60, sweetHighMidi: 91,
+      polyphonic: false,
+      freqLowHz: 130, freqHighHz: 6000, gainDbBias: -5, panBias: 0.1, highPassHz: 100, reverbWet: 0.28),
+  9: InstrumentProfile( // Pipe (flutes)
+      id: 'gm-pipe',
+      display: 'Pipe',
+      role: InstrumentRole.woodwinds,
+      lowMidi: 48, highMidi: 108, sweetLowMidi: 60, sweetHighMidi: 91,
+      polyphonic: false,
+      freqLowHz: 260, freqHighHz: 6000, gainDbBias: -6, panBias: 0.1, highPassHz: 120, reverbWet: 0.3),
+  10: InstrumentProfile( // Synth lead
+      id: 'gm-lead',
+      display: 'Synth lead',
+      role: InstrumentRole.melody,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 86,
+      polyphonic: false,
+      freqLowHz: 130, freqHighHz: 12000, gainDbBias: -3, reverbWet: 0.15),
+  11: InstrumentProfile( // Synth pad
+      id: 'gm-pad',
+      display: 'Synth pad',
+      role: InstrumentRole.pad,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 84,
+      freqLowHz: 98, freqHighHz: 8000, gainDbBias: -8, panBias: 0, highPassHz: 90, reverbWet: 0.4),
+  12: InstrumentProfile( // Synth effects
+      id: 'gm-fx',
+      display: 'Synth FX',
+      role: InstrumentRole.fx,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 96,
+      freqLowHz: 200, freqHighHz: 16000, gainDbBias: -10, panBias: 0.1, reverbWet: 0.5),
+  13: InstrumentProfile( // Ethnic
+      id: 'gm-ethnic',
+      display: 'Ethnic',
+      role: InstrumentRole.chords,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 55, sweetHighMidi: 86,
+      freqLowHz: 98, freqHighHz: 8000, gainDbBias: -5, panBias: 0.2, reverbWet: 0.25),
+  14: InstrumentProfile( // Percussive
+      id: 'gm-perc',
+      display: 'Percussive',
+      role: InstrumentRole.percussion,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 88,
+      freqLowHz: 150, freqHighHz: 10000, gainDbBias: -6, panBias: 0.25, reverbWet: 0.2),
+  15: InstrumentProfile( // Sound effects
+      id: 'gm-sfx',
+      display: 'Sound effects',
+      role: InstrumentRole.fx,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 96,
+      freqLowHz: 100, freqHighHz: 16000, gainDbBias: -10, reverbWet: 0.4),
+};
+
+/// Refinements for the GM programs the styles actually use.
+const Map<int, InstrumentProfile> _gmPrograms = {
+  0: InstrumentProfile(id: 'gm:0', display: 'Acoustic Grand Piano', role: InstrumentRole.chords,
+      lowMidi: 21, highMidi: 108, sweetLowMidi: 48, sweetHighMidi: 84,
+      freqLowHz: 27, freqHighHz: 4200, gainDbBias: -1, highPassHz: 40, reverbWet: 0.18),
+  4: InstrumentProfile(id: 'gm:4', display: 'Electric Piano', role: InstrumentRole.chords,
+      lowMidi: 28, highMidi: 96, sweetLowMidi: 53, sweetHighMidi: 84,
+      freqLowHz: 55, freqHighHz: 6000, gainDbBias: -3, highPassHz: 60, reverbWet: 0.2),
+  25: InstrumentProfile(id: 'gm:25', display: 'Acoustic Guitar', role: InstrumentRole.chords,
+      lowMidi: 40, highMidi: 88, sweetLowMidi: 52, sweetHighMidi: 76,
+      freqLowHz: 82, freqHighHz: 5200, gainDbBias: -3, panBias: 0.25, highPassHz: 80, reverbWet: 0.15),
+  27: InstrumentProfile(id: 'gm:27', display: 'Electric Guitar (clean)', role: InstrumentRole.chords,
+      lowMidi: 40, highMidi: 88, sweetLowMidi: 52, sweetHighMidi: 79,
+      freqLowHz: 82, freqHighHz: 5200, gainDbBias: -3, panBias: 0.3, highPassHz: 90, reverbWet: 0.18),
+  30: InstrumentProfile(id: 'gm:30', display: 'Overdriven Guitar', role: InstrumentRole.chords,
+      lowMidi: 40, highMidi: 88, sweetLowMidi: 52, sweetHighMidi: 76,
+      freqLowHz: 82, freqHighHz: 6500, gainDbBias: -4, panBias: 0.2, highPassHz: 100, reverbWet: 0.2),
+  33: InstrumentProfile(id: 'gm:33', display: 'Electric Bass (finger)', role: InstrumentRole.bass,
+      lowMidi: 28, highMidi: 55, sweetLowMidi: 33, sweetHighMidi: 48, polyphonic: false,
+      freqLowHz: 41, freqHighHz: 400, gainDbBias: 0, reverbWet: 0.04),
+  34: InstrumentProfile(id: 'gm:34', display: 'Electric Bass (pick)', role: InstrumentRole.bass,
+      lowMidi: 28, highMidi: 55, sweetLowMidi: 33, sweetHighMidi: 48, polyphonic: false,
+      freqLowHz: 41, freqHighHz: 500, gainDbBias: 0, reverbWet: 0.04),
+  38: InstrumentProfile(id: 'gm:38', display: 'Synth Bass', role: InstrumentRole.bass,
+      lowMidi: 24, highMidi: 55, sweetLowMidi: 28, sweetHighMidi: 45, polyphonic: false,
+      freqLowHz: 33, freqHighHz: 400, gainDbBias: 0, reverbWet: 0.04),
+  40: InstrumentProfile(id: 'gm:40', display: 'Violin', role: InstrumentRole.melody,
+      lowMidi: 55, highMidi: 103, sweetLowMidi: 62, sweetHighMidi: 88, polyphonic: false,
+      freqLowHz: 196, freqHighHz: 4000, gainDbBias: -5, panBias: 0.15, highPassHz: 120, reverbWet: 0.3),
+  42: InstrumentProfile(id: 'gm:42', display: 'Cello', role: InstrumentRole.bass,
+      lowMidi: 36, highMidi: 72, sweetLowMidi: 43, sweetHighMidi: 64, polyphonic: false,
+      freqLowHz: 65, freqHighHz: 2000, gainDbBias: -5, panBias: 0.2, highPassHz: 60, reverbWet: 0.3),
+  43: InstrumentProfile(id: 'gm:43', display: 'Contrabass', role: InstrumentRole.bass,
+      lowMidi: 28, highMidi: 55, sweetLowMidi: 33, sweetHighMidi: 48, polyphonic: false,
+      freqLowHz: 41, freqHighHz: 1000, gainDbBias: -3, reverbWet: 0.2),
+  45: InstrumentProfile(id: 'gm:45', display: 'Pizzicato Strings', role: InstrumentRole.chords,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 55, sweetHighMidi: 84,
+      freqLowHz: 100, freqHighHz: 5000, gainDbBias: -5, panBias: 0.2, reverbWet: 0.25),
+  48: InstrumentProfile(id: 'gm:48', display: 'String Ensemble', role: InstrumentRole.strings,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 86,
+      freqLowHz: 65, freqHighHz: 5000, gainDbBias: -5, highPassHz: 70, reverbWet: 0.35),
+  52: InstrumentProfile(id: 'gm:52', display: 'Choir Aahs', role: InstrumentRole.pad,
+      lowMidi: 48, highMidi: 91, sweetLowMidi: 55, sweetHighMidi: 84,
+      freqLowHz: 130, freqHighHz: 5000, gainDbBias: -8, reverbWet: 0.45),
+  56: InstrumentProfile(id: 'gm:56', display: 'Trumpet', role: InstrumentRole.melody,
+      lowMidi: 52, highMidi: 94, sweetLowMidi: 58, sweetHighMidi: 82, polyphonic: false,
+      freqLowHz: 165, freqHighHz: 4000, gainDbBias: -5, highPassHz: 90, reverbWet: 0.25),
+  57: InstrumentProfile(id: 'gm:57', display: 'Trombone', role: InstrumentRole.chords,
+      lowMidi: 40, highMidi: 77, sweetLowMidi: 45, sweetHighMidi: 67, polyphonic: false,
+      freqLowHz: 87, freqHighHz: 2000, gainDbBias: -5, highPassHz: 70, reverbWet: 0.25),
+  60: InstrumentProfile(id: 'gm:60', display: 'French Horn', role: InstrumentRole.brass,
+      lowMidi: 40, highMidi: 77, sweetLowMidi: 48, sweetHighMidi: 72, polyphonic: false,
+      freqLowHz: 110, freqHighHz: 2500, gainDbBias: -5, reverbWet: 0.3),
+  65: InstrumentProfile(id: 'gm:65', display: 'Alto Sax', role: InstrumentRole.melody,
+      lowMidi: 54, highMidi: 89, sweetLowMidi: 58, sweetHighMidi: 80, polyphonic: false,
+      freqLowHz: 175, freqHighHz: 4000, gainDbBias: -5, panBias: 0.2, highPassHz: 90, reverbWet: 0.25),
+  68: InstrumentProfile(id: 'gm:68', display: 'Oboe', role: InstrumentRole.melody,
+      lowMidi: 58, highMidi: 91, sweetLowMidi: 62, sweetHighMidi: 84, polyphonic: false,
+      freqLowHz: 250, freqHighHz: 5000, gainDbBias: -6, panBias: 0.1, highPassHz: 120, reverbWet: 0.3),
+  70: InstrumentProfile(id: 'gm:70', display: 'Bassoon', role: InstrumentRole.chords,
+      lowMidi: 34, highMidi: 72, sweetLowMidi: 40, sweetHighMidi: 62, polyphonic: false,
+      freqLowHz: 90, freqHighHz: 2000, gainDbBias: -6, highPassHz: 60, reverbWet: 0.28),
+  71: InstrumentProfile(id: 'gm:71', display: 'Clarinet', role: InstrumentRole.melody,
+      lowMidi: 50, highMidi: 93, sweetLowMidi: 58, sweetHighMidi: 84, polyphonic: false,
+      freqLowHz: 147, freqHighHz: 4000, gainDbBias: -6, panBias: 0.1, highPassHz: 90, reverbWet: 0.3),
+  72: InstrumentProfile(id: 'gm:72', display: 'Piccolo', role: InstrumentRole.melody,
+      lowMidi: 72, highMidi: 108, sweetLowMidi: 74, sweetHighMidi: 100, polyphonic: false,
+      freqLowHz: 520, freqHighHz: 8000, gainDbBias: -8, highPassHz: 300, reverbWet: 0.3),
+  73: InstrumentProfile(id: 'gm:73', display: 'Flute', role: InstrumentRole.melody,
+      lowMidi: 60, highMidi: 96, sweetLowMidi: 65, sweetHighMidi: 91, polyphonic: false,
+      freqLowHz: 260, freqHighHz: 6000, gainDbBias: -6, panBias: 0.15, highPassHz: 150, reverbWet: 0.3),
+  80: InstrumentProfile(id: 'gm:80', display: 'Synth Lead (square)', role: InstrumentRole.melody,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 84, polyphonic: false,
+      freqLowHz: 130, freqHighHz: 12000, gainDbBias: -3, reverbWet: 0.15),
+  81: InstrumentProfile(id: 'gm:81', display: 'Synth Lead (saw)', role: InstrumentRole.melody,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 84, polyphonic: false,
+      freqLowHz: 110, freqHighHz: 14000, gainDbBias: -4, reverbWet: 0.15),
+  88: InstrumentProfile(id: 'gm:88', display: 'Synth Pad (new age)', role: InstrumentRole.pad,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 84,
+      freqLowHz: 98, freqHighHz: 8000, gainDbBias: -8, highPassHz: 90, reverbWet: 0.4),
+  89: InstrumentProfile(id: 'gm:89', display: 'Synth Pad (warm)', role: InstrumentRole.pad,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 84,
+      freqLowHz: 98, freqHighHz: 6000, gainDbBias: -8, highPassHz: 90, reverbWet: 0.4),
+  98: InstrumentProfile(id: 'gm:98', display: 'Crystal', role: InstrumentRole.arp,
+      lowMidi: 48, highMidi: 108, sweetLowMidi: 65, sweetHighMidi: 96,
+      freqLowHz: 400, freqHighHz: 12000, gainDbBias: -8, panBias: 0.1, highPassHz: 200, reverbWet: 0.35),
+  118: InstrumentProfile(id: 'gm:118', display: 'Synth Drum', role: InstrumentRole.percussion,
+      lowMidi: 35, highMidi: 60, freqLowHz: 50, freqHighHz: 8000, gainDbBias: -4, reverbWet: 0.1),
+  119: InstrumentProfile(id: 'gm:119', display: 'Reverse Cymbal', role: InstrumentRole.fx,
+      lowMidi: 35, highMidi: 81, freqLowHz: 300, freqHighHz: 16000, gainDbBias: -10, reverbWet: 0.5),
+  47: InstrumentProfile(id: 'gm:47', display: 'Timpani', role: InstrumentRole.percussion,
+      lowMidi: 36, highMidi: 60, sweetLowMidi: 38, sweetHighMidi: 55,
+      freqLowHz: 60, freqHighHz: 800, gainDbBias: -5, reverbWet: 0.4),
+};
+
+/// Profile for a GM program: exact refinement when known, family otherwise.
+InstrumentProfile gmProfile(int program) {
+  if (program < 0 || program > 127) program = 0;
+  return _gmPrograms[program] ?? _gmFamilies[program ~/ 8]!;
+}
+
+// ---------------------------------------------------------------------------
+// EZSynth 2 categories
+// ---------------------------------------------------------------------------
+
+const Map<String, InstrumentProfile> _ezsynthCategories = {
+  'Bass': InstrumentProfile(id: 'ezsynth-bass', display: 'EZSynth bass', role: InstrumentRole.bass,
+      lowMidi: 24, highMidi: 55, sweetLowMidi: 28, sweetHighMidi: 45, polyphonic: false,
+      freqLowHz: 33, freqHighHz: 400, gainDbBias: 0, reverbWet: 0.05),
+  'Lead': InstrumentProfile(id: 'ezsynth-lead', display: 'EZSynth lead', role: InstrumentRole.melody,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 84, polyphonic: false,
+      freqLowHz: 110, freqHighHz: 14000, gainDbBias: -3, reverbWet: 0.18),
+  'Pad': InstrumentProfile(id: 'ezsynth-pad', display: 'EZSynth pad', role: InstrumentRole.pad,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 84,
+      freqLowHz: 80, freqHighHz: 9000, gainDbBias: -8, highPassHz: 90, reverbWet: 0.4),
+  'Keys': InstrumentProfile(id: 'ezsynth-keys', display: 'EZSynth keys', role: InstrumentRole.chords,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 53, sweetHighMidi: 86,
+      freqLowHz: 70, freqHighHz: 8000, gainDbBias: -4, highPassHz: 70, reverbWet: 0.22),
+  'Pluck': InstrumentProfile(id: 'ezsynth-pluck', display: 'EZSynth pluck', role: InstrumentRole.arp,
+      lowMidi: 48, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 88,
+      freqLowHz: 200, freqHighHz: 12000, gainDbBias: -6, panBias: 0.2, highPassHz: 150, reverbWet: 0.2),
+  'Arp': InstrumentProfile(id: 'ezsynth-arp', display: 'EZSynth arp', role: InstrumentRole.arp,
+      lowMidi: 48, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 88,
+      freqLowHz: 150, freqHighHz: 12000, gainDbBias: -7, panBias: 0.15, highPassHz: 120, reverbWet: 0.25),
+  'Perc': InstrumentProfile(id: 'ezsynth-perc', display: 'EZSynth perc', role: InstrumentRole.percussion,
+      lowMidi: 36, highMidi: 84, freqLowHz: 100, freqHighHz: 12000, gainDbBias: -6, reverbWet: 0.2),
+  'Texture': InstrumentProfile(id: 'ezsynth-texture', display: 'EZSynth texture', role: InstrumentRole.texture,
+      lowMidi: 48, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 96,
+      freqLowHz: 200, freqHighHz: 16000, gainDbBias: -12, highPassHz: 250, reverbWet: 0.5),
+  'Strings': InstrumentProfile(id: 'ezsynth-strings', display: 'EZSynth strings', role: InstrumentRole.strings,
+      lowMidi: 43, highMidi: 96, sweetLowMidi: 53, sweetHighMidi: 88,
+      freqLowHz: 80, freqHighHz: 8000, gainDbBias: -7, highPassHz: 80, reverbWet: 0.35),
+  'Brass': InstrumentProfile(id: 'ezsynth-brass', display: 'EZSynth brass', role: InstrumentRole.brass,
+      lowMidi: 43, highMidi: 89, sweetLowMidi: 52, sweetHighMidi: 79, polyphonic: false,
+      freqLowHz: 110, freqHighHz: 6000, gainDbBias: -6, highPassHz: 90, reverbWet: 0.25),
+  'Horn': InstrumentProfile(id: 'ezsynth-horn', display: 'EZSynth horn', role: InstrumentRole.brass,
+      lowMidi: 40, highMidi: 84, sweetLowMidi: 50, sweetHighMidi: 74, polyphonic: false,
+      freqLowHz: 110, freqHighHz: 4000, gainDbBias: -7, reverbWet: 0.3),
+  'Hybrid': InstrumentProfile(id: 'ezsynth-hybrid', display: 'EZSynth hybrid', role: InstrumentRole.chords,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 55, sweetHighMidi: 86,
+      freqLowHz: 80, freqHighHz: 10000, gainDbBias: -6, highPassHz: 80, reverbWet: 0.3),
+  'MPE': InstrumentProfile(id: 'ezsynth-mpe', display: 'EZSynth MPE', role: InstrumentRole.melody,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 86, polyphonic: false,
+      freqLowHz: 110, freqHighHz: 12000, gainDbBias: -5, reverbWet: 0.2),
+};
+
+/// Profile for an EZSynth 2 preset name like `Bass · Sub Zero`.
+InstrumentProfile? ezsynthProfile(String presetName) {
+  final idx = presetName.indexOf('·');
+  final category = (idx > 0 ? presetName.substring(0, idx) : presetName).trim();
+  return _ezsynthCategories[category];
+}
+
+/// All EZSynth 2 category names, most-used first.
+List<String> get ezsynthCategories => _ezsynthCategories.keys.toList();
+
+// ---------------------------------------------------------------------------
+// EZOrchestra (sampled orchestral programs)
+// ---------------------------------------------------------------------------
+
+const Map<String, InstrumentProfile> _ezorqPrograms = {
+  'piccolo': InstrumentProfile(id: 'ezorq-piccolo', display: 'Piccolo', role: InstrumentRole.melody,
+      lowMidi: 72, highMidi: 108, sweetLowMidi: 74, sweetHighMidi: 100, polyphonic: false,
+      freqLowHz: 520, freqHighHz: 8000, gainDbBias: -8, highPassHz: 300, reverbWet: 0.35),
+  'flute': InstrumentProfile(id: 'ezorq-flute', display: 'Flute', role: InstrumentRole.melody,
+      lowMidi: 60, highMidi: 96, sweetLowMidi: 65, sweetHighMidi: 91, polyphonic: false,
+      freqLowHz: 260, freqHighHz: 6000, gainDbBias: -6, panBias: 0.1, highPassHz: 150, reverbWet: 0.35),
+  'oboe': InstrumentProfile(id: 'ezorq-oboe', display: 'Oboe', role: InstrumentRole.melody,
+      lowMidi: 58, highMidi: 91, sweetLowMidi: 62, sweetHighMidi: 84, polyphonic: false,
+      freqLowHz: 250, freqHighHz: 5000, gainDbBias: -6, highPassHz: 120, reverbWet: 0.35),
+  'bass clarinet': InstrumentProfile(id: 'ezorq-bass-clarinet', display: 'Bass clarinet',
+      role: InstrumentRole.woodwinds,
+      lowMidi: 34, highMidi: 77, sweetLowMidi: 40, sweetHighMidi: 65, polyphonic: false,
+      freqLowHz: 90, freqHighHz: 2500, gainDbBias: -6, highPassHz: 60, reverbWet: 0.3),
+  'clarinet': InstrumentProfile(id: 'ezorq-clarinet', display: 'Clarinet', role: InstrumentRole.melody,
+      lowMidi: 50, highMidi: 93, sweetLowMidi: 58, sweetHighMidi: 84, polyphonic: false,
+      freqLowHz: 147, freqHighHz: 4000, gainDbBias: -6, panBias: 0.1, highPassHz: 90, reverbWet: 0.3),
+  'bassoon': InstrumentProfile(id: 'ezorq-bassoon', display: 'Bassoon', role: InstrumentRole.woodwinds,
+      lowMidi: 28, highMidi: 72, sweetLowMidi: 36, sweetHighMidi: 62, polyphonic: false,
+      freqLowHz: 70, freqHighHz: 2000, gainDbBias: -6, highPassHz: 50, reverbWet: 0.3),
+  'e horn': InstrumentProfile(id: 'ezorq-e-horn', display: 'French horn', role: InstrumentRole.brass,
+      lowMidi: 40, highMidi: 77, sweetLowMidi: 48, sweetHighMidi: 72, polyphonic: false,
+      freqLowHz: 110, freqHighHz: 2500, gainDbBias: -6, reverbWet: 0.35),
+  'horn': InstrumentProfile(id: 'ezorq-horn', display: 'French horn', role: InstrumentRole.brass,
+      lowMidi: 40, highMidi: 77, sweetLowMidi: 48, sweetHighMidi: 72, polyphonic: false,
+      freqLowHz: 110, freqHighHz: 2500, gainDbBias: -6, reverbWet: 0.35),
+  'bass trombone': InstrumentProfile(id: 'ezorq-bass-trombone', display: 'Bass trombone',
+      role: InstrumentRole.brass,
+      lowMidi: 33, highMidi: 65, sweetLowMidi: 38, sweetHighMidi: 58, polyphonic: false,
+      freqLowHz: 75, freqHighHz: 1500, gainDbBias: -5, highPassHz: 50, reverbWet: 0.3),
+  'trombone': InstrumentProfile(id: 'ezorq-trombone', display: 'Trombone', role: InstrumentRole.brass,
+      lowMidi: 40, highMidi: 72, sweetLowMidi: 45, sweetHighMidi: 67, polyphonic: false,
+      freqLowHz: 87, freqHighHz: 2000, gainDbBias: -5, highPassHz: 70, reverbWet: 0.3),
+  'tuba': InstrumentProfile(id: 'ezorq-tuba', display: 'Tuba', role: InstrumentRole.bass,
+      lowMidi: 28, highMidi: 55, sweetLowMidi: 33, sweetHighMidi: 50, polyphonic: false,
+      freqLowHz: 45, freqHighHz: 800, gainDbBias: -4, reverbWet: 0.25),
+  'trumpet': InstrumentProfile(id: 'ezorq-trumpet', display: 'Trumpet', role: InstrumentRole.melody,
+      lowMidi: 52, highMidi: 94, sweetLowMidi: 58, sweetHighMidi: 82, polyphonic: false,
+      freqLowHz: 165, freqHighHz: 4000, gainDbBias: -5, highPassHz: 90, reverbWet: 0.28),
+  'sax': InstrumentProfile(id: 'ezorq-sax', display: 'Saxophone', role: InstrumentRole.melody,
+      lowMidi: 48, highMidi: 89, sweetLowMidi: 54, sweetHighMidi: 82, polyphonic: false,
+      freqLowHz: 130, freqHighHz: 4000, gainDbBias: -5, panBias: 0.15, highPassHz: 80, reverbWet: 0.28),
+  'violin': InstrumentProfile(id: 'ezorq-violin', display: 'Violin', role: InstrumentRole.melody,
+      lowMidi: 55, highMidi: 103, sweetLowMidi: 62, sweetHighMidi: 88, polyphonic: false,
+      freqLowHz: 196, freqHighHz: 4000, gainDbBias: -5, panBias: 0.15, highPassHz: 120, reverbWet: 0.35),
+  'viola': InstrumentProfile(id: 'ezorq-viola', display: 'Viola', role: InstrumentRole.strings,
+      lowMidi: 48, highMidi: 91, sweetLowMidi: 55, sweetHighMidi: 79, polyphonic: false,
+      freqLowHz: 130, freqHighHz: 3000, gainDbBias: -5, panBias: 0.1, highPassHz: 90, reverbWet: 0.35),
+  'cello': InstrumentProfile(id: 'ezorq-cello', display: 'Cello', role: InstrumentRole.bass,
+      lowMidi: 36, highMidi: 72, sweetLowMidi: 43, sweetHighMidi: 64, polyphonic: false,
+      freqLowHz: 65, freqHighHz: 2000, gainDbBias: -5, panBias: 0.15, highPassHz: 55, reverbWet: 0.35),
+  'basses': InstrumentProfile(id: 'ezorq-basses', display: 'Double basses', role: InstrumentRole.bass,
+      lowMidi: 28, highMidi: 55, sweetLowMidi: 33, sweetHighMidi: 48, polyphonic: false,
+      freqLowHz: 41, freqHighHz: 1000, gainDbBias: -3, reverbWet: 0.3),
+  'bass': InstrumentProfile(id: 'ezorq-bass', display: 'Double basses', role: InstrumentRole.bass,
+      lowMidi: 28, highMidi: 55, sweetLowMidi: 33, sweetHighMidi: 48, polyphonic: false,
+      freqLowHz: 41, freqHighHz: 1000, gainDbBias: -3, reverbWet: 0.3),
+};
+
+/// Profile for an EZOrchestra program name (as returned by the engine scan).
+InstrumentProfile? ezorqProfile(String program) {
+  final key = program.trim().toLowerCase();
+  if (_ezorqPrograms.containsKey(key)) return _ezorqPrograms[key];
+  // Partial match: "cellos ensemble" -> cello.
+  for (final entry in _ezorqPrograms.entries) {
+    if (key.contains(entry.key)) return entry.value;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// EZDrums kits
+// ---------------------------------------------------------------------------
+
+class DrumKitProfile {
+  const DrumKitProfile(this.name, this.styles, this.gainDbBias);
+  final String name;
+  final List<String> styles; // style ids this kit fits best
+  final double gainDbBias;
+}
+
+const List<DrumKitProfile> ezdrumsKits = [
+  DrumKitProfile('808 Clásica', ['pop', 'rnb', 'funk', 'synthwave'], -1),
+  DrumKitProfile('909', ['edm', 'pop', 'synthwave'], 0),
+  DrumKitProfile('Acústica', ['rock', 'folk', 'pop', 'rnb', 'cinematic'], -1),
+  DrumKitProfile('LoFi', ['lofi', 'rnb'], -2),
+  DrumKitProfile('Trap 808', ['trap', 'hiphop', 'reggaeton'], 0),
+  DrumKitProfile('SynthWave', ['synthwave', 'edm', 'pop'], 0),
+  DrumKitProfile('Jazz', ['rnb', 'folk', 'lofi', 'funk'], -2),
+  DrumKitProfile('Latina', ['reggaeton', 'latin'], 0),
+];
+
+DrumKitProfile? ezdrumsKitProfile(String name) {
+  for (final kit in ezdrumsKits) {
+    if (kit.name.toLowerCase() == name.trim().toLowerCase()) return kit;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Catalog resolution (installed sounds <-> knowledge)
+// ---------------------------------------------------------------------------
+
+/// Mirror of the engine's `available_instruments` object.
+class InstrumentCatalog {
+  const InstrumentCatalog({
+    required this.ezsynthPresets,
+    required this.gmPrograms,
+    required this.ezorqPrograms,
+    required this.ezdrumsKits,
+    required this.vstInstruments,
+  });
+
+  factory InstrumentCatalog.fromJson(Map<String, dynamic> json) => InstrumentCatalog(
+        ezsynthPresets: (json['ezsynth_presets'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toList(growable: false),
+        gmPrograms: (json['ezinst_programs'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toList(growable: false),
+        ezorqPrograms: (json['ezorq_programs'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toList(growable: false),
+        ezdrumsKits: (json['ezdrums_kits'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toList(growable: false),
+        vstInstruments: (json['vst_instruments'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map((m) => VstInstrument(
+                  token: m['token']?.toString() ?? '',
+                  name: m['name']?.toString() ?? '',
+                  manufacturer: m['manufacturer']?.toString() ?? '',
+                  format: m['format']?.toString() ?? '',
+                ))
+            .toList(growable: false),
+      );
+
+  final List<String> ezsynthPresets;
+  final List<String> gmPrograms; // index == GM program number
+  final List<String> ezorqPrograms;
+  final List<String> ezdrumsKits;
+  final List<VstInstrument> vstInstruments;
+
+  /// `drums`, `piano`, `bass`, `sub`, `keys`, `pad`, `lead`, `pluck`,
+  /// `organ`, `bell`, `acid`, `riser` — the engine's plain tokens.
+  static const plainTokens = [
+    'drums', 'piano', 'bass', 'sub', 'keys', 'pad', 'lead', 'pluck',
+    'organ', 'bell', 'acid', 'riser',
+  ];
+}
+
+class VstInstrument {
+  const VstInstrument({
+    required this.token,
+    required this.name,
+    required this.manufacturer,
+    required this.format,
+  });
+  final String token;
+  final String name;
+  final String manufacturer;
+  final String format;
+}
+
+/// A sound the brain can actually place in the project: knowledge profile +
+/// the exact token the engine accepts in an arrangement plan.
+class ResolvedInstrument {
+  const ResolvedInstrument({
+    required this.token,
+    required this.profile,
+    required this.label,
+  });
+  final String token;
+  final InstrumentProfile profile;
+  final String label;
+}
+
+const Map<String, InstrumentProfile> _plainTokenProfiles = {
+  'drums': InstrumentProfile(id: 'drums', display: 'Drums', role: InstrumentRole.drums,
+      lowMidi: 35, highMidi: 81, freqLowHz: 40, freqHighHz: 16000, gainDbBias: -2, reverbWet: 0.1),
+  'piano': InstrumentProfile(id: 'piano', display: 'Piano', role: InstrumentRole.chords,
+      lowMidi: 21, highMidi: 108, sweetLowMidi: 48, sweetHighMidi: 84,
+      freqLowHz: 27, freqHighHz: 4200, gainDbBias: -1, highPassHz: 40, reverbWet: 0.18),
+  'bass': InstrumentProfile(id: 'bass', display: 'Bass', role: InstrumentRole.bass,
+      lowMidi: 28, highMidi: 55, sweetLowMidi: 33, sweetHighMidi: 48, polyphonic: false,
+      freqLowHz: 41, freqHighHz: 400, gainDbBias: 0, reverbWet: 0.04),
+  'sub': InstrumentProfile(id: 'sub', display: 'Sub bass', role: InstrumentRole.bass,
+      lowMidi: 24, highMidi: 48, sweetLowMidi: 26, sweetHighMidi: 40, polyphonic: false,
+      freqLowHz: 28, freqHighHz: 200, gainDbBias: 0, reverbWet: 0.02),
+  'keys': InstrumentProfile(id: 'keys', display: 'Keys', role: InstrumentRole.chords,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 53, sweetHighMidi: 86,
+      freqLowHz: 70, freqHighHz: 8000, gainDbBias: -4, highPassHz: 70, reverbWet: 0.22),
+  'pad': InstrumentProfile(id: 'pad', display: 'Pad', role: InstrumentRole.pad,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 84,
+      freqLowHz: 80, freqHighHz: 9000, gainDbBias: -8, highPassHz: 90, reverbWet: 0.4),
+  'lead': InstrumentProfile(id: 'lead', display: 'Lead', role: InstrumentRole.melody,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 86, polyphonic: false,
+      freqLowHz: 110, freqHighHz: 14000, gainDbBias: -3, reverbWet: 0.16),
+  'pluck': InstrumentProfile(id: 'pluck', display: 'Pluck', role: InstrumentRole.arp,
+      lowMidi: 48, highMidi: 96, sweetLowMidi: 60, sweetHighMidi: 88,
+      freqLowHz: 200, freqHighHz: 12000, gainDbBias: -6, panBias: 0.2, highPassHz: 150, reverbWet: 0.2),
+  'organ': InstrumentProfile(id: 'organ', display: 'Organ', role: InstrumentRole.chords,
+      lowMidi: 36, highMidi: 96, sweetLowMidi: 48, sweetHighMidi: 79,
+      freqLowHz: 65, freqHighHz: 8000, gainDbBias: -3, highPassHz: 60, reverbWet: 0.2),
+  'bell': InstrumentProfile(id: 'bell', display: 'Bell', role: InstrumentRole.arp,
+      lowMidi: 48, highMidi: 108, sweetLowMidi: 65, sweetHighMidi: 96,
+      freqLowHz: 400, freqHighHz: 12000, gainDbBias: -8, panBias: 0.1, highPassHz: 200, reverbWet: 0.35),
+  'acid': InstrumentProfile(id: 'acid', display: 'Acid bass', role: InstrumentRole.bass,
+      lowMidi: 24, highMidi: 60, sweetLowMidi: 28, sweetHighMidi: 48, polyphonic: false,
+      freqLowHz: 33, freqHighHz: 6000, gainDbBias: -2, reverbWet: 0.08),
+  'riser': InstrumentProfile(id: 'riser', display: 'Riser', role: InstrumentRole.fx,
+      lowMidi: 48, highMidi: 96, freqLowHz: 200, freqHighHz: 18000, gainDbBias: -10, reverbWet: 0.5),
+};
+
+/// Resolves an engine instrument token (`drums`, `gm:40`, `ezsynth:<preset>`,
+/// `ezorq:<program>`, `vst:<uid>`, plain English/Spanish names) to knowledge.
+/// Returns `null` when the token is unknown to the brain.
+ResolvedInstrument? resolveInstrumentToken(String token, {InstrumentCatalog? catalog}) {
+  final t = token.trim();
+  final plain = _plainTokenProfiles[t.toLowerCase()];
+  if (plain != null) return ResolvedInstrument(token: t, profile: plain, label: plain.display);
+  if (t.startsWith('gm:')) {
+    final n = int.tryParse(t.substring(3));
+    if (n == null) return null;
+    final p = gmProfile(n);
+    return ResolvedInstrument(token: t, profile: p, label: p.display);
+  }
+  if (t.startsWith('ezsynth:')) {
+    final name = t.substring('ezsynth:'.length);
+    final p = ezsynthProfile(name);
+    if (p == null) return null;
+    return ResolvedInstrument(token: t, profile: p, label: name);
+  }
+  if (t.startsWith('ezorq:')) {
+    final name = t.substring('ezorq:'.length);
+    final p = ezorqProfile(name);
+    if (p == null) return null;
+    return ResolvedInstrument(token: t, profile: p, label: p.display);
+  }
+  if (t.startsWith('vst:')) {
+    final p = profileFromName(t.substring(4));
+    return ResolvedInstrument(token: t, profile: p, label: t.substring(4));
+  }
+  // Human names ("Violines", "Piano eléctrico"…): free-name profiling.
+  final p = profileFromName(t);
+  return ResolvedInstrument(token: t, profile: p, label: t);
+}
+
+/// Best-effort profiling of any instrument name (EN/ES), used for VSTs and
+/// free-text. Never returns null: falls back to a generic chord profile.
+InstrumentProfile profileFromName(String name) {
+  final s = name.toLowerCase();
+  bool has(List<String> words) => words.any(s.contains);
+  if (has(['drum', 'bateria', 'batería', 'kit', 'perc'])) {
+    return _plainTokenProfiles['drums']!;
+  }
+  if (has(['sub', '808'])) return _plainTokenProfiles['sub']!;
+  if (has(['bass', 'bajo'])) {
+    return has(['acid', 'reese', 'growl']) ? _plainTokenProfiles['acid']! : _plainTokenProfiles['bass']!;
+  }
+  if (has(['pad', 'atmos', 'drone', 'textura'])) return _plainTokenProfiles['pad']!;
+  if (has(['pluck', 'púa', 'pua', 'kalimba', 'marimba'])) return _plainTokenProfiles['pluck']!;
+  if (has(['lead', 'flute', 'trumpet', 'sax', 'violin', 'melody', 'melodia', 'melodía',
+      'guitarra lead', 'sintetizador lead'])) {
+    return _plainTokenProfiles['lead']!;
+  }
+  if (has(['bell', 'campana', 'glocken', 'celesta'])) return _plainTokenProfiles['bell']!;
+  if (has(['organ', 'organo', 'órgano'])) return _plainTokenProfiles['organ']!;
+  if (has(['strings', 'cuerdas', 'ensemble', 'orquesta', 'viola', 'cello', 'orquestal'])) {
+    return _gmFamilies[6]!;
+  }
+  if (has(['brass', 'viento metal', 'horn', 'trompeta', 'trombon', 'trombón'])) {
+    return _gmFamilies[7]!;
+  }
+  if (has(['flauta', 'clarinete', 'oboe', 'fagot', 'woodwind'])) return _gmFamilies[8]!;
+  if (has(['piano', 'keys', 'teclado', 'rhodes', 'wurli', 'ep ', 'electric piano'])) {
+    return has(['electric', 'eléctrico', 'rhodes', 'wurli']) ? gmProfile(4) : _plainTokenProfiles['piano']!;
+  }
+  if (has(['guitar', 'guitarra', 'ukelele'])) return _gmFamilies[3]!;
+  if (has(['arp', 'arpegio', 'secuenciador'])) return _plainTokenProfiles['pluck']!;
+  if (has(['riser', 'fx', 'efecto', 'sweep', 'downlifter'])) return _plainTokenProfiles['riser']!;
+  return _plainTokenProfiles['keys']!;
+}
+
+/// Chooses the best installed token for a role/style, preferring the app's
+/// built-in sounds. Returns `null` when nothing fits (caller decides fallback).
+ResolvedInstrument? pickInstrument(
+  InstrumentCatalog catalog,
+  InstrumentRole role, {
+  String? styleId,
+  int? preferredGmProgram,
+}) {
+  switch (role) {
+    case InstrumentRole.drums:
+      return const ResolvedInstrument(
+        token: 'drums',
+        profile: InstrumentProfile(id: 'drums', display: 'Drums', role: InstrumentRole.drums,
+            lowMidi: 35, highMidi: 81, freqLowHz: 40, freqHighHz: 16000, gainDbBias: -2, reverbWet: 0.1),
+        label: 'Drums',
+      );
+    case InstrumentRole.bass:
+      // Style synths first, then EZSynth bass presets, then GM basses.
+      if (styleId == 'trap' || styleId == 'hiphop') {
+        return const ResolvedInstrument(
+          token: 'sub',
+          profile: InstrumentProfile(id: 'sub', display: 'Sub bass', role: InstrumentRole.bass,
+              lowMidi: 24, highMidi: 48, sweetLowMidi: 26, sweetHighMidi: 40, polyphonic: false,
+              freqLowHz: 28, freqHighHz: 200, gainDbBias: 0, reverbWet: 0.02),
+          label: 'Sub bass',
+        );
+      }
+      final preset = catalog.ezsynthPresets.firstWhere(
+        (p) => p.toLowerCase().startsWith('bass'),
+        orElse: () => '',
+      );
+      if (preset.isNotEmpty) {
+        return ResolvedInstrument(
+          token: 'ezsynth:$preset',
+          profile: _ezsynthCategories['Bass']!,
+          label: preset,
+        );
+      }
+      return ResolvedInstrument(
+        token: 'gm:${preferredGmProgram ?? 33}',
+        profile: gmProfile(preferredGmProgram ?? 33),
+        label: gmProfile(preferredGmProgram ?? 33).display,
+      );
+    case InstrumentRole.chords:
+    case InstrumentRole.pad:
+    case InstrumentRole.melody:
+    case InstrumentRole.arp:
+    case InstrumentRole.texture:
+    case InstrumentRole.strings:
+    case InstrumentRole.brass:
+    case InstrumentRole.woodwinds:
+    case InstrumentRole.percussion:
+    case InstrumentRole.fx:
+      return _pickMelodic(catalog, role, preferredGmProgram);
+    case InstrumentRole.other:
+      return null;
+  }
+}
+
+ResolvedInstrument? _pickMelodic(
+  InstrumentCatalog catalog,
+  InstrumentRole role,
+  int? preferredGmProgram,
+) {
+  const categoryForRole = {
+    InstrumentRole.pad: 'Pad',
+    InstrumentRole.melody: 'Lead',
+    InstrumentRole.arp: 'Pluck',
+    InstrumentRole.texture: 'Texture',
+    InstrumentRole.strings: 'Strings',
+    InstrumentRole.brass: 'Brass',
+  };
+  final category = categoryForRole[role];
+  if (category != null) {
+    final preset = catalog.ezsynthPresets.firstWhere(
+      (p) => p.toLowerCase().startsWith(category.toLowerCase()),
+      orElse: () => '',
+    );
+    if (preset.isNotEmpty) {
+      return ResolvedInstrument(
+        token: 'ezsynth:$preset',
+        profile: _ezsynthCategories[category]!,
+        label: preset,
+      );
+    }
+  }
+  if (role == InstrumentRole.strings || role == InstrumentRole.melody && catalog.ezorqPrograms.isNotEmpty) {
+    const ezorqForRole = {
+      InstrumentRole.strings: 'violin',
+      InstrumentRole.melody: 'flute',
+    };
+    final wanted = ezorqForRole[role];
+    if (wanted != null) {
+      final program = catalog.ezorqPrograms.firstWhere(
+        (p) => p.toLowerCase().contains(wanted),
+        orElse: () => '',
+      );
+      if (program.isNotEmpty) {
+        return ResolvedInstrument(
+          token: 'ezorq:$program',
+          profile: ezorqProfile(program) ?? _gmFamilies[8]!,
+          label: program,
+        );
+      }
+    }
+  }
+  if (preferredGmProgram != null) {
+    return ResolvedInstrument(
+      token: 'gm:$preferredGmProgram',
+      profile: gmProfile(preferredGmProgram),
+      label: gmProfile(preferredGmProgram).display,
+    );
+  }
+  // Generic fallbacks per role.
+  const fallback = {
+    InstrumentRole.chords: 0, // piano
+    InstrumentRole.pad: 89,
+    InstrumentRole.melody: 81,
+    InstrumentRole.arp: 98,
+    InstrumentRole.texture: 89,
+    InstrumentRole.strings: 48,
+    InstrumentRole.brass: 60,
+    InstrumentRole.woodwinds: 73,
+    InstrumentRole.percussion: 118,
+    InstrumentRole.fx: 119,
+  };
+  final program = fallback[role] ?? 0;
+  return ResolvedInstrument(
+    token: 'gm:$program',
+    profile: gmProfile(program),
+    label: gmProfile(program).display,
+  );
+}
