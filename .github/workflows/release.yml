@@ -23,9 +23,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Install CMake, Ninja and libsndfile
+      - name: Install CMake and Ninja
         run: |
-          brew install cmake ninja libsndfile
+          brew install cmake ninja
 
       - name: Download Flutter SDK
         run: |
@@ -48,11 +48,19 @@ jobs:
           const String kAppVersion = '$VERSION';
           EOF
 
-      - name: Build engine
+      - name: Build engine (universal x86_64+arm64, FluidSynth estático)
         run: |
+          # Universal: el ejecutable Flutter es x86_64+arm64 — una dylib de
+          # una sola arquitectura rompe la carga del engine en la otra.
+          # FluidSynth ESTÁTICO y sin SF3: el engine es autocontenido y no
+          # depende ni del Homebrew del runner ni de un RPATH de build.
+          # (Espejo exacto de build_app.sh en modo UNIVERSAL=1.)
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCADENCE_SF3=OFF
           cmake --build build --target cadence_engine_shared -j $(sysctl -n hw.ncpu)
 
       - name: Build Flutter app
@@ -69,6 +77,11 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" \
             "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APP_VERSION" \
+            "$APP/Contents/Info.plist"
+          # The universal engine dylib requires macOS 12 (deployment target):
+          # declaring 10.15 lets users on 10.15/11 install an app whose engine
+          # cannot load. Honest minimum.
+          /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 12.0" \
             "$APP/Contents/Info.plist"
           # Copy engine dylib into the app bundle
           cp "build/engine/libcadence_engine.dylib" "$APP/Contents/MacOS/"
