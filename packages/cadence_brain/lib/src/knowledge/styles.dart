@@ -1166,11 +1166,13 @@ final List<StyleDef> styleLibrary = [
       ]),
     ],
     rolePlan: const [
+      // La intro épica debe TENER cuerdas y melodía desde el principio:
+      // cuerdas son la identidad del estilo (bajo intensidad 0.1).
       RoleRange(InstrumentRole.drums, 0.45),
       RoleRange(InstrumentRole.bass, 0.1),
       RoleRange(InstrumentRole.chords, 0.15),
-      RoleRange(InstrumentRole.strings, 0.25),
-      RoleRange(InstrumentRole.melody, 0.3),
+      RoleRange(InstrumentRole.strings, 0.1),
+      RoleRange(InstrumentRole.melody, 0.2),
       RoleRange(InstrumentRole.brass, 0.55),
       RoleRange(InstrumentRole.woodwinds, 0.4),
       RoleRange(InstrumentRole.percussion, 0.45),

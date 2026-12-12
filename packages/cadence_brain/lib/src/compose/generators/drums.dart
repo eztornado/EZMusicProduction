@@ -116,11 +116,11 @@ List<GeneratedNote> swingHatFamily(List<GeneratedNote> notes, double swing) {
 List<GeneratedNote> styleFill(PlannedSection section, CompositionPlan plan, Rng rng) {
   final notes = <GeneratedNote>[];
   final base = (section.bars - 1) * 16.0;
-  final rising = (int pitch, int i, {double top = 0.95}) => GeneratedNote(
+  GeneratedNote rising(int pitch, int i) => GeneratedNote(
         pitch: pitch,
         startBeat: base + _fillSteps[i],
         lengthBeats: 0.25,
-        velocity: 0.55 + i * 0.1 > top ? top : 0.55 + i * 0.1,
+        velocity: (0.55 + i * 0.1).clamp(0.3, 0.95),
       );
   switch (plan.style.id) {
     case 'cinematic':
