@@ -42,7 +42,7 @@ Sin buscar plugins, sin packs adicionales que comprar y sin suscripciones. Insta
 | **Librería de sonidos** | Más de 21.000 loops y golpes sueltos gratis, con búsqueda por categoría y tipo, escucha previa y colocación directa en la pista seleccionada. |
 | **Instrumentos incluidos** | EZInstruments (128 sonidos General MIDI + kit de batería), EZSynth, EZDrums y EZOrchestra. |
 | **Efectos incluidos** | EZQ4 (ecualizador paramétrico de 8 bandas), EZCompresor, EZLimitador, EZ Reverb, EZ Delay, EZ AutoFilter, EZ Chorus, EZ Drive, EZ Utility y EZArpegiador. |
-| **Herramientas IA** | Asistente de mezcla IA (auto-balanceo de niveles, pan, EQ, compresión), arreglista de canciones IA, generación musical IA (MusicVAE/LSTM). |
+| **Herramientas IA** | **Studio Brain** — cerebro musical local (sin LLM, sin red): compone, amplía, completa y corrige arreglos desde un prompt, y aprende de tu feedback. Más el asistente de mezcla IA y el arreglista LLM opcional. |
 | **Control remoto** | Servidor WebSocket por LAN para control y monitorización externa desde apps compañeras. |
 | **Piano Roll** | Dibujo, redimensionado y edición de velocidad de notas, más cuantización no destructiva con rejilla, swing, catch range, iQ y freeze. |
 | **Mezclador y efectos** | Canales con insertos, sends, pan, mute/solo y medidores, canal master y Channel Settings. Aloja plugins AU y VST3. |
@@ -95,8 +95,9 @@ Los efectos integrados se abren en un editor Flutter adaptativo: arrastra un kno
 
 ### Herramientas impulsadas por IA
 
+- **Studio Brain (IA local)** — compone, amplía, completa o corrige arreglos desde un prompt corto (español o inglés), **sin LLM y sin red**: una base de conocimiento de teoría musical, 12 estilos, un corpus interno de referencia y generadores deterministas producen un arreglo multipista completo que se aplica como una sola entrada de undo. Conoce cada instrumento y efecto instalado, lee el proyecto actual (tonalidad, acordes, estructura) y aprende de tu feedback 👍/👎. También disponible para agentes externos mediante un **servidor MCP integrado** (`dart run packages/cadence_brain/bin/cadence_mcp.dart`). Ver `docs/design/ai-brain.md`.
 - **Asistente de mezcla IA** — analiza el proyecto y auto-balancea niveles, pan, EQ y compresión en todas las pistas. Un clic para obtener una mezcla inicial profesional.
-- **Arreglista de canciones IA** — genera estructuras completas de canción a partir de una idea semilla, creando secciones (intro, verso, estribillo, puente, final) con instrumentación y transiciones apropiadas.
+- **Arreglista de canciones IA (LLM opcional)** — el arreglista original con modelos, mantenido para quien lo prefiera; nunca necesario.
 - **Generación musical IA** — usa los modelos MusicVAE y LSTM para generar material melódico que puedes grabar directamente en clips MIDI.
 
 ### Control remoto

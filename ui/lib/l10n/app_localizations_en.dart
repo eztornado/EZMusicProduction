@@ -1527,4 +1527,67 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get performanceMiniLab => 'MiniLab 3';
+
+  @override
+  String get brainDialogTitle => 'Studio Brain (local AI)';
+
+  @override
+  String get brainLocalBadge => 'No LLM · offline';
+
+  @override
+  String get brainTaskCompose => 'Compose from scratch';
+
+  @override
+  String get brainTaskExtend => 'Extend';
+
+  @override
+  String get brainTaskComplement => 'Complement';
+
+  @override
+  String get brainTaskFix => 'Fix';
+
+  @override
+  String get brainPromptHint => 'Describe what you want: \"trap oscuro con 808\", \"pop alegre para radio\", \"banda sonora épica\"…';
+
+  @override
+  String get brainStyleLabel => 'Style:';
+
+  @override
+  String get brainStyleAuto => 'Auto (from prompt)';
+
+  @override
+  String get brainSeedLabel => 'Seed:';
+
+  @override
+  String get brainPrivacyNote => '100% local · nothing leaves your machine';
+
+  @override
+  String get brainReplacesTrack => 'replaces content';
+
+  @override
+  String get brainFeedbackQuestion => 'Did the plan work for you?';
+
+  @override
+  String get brainFeedbackUpTooltip => 'Good — learn from this';
+
+  @override
+  String get brainFeedbackDownTooltip => 'Not really — avoid this direction';
+
+  @override
+  String get brainFeedbackNote => 'your feedback tunes future generations (local file)';
+
+  @override
+  String get brainClose => 'Close';
+
+  @override
+  String get brainApplyButton => 'Apply to project';
+
+  @override
+  String get brainGenerateButton => 'Generate';
+
+  @override
+  String get brainToolbarButton => 'Brain';
+
+  @override
+  String get brainToolbarTooltip => 'Studio Brain: compose, extend, complete or fix — local AI, no LLM';
 }

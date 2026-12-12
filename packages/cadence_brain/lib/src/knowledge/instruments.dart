@@ -731,7 +731,7 @@ ResolvedInstrument? _pickMelodic(
       );
     }
   }
-  if (role == InstrumentRole.strings || role == InstrumentRole.melody && catalog.ezorqPrograms.isNotEmpty) {
+  if (role == InstrumentRole.strings || (role == InstrumentRole.melody && catalog.ezorqPrograms.isNotEmpty)) {
     const ezorqForRole = {
       InstrumentRole.strings: 'violin',
       InstrumentRole.melody: 'flute',
@@ -743,11 +743,16 @@ ResolvedInstrument? _pickMelodic(
         orElse: () => '',
       );
       if (program.isNotEmpty) {
-        return ResolvedInstrument(
-          token: 'ezorq:$program',
-          profile: ezorqProfile(program) ?? _gmFamilies[8]!,
-          label: program,
-        );
+        final profile = ezorqProfile(program);
+        // Unknown program names must not inherit a wrong-role profile
+        // (e.g. woodwinds for strings): fall through to the GM fallback.
+        if (profile != null) {
+          return ResolvedInstrument(
+            token: 'ezorq:$program',
+            profile: profile,
+            label: program,
+          );
+        }
       }
     }
   }

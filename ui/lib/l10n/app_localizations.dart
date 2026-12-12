@@ -2928,6 +2928,132 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'MiniLab 3'**
   String get performanceMiniLab;
+
+  /// No description provided for @brainDialogTitle.
+  ///
+  /// In es, this message translates to:
+  /// **'Studio Brain (IA local)'**
+  String get brainDialogTitle;
+
+  /// No description provided for @brainLocalBadge.
+  ///
+  /// In es, this message translates to:
+  /// **'Sin LLM · offline'**
+  String get brainLocalBadge;
+
+  /// No description provided for @brainTaskCompose.
+  ///
+  /// In es, this message translates to:
+  /// **'Componer desde cero'**
+  String get brainTaskCompose;
+
+  /// No description provided for @brainTaskExtend.
+  ///
+  /// In es, this message translates to:
+  /// **'Ampliar'**
+  String get brainTaskExtend;
+
+  /// No description provided for @brainTaskComplement.
+  ///
+  /// In es, this message translates to:
+  /// **'Completar'**
+  String get brainTaskComplement;
+
+  /// No description provided for @brainTaskFix.
+  ///
+  /// In es, this message translates to:
+  /// **'Corregir'**
+  String get brainTaskFix;
+
+  /// No description provided for @brainPromptHint.
+  ///
+  /// In es, this message translates to:
+  /// **'Describe lo que quieres: \"trap oscuro con 808\", \"pop alegre para radio\", \"banda sonora épica\"…'**
+  String get brainPromptHint;
+
+  /// No description provided for @brainStyleLabel.
+  ///
+  /// In es, this message translates to:
+  /// **'Estilo:'**
+  String get brainStyleLabel;
+
+  /// No description provided for @brainStyleAuto.
+  ///
+  /// In es, this message translates to:
+  /// **'Auto (del prompt)'**
+  String get brainStyleAuto;
+
+  /// No description provided for @brainSeedLabel.
+  ///
+  /// In es, this message translates to:
+  /// **'Semilla:'**
+  String get brainSeedLabel;
+
+  /// No description provided for @brainPrivacyNote.
+  ///
+  /// In es, this message translates to:
+  /// **'100% local · nada sale de tu equipo'**
+  String get brainPrivacyNote;
+
+  /// No description provided for @brainReplacesTrack.
+  ///
+  /// In es, this message translates to:
+  /// **'reemplaza contenido'**
+  String get brainReplacesTrack;
+
+  /// No description provided for @brainFeedbackQuestion.
+  ///
+  /// In es, this message translates to:
+  /// **'¿Te sirvió el plan?'**
+  String get brainFeedbackQuestion;
+
+  /// No description provided for @brainFeedbackUpTooltip.
+  ///
+  /// In es, this message translates to:
+  /// **'Bien — aprender de esto'**
+  String get brainFeedbackUpTooltip;
+
+  /// No description provided for @brainFeedbackDownTooltip.
+  ///
+  /// In es, this message translates to:
+  /// **'No — evitar esta dirección'**
+  String get brainFeedbackDownTooltip;
+
+  /// No description provided for @brainFeedbackNote.
+  ///
+  /// In es, this message translates to:
+  /// **'tu feedback ajusta las generaciones futuras (fichero local)'**
+  String get brainFeedbackNote;
+
+  /// No description provided for @brainClose.
+  ///
+  /// In es, this message translates to:
+  /// **'Cerrar'**
+  String get brainClose;
+
+  /// No description provided for @brainApplyButton.
+  ///
+  /// In es, this message translates to:
+  /// **'Aplicar al proyecto'**
+  String get brainApplyButton;
+
+  /// No description provided for @brainGenerateButton.
+  ///
+  /// In es, this message translates to:
+  /// **'Generar'**
+  String get brainGenerateButton;
+
+  /// No description provided for @brainToolbarButton.
+  ///
+  /// In es, this message translates to:
+  /// **'Brain'**
+  String get brainToolbarButton;
+
+  /// No description provided for @brainToolbarTooltip.
+  ///
+  /// In es, this message translates to:
+  /// **'Studio Brain: componer, ampliar, completar o corregir — IA local sin LLM'**
+  String get brainToolbarTooltip;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

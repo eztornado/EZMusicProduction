@@ -1527,4 +1527,67 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get performanceMiniLab => 'MiniLab 3';
+
+  @override
+  String get brainDialogTitle => 'Studio Brain（ローカルAI）';
+
+  @override
+  String get brainLocalBadge => 'LLMなし・オフライン';
+
+  @override
+  String get brainTaskCompose => 'ゼロから作曲';
+
+  @override
+  String get brainTaskExtend => '拡張';
+
+  @override
+  String get brainTaskComplement => '補完';
+
+  @override
+  String get brainTaskFix => '修正';
+
+  @override
+  String get brainPromptHint => 'やりたいことを書いてください：\"ダークなトラップ\"、\"明るいポップ\"、\"壮大なサントラ\"など';
+
+  @override
+  String get brainStyleLabel => 'スタイル：';
+
+  @override
+  String get brainStyleAuto => '自動（プロンプトから）';
+
+  @override
+  String get brainSeedLabel => 'シード：';
+
+  @override
+  String get brainPrivacyNote => '100%ローカル・外部送信なし';
+
+  @override
+  String get brainReplacesTrack => '内容を置き換え';
+
+  @override
+  String get brainFeedbackQuestion => 'このプランは役に立ちましたか？';
+
+  @override
+  String get brainFeedbackUpTooltip => '良い — これから学ぶ';
+
+  @override
+  String get brainFeedbackDownTooltip => '今ひとつ — この方向を避ける';
+
+  @override
+  String get brainFeedbackNote => 'フィードバックは今後の生成に反映されます（ローカルファイル）';
+
+  @override
+  String get brainClose => '閉じる';
+
+  @override
+  String get brainApplyButton => 'プロジェクトに適用';
+
+  @override
+  String get brainGenerateButton => '生成';
+
+  @override
+  String get brainToolbarButton => 'Brain';
+
+  @override
+  String get brainToolbarTooltip => 'Studio Brain：作曲・拡張・補完・修正 — LLMなしのローカルAI';
 }

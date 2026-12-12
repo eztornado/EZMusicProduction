@@ -5757,6 +5757,24 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
         const double beatSeconds =
             60.0 / juce::jmax(20.0, project.tempoBpm);
 
+        // Optional clean-up pass (fix mode): erase the MIDI clips of the
+        // requested tracks HERE, inside the same undo entry as the plan.
+        if (! plan.clearTracks.empty())
+        {
+            for (const auto clearId : plan.clearTracks)
+            {
+                for (auto& track : project.tracks)
+                {
+                    if (track.id != clearId)
+                        continue;
+                    track.clips.erase(
+                        std::remove_if(track.clips.begin(), track.clips.end(),
+                                       [](const Clip& c) { return c.isMidi(); }),
+                        track.clips.end());
+                }
+            }
+        }
+
         auto uniqueName = [&] (juce::String base)
         {
             base = base.trim();

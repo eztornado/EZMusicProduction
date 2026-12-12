@@ -243,6 +243,19 @@ cliente; el resto, en el hilo de mensajes.
 | --- | --- | --- |
 | `project.undo` | — | `{changed, revision}`. |
 | `project.redo` | — | `{changed, revision}`. |
+| `project.context` | `trackId` (opcional), `anchor` (s, opcional), `bars` (1..64) | `{context}` — el mismo JSON de contexto que usa el arreglador (tempo, compás, tonalidad, acordes por compás, pistas con clips/notas resumidas y `available_instruments`). Solo lectura. |
+
+### 6.3b Cadence Brain (arreglos y mezcla por remoto)
+
+Estos comandos exponen la inteligencia musical local al protocolo remoto;
+son los mismos que consume el servidor MCP.
+
+| Comando | Campos | Resultado |
+| --- | --- | --- |
+| `arrange.applyPlan` | `plan` (JSON del plan; posiciones en corcheas de negra) | `{revision, summary}`. Valida TODO el plan antes de tocar el proyecto y lo aplica como UNA entrada de undo. Plan inválido → `invalid_argument` y proyecto intacto. |
+| `mix.analyze` | `prompt`, `targetLufs`, `truePeak`, `profile`, `masterOnly`, `maxIssues` | `{state}` (1 = running). Lanza el análisis de mezcla offline. |
+| `mix.poll` | — | `{state, running, report?}` — `report` presente cuando `state` es 2 (ready). |
+| `mix.apply` | `issueId` (opcional) o `moves` (JSON de moves) | `{revision, applied}`. Aplica el plan entero, un issue o moves concretos como UNA undo. |
 
 ### 6.4 Mezclador
 

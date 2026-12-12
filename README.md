@@ -44,7 +44,7 @@ No plugin hunting, no add-on packs to buy, no subscriptions. Install it, open it
 | **Sound library** | More than 21,000 free loops and one-shots, searchable by category and type, with in-place audition and direct placement on the selected track. |
 | **Built-in instruments** | EZInstruments (128 General MIDI sounds + drum kit), EZSynth, EZDrums and EZOrchestra. |
 | **Built-in effects** | EZQ4 (8-band parametric EQ), EZCompressor, EZLimiter, EZ Reverb, EZ Delay, EZ AutoFilter, EZ Chorus, EZ Drive, EZ Utility and EZArpeggiator. |
-| **AI tools** | AI Mix Assistant (auto-balance levels, pan, EQ, compression), AI Song Arranger (generate full song structures), AI Music Generation (MusicVAE/LSTM melody generation). |
+| **AI tools** | **Studio Brain** — local music brain (no LLM, no network): composes, extends, completes and fixes arrangements from a prompt, learns from your feedback. Plus the AI Mix Assistant (auto-balance levels, pan, EQ, compression) and the optional LLM Song Arranger. |
 | **Remote control** | LAN WebSocket server for external control and monitoring from companion apps. |
 | **Piano Roll** | Note drawing, resizing and velocity editing, plus non-destructive quantize with grid, swing, catch range, iQ and freeze. |
 | **Mixer and effects** | Channel strips with inserts, sends, pan, mute/solo and meters, a master strip and Channel Settings. Hosts AU and VST3 plugins. |
@@ -97,8 +97,9 @@ Built-in effects open in a responsive Flutter device editor: drag a knob to chan
 
 ### AI-powered tools
 
+- **Studio Brain (local AI)** — compose, extend, complete or fix arrangements from a short prompt (English or Spanish), with **no LLM and no network**: a music-theory knowledge base, 12 style libraries, an internal reference corpus and deterministic generators produce a full multi-track arrangement that applies as one undo step. It knows every installed instrument and effect, reads the current project (key, chords, structure) and learns from your 👍/👎 feedback. Also available to external agents through a **built-in MCP server** (`dart run packages/cadence_brain/bin/cadence_mcp.dart`). See `docs/design/ai-brain.md`.
 - **AI Mix Assistant** — analyses the project and auto-balances levels, pan, EQ and compression across all tracks. One click to get a professional-sounding starting mix.
-- **AI Song Arranger** — generates full song structures from a seed idea, creating sections (intro, verse, chorus, bridge, outro) with appropriate instrumentation and transitions.
+- **AI Song Arranger (optional LLM)** — the original model-powered arranger, kept for users who prefer it; never required.
 - **AI Music Generation** — uses MusicVAE and LSTM models to generate melodic material that you can record directly into MIDI clips.
 
 ### Remote control

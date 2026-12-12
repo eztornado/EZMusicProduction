@@ -1,18 +1,31 @@
 {
   "@@locale": "es",
-
   "appTitle": "Cadence",
   "appNoClip": "Sin clip",
   "appEngineUnavailable": "Engine no disponible",
   "appDylibError": "No se pudo cargar la librería del motor: {error}\nCompila el engine: cmake --build build (o define CADENCE_ENGINE_DYLIB con la ruta completa)",
-  "@appDylibError": { "placeholders": { "error": { "type": "String" } } },
+  "@appDylibError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "appDylibOk": "engine ok",
   "appStatusLine": "{tracks} pistas · {duration} s · engine ok",
-  "@appStatusLine": { "placeholders": { "tracks": { "type": "String" }, "duration": { "type": "String" } } },
+  "@appStatusLine": {
+    "placeholders": {
+      "tracks": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
   "appWindowMixer": "Mixer — EZMusicProduction",
   "appWindowPianoRoll": "Piano roll",
   "appWindowAutomation": "Automatización",
-
   "appMenuNew": "Nuevo",
   "appMenuOpen": "Abrir…",
   "appMenuSave": "Guardar",
@@ -26,7 +39,6 @@
   "appMenuRemote": "Control remoto",
   "appMenuDebug": "Debug",
   "appMenuDebugTooltip": "Abrir la consola de depuración en tiempo real",
-
   "transportTempoTimeSig": "Tempo y compás",
   "transportTempoHint": "Tempo (BPM, 20–300)",
   "transportTimeSig": "Compás",
@@ -43,14 +55,18 @@
   "transportRestartAudio": "Reiniciar audio (recupera el sonido si se corta)",
   "transportUndo": "Undo",
   "transportRedo": "Redo",
-
   "mixerUndock": "Desacoplar el mixer en su propia ventana",
   "mixerFxOf": "FX de {name}",
-  "@mixerFxOf": { "placeholders": { "name": { "type": "String" } } },
+  "@mixerFxOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "mixerMaster": "Master",
   "mixerMasterFx": "FX de master",
   "mixerMinusInf": "-inf",
-
   "timelineSplitAtPlayhead": "Dividir en el playhead",
   "timelineDeleteClip": "Borrar clip",
   "timelineTracks": "Tracks",
@@ -73,10 +89,15 @@
   "timelineTrackColor": "Track color",
   "timelineInternalSynth": "Sinte",
   "timelineTrackInstrument": "Instrumento de pista",
-
   "pianoRollClipUnavailable": "Clip no disponible",
   "pianoRollTitle": "Piano roll — {name}",
-  "@pianoRollTitle": { "placeholders": { "name": { "type": "String" } } },
+  "@pianoRollTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pianoRollHint": "arrastrar en vacío: seleccionar · arrastrar: mover · borde: largo · Supr: borrar",
   "pianoRollUndock": "Desacoplar en su propia ventana",
   "pianoRollToolMove": "Mover/estirar notas",
@@ -89,15 +110,26 @@
   "pianoRollIQ": "iQ",
   "pianoRollReset": "Reset",
   "pianoRollFreeze": "Freeze",
-
   "automationAddPluginHint": "Añade un plugin a este canal para automatizar sus parámetros",
   "automationChoosePlugin": "Elige plugin",
   "automationParams": "Parámetros — {name}",
-  "@automationParams": { "placeholders": { "name": { "type": "String" } } },
+  "@automationParams": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "automationCancel": "Cancelar",
   "automationTitleNoTrack": "Automatización — selecciona una pista",
   "automationTitle": "Automatización — {name}",
-  "@automationTitle": { "placeholders": { "name": { "type": "String" } } },
+  "@automationTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "automationVolume": "Volumen",
   "automationPan": "Pan",
   "automationSustain": "Pedal (sustain CC64)",
@@ -107,20 +139,30 @@
   "automationNoSelection": "Selecciona una pista en el header para editar su automatización",
   "automationEmpty": "Sin automatización — click para añadir puntos",
   "automationParamLaneDefault": "Param",
-
   "channelUnavailable": "Canal no disponible",
   "channelTitle": "Canal — {name}",
-  "@channelTitle": { "placeholders": { "name": { "type": "String" } } },
+  "@channelTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "channelInstrumentSection": "INSTRUMENTO",
   "channelInternalSynth": "Sinte interno",
   "channelInsertsSection": "INSERTS",
   "channelFxOf": "FX de {name}",
-  "@channelFxOf": { "placeholders": { "name": { "type": "String" } } },
+  "@channelFxOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "channelAddFx": "Añadir FX",
   "channelBypass": "Bypass",
   "channelEditPlugin": "Editar plugin",
   "channelRemove": "Quitar",
-
   "exportTitle": "Exportar",
   "exportExported": "Exportado",
   "exportOpenFolder": "Abrir carpeta",
@@ -128,22 +170,35 @@
   "exportWav16": "WAV 16-bit",
   "exportWav24": "WAV 24-bit",
   "exportRateInfo": "Frecuencia: la del proyecto ({rate} Hz) · estéreo · render offline (más rápido que el tiempo real)",
-  "@exportRateInfo": { "placeholders": { "rate": { "type": "String" } } },
+  "@exportRateInfo": {
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
   "exportMp3Soon": "MP3: próximamente (requiere codificador externo)",
   "exportClose": "Cerrar",
   "exportCancel": "Cancelar",
   "exportExporting": "Exportando…",
-
   "progressLoadingProject": "Cargando proyecto",
   "progressReadingProject": "Leyendo el proyecto…",
   "progressLoadingInstruments": "Cargando instrumentos… {done}/{total}",
-  "@progressLoadingInstruments": { "placeholders": { "done": { "type": "int" }, "total": { "type": "int" } } },
+  "@progressLoadingInstruments": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "progressRenderingProject": "Renderizando proyecto",
   "progressPreparingRender": "Preparando el render…",
   "progressMixingAudio": "Mezclando audio…",
   "progressImporting": "Importando…",
   "progressDontClose": "No cierres esta ventana mientras termina.",
-
   "addTrackTitle": "Añadir pista",
   "addTrackName": "Nombre",
   "addTrackColor": "Color",
@@ -154,15 +209,19 @@
   "addTrackTrack": "Pista",
   "addTrackCreate": "Crear pista",
   "addTrackDefaultName": "Pista {n}",
-  "@addTrackDefaultName": { "placeholders": { "n": { "type": "String" } } },
-
+  "@addTrackDefaultName": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
   "pluginAddTitle": "Añadir plugin",
   "pluginSearchHint": "Buscar plugin…",
   "pluginScanning": "Escaneando…",
   "pluginNoResults": "Sin resultados",
   "pluginKindInstrument": "instrumento",
   "pluginKindEffect": "efecto",
-
   "projectDefaultName": "Mi proyecto",
   "projectSaveAs": "Guardar proyecto como…",
   "projectNameLabel": "Nombre del proyecto",
@@ -170,11 +229,16 @@
   "projectSave": "Guardar",
   "projectAppName": "EZMusicProduction",
   "projectVersion": "Versión {version}",
-  "@projectVersion": { "placeholders": { "version": { "type": "String" } } },
+  "@projectVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "projectAuthors": "Creado por EzTornado — Iván Pastor Simarro",
   "projectWeb": "www.ezmusicproduction.com",
   "projectClose": "Cerrar",
-
   "soundLibTitle": "Biblioteca de sonidos",
   "soundLibSearchHint": "Buscar…",
   "soundLibAllTypes": "Todo",
@@ -185,15 +249,51 @@
   "soundLibEmpty": "Nada por aquí",
   "soundLibFooter": "Sonidos de Wikimedia Commons e Internet Archive bajo licencias libres (CC0 / dominio público / CC-BY / BY-SA). Cada descarga guarda su fichero de atribución .license.txt — respeta la licencia en tus obras.",
   "soundLibSourceTooltip": "Fuente: {url}\nLicencia: {license}",
-  "@soundLibSourceTooltip": { "placeholders": { "url": { "type": "String" }, "license": { "type": "String" } } },
+  "@soundLibSourceTooltip": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      },
+      "license": {
+        "type": "String"
+      }
+    }
+  },
   "soundLibAttributionAuthor": "Autor: {name}",
-  "@soundLibAttributionAuthor": { "placeholders": { "name": { "type": "String" } } },
+  "@soundLibAttributionAuthor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "soundLibAttributionLicense": "Licencia: {license}",
-  "@soundLibAttributionLicense": { "placeholders": { "license": { "type": "String" } } },
+  "@soundLibAttributionLicense": {
+    "placeholders": {
+      "license": {
+        "type": "String"
+      }
+    }
+  },
   "soundLibAddedToTrack": "{name} añadido a la pista seleccionada",
-  "@soundLibAddedToTrack": { "placeholders": { "name": { "type": "String" } } },
+  "@soundLibAddedToTrack": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "soundLibDownloadFailed": "No se pudo descargar {name}: {detail}",
-  "@soundLibDownloadFailed": { "placeholders": { "name": { "type": "String" }, "detail": { "type": "String" } } },
+  "@soundLibDownloadFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "soundLibLoop": "Loop",
   "soundLibOneShot": "One-shot",
   "soundLibInLibrary": "En biblioteca",
@@ -202,15 +302,44 @@
   "soundLibAdd": "Añadir",
   "soundLibDownload": "Descargar",
   "soundLibLicenseFile": "Fuente: {url}\nDescargado por EZMusicProduction el {date}.\nComprueba los términos en la fuente enlazada antes de un uso comercial.",
-  "@soundLibLicenseFile": { "placeholders": { "url": { "type": "String" }, "date": { "type": "String" } } },
-
+  "@soundLibLicenseFile": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "servicePluginsLoaded": "Plugins cargados",
   "serviceAddFailed": "No se pudo añadir {path} — genera los tonos con `cadence-cli tone` o revisa CADENCE_ASSETS_DIR. ({detail})",
-  "@serviceAddFailed": { "placeholders": { "path": { "type": "String" }, "detail": { "type": "String" } } },
+  "@serviceAddFailed": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "serviceAudioDeviceError": "No se pudo abrir el dispositivo de audio: {detail}",
-  "@serviceAudioDeviceError": { "placeholders": { "detail": { "type": "String" } } },
+  "@serviceAudioDeviceError": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "servicePluginsLoadedCount": "{count} plugins cargados",
-  "@servicePluginsLoadedCount": { "placeholders": { "count": { "type": "String" } } },
+  "@servicePluginsLoadedCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "serviceClipCopied": "Clip copiado",
   "serviceSelectTrackToPaste": "selecciona la pista donde pegar",
   "serviceClipPasted": "Clip pegado",
@@ -218,39 +347,115 @@
   "serviceSelectTrackFirst": "Selecciona una pista primero",
   "serviceRecordingInProgress": "hay una grabación en curso",
   "serviceExportedTo": "Exportado: {path}",
-  "@serviceExportedTo": { "placeholders": { "path": { "type": "String" } } },
+  "@serviceExportedTo": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "serviceSavedIn": "Guardado en {path}",
-  "@serviceSavedIn": { "placeholders": { "path": { "type": "String" } } },
+  "@serviceSavedIn": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "serviceNewProject": "Proyecto nuevo",
   "serviceFileNotFound": "no existe el fichero: {path}",
-  "@serviceFileNotFound": { "placeholders": { "path": { "type": "String" } } },
+  "@serviceFileNotFound": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "serviceNotCubaseProject": "no es un proyecto de Cubase válido: {detail}",
-  "@serviceNotCubaseProject": { "placeholders": { "detail": { "type": "String" } } },
+  "@serviceNotCubaseProject": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "serviceCprNoTracks": "el .cpr no contiene pistas reconocibles",
   "serviceCubaseImported": "Cubase importado: {tracks} pistas · {notes} notas",
-  "@serviceCubaseImported": { "placeholders": { "tracks": { "type": "String" }, "notes": { "type": "String" } } },
+  "@serviceCubaseImported": {
+    "placeholders": {
+      "tracks": {
+        "type": "String"
+      },
+      "notes": {
+        "type": "String"
+      }
+    }
+  },
   "serviceCubaseAudioClips": " · {placed} clips de audio",
-  "@serviceCubaseAudioClips": { "placeholders": { "placed": { "type": "String" } } },
+  "@serviceCubaseAudioClips": {
+    "placeholders": {
+      "placed": {
+        "type": "String"
+      }
+    }
+  },
   "serviceCubaseMissingAudio": " · {missing} audio sin fichero",
-  "@serviceCubaseMissingAudio": { "placeholders": { "missing": { "type": "String" } } },
+  "@serviceCubaseMissingAudio": {
+    "placeholders": {
+      "missing": {
+        "type": "String"
+      }
+    }
+  },
   "serviceCubasePluginsRestored": " · {restored} con su estado",
-  "@serviceCubasePluginsRestored": { "placeholders": { "restored": { "type": "String" } } },
+  "@serviceCubasePluginsRestored": {
+    "placeholders": {
+      "restored": {
+        "type": "String"
+      }
+    }
+  },
   "serviceLoadingCubasePlugins": "Cargando plugins de Cubase… {index}/{total}",
-  "@serviceLoadingCubasePlugins": { "placeholders": { "index": { "type": "String" }, "total": { "type": "String" } } },
+  "@serviceLoadingCubasePlugins": {
+    "placeholders": {
+      "index": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
   "serviceUnrecognizedFormat": "Formato no reconocido: {ext}",
-  "@serviceUnrecognizedFormat": { "placeholders": { "ext": { "type": "String" } } },
+  "@serviceUnrecognizedFormat": {
+    "placeholders": {
+      "ext": {
+        "type": "String"
+      }
+    }
+  },
   "serviceProjectLoaded": "Proyecto cargado: {path}",
-  "@serviceProjectLoaded": { "placeholders": { "path": { "type": "String" } } },
+  "@serviceProjectLoaded": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "serviceProjectNeedsName": "pon un nombre al proyecto",
   "serviceSaved": "Guardado: {path}",
-  "@serviceSaved": { "placeholders": { "path": { "type": "String" } } },
-
+  "@serviceSaved": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "alertTitleError": "Error",
   "alertTitleWarning": "Aviso",
   "alertTitleInfo": "Información",
   "alertClose": "Cerrar",
   "alertTechnicalDetail": "Detalles técnicos",
-
   "prefTitle": "Preferencias",
   "prefSectionTheme": "Tema",
   "prefThemeHelp": "Color de fondo y color principal de botones, faders y controles.",
@@ -265,19 +470,36 @@
   "prefSampleRate": "Sample rate",
   "prefBuffer": "Buffer",
   "prefRoundTrip": "~{ms} ms ida y vuelta",
-  "@prefRoundTrip": { "placeholders": { "ms": { "type": "String" } } },
+  "@prefRoundTrip": {
+    "placeholders": {
+      "ms": {
+        "type": "String"
+      }
+    }
+  },
   "prefMidiLatency": "Latencia MIDI entrada",
   "prefMidiLatencyHelp": "ms — desplaza las grabaciones MIDI antes; súbela si tus notas suenan tarde",
   "prefActiveInputs": "Entradas activas del dispositivo: {count}",
-  "@prefActiveInputs": { "placeholders": { "count": { "type": "String" } } },
+  "@prefActiveInputs": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "prefNoInputs": "⚠ El dispositivo activo no tiene entradas — para grabar, elige en \"Dispositivo de entrada\" uno con micrófono",
   "prefRescan": "Re-escanear dispositivos",
   "prefMidiInputTitle": "Entrada MIDI (elige un dispositivo)",
   "prefNoMidi": "No hay dispositivos MIDI conectados",
-
   "aiTitle": "Generar con IA",
   "aiTrackLabel": "Pista: {name}",
-  "@aiTrackLabel": { "placeholders": { "name": { "type": "String" } } },
+  "@aiTrackLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "aiModeMelody": "Melodía",
   "aiModeHarmony": "Armonía",
   "aiModeBass": "Bajo",
@@ -304,9 +526,21 @@
   "aiChordsLabel": "Acordes",
   "aiNotesLabel": "Notas",
   "aiPromptUnderstood": "Interpretación: {text}",
-  "@aiPromptUnderstood": { "placeholders": { "text": { "type": "String" } } },
+  "@aiPromptUnderstood": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
   "aiFailed": "No se pudo generar: {error}",
-  "@aiFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@aiFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "aiBusy": "Ya hay una generación en curso",
   "aiApplied": "Clip generado aplicado",
   "arrangerToolbarButton": "Arreglo",
@@ -322,7 +556,13 @@
   "arrangerBarsInvalid": "Introduce un número entre 1 y 64.",
   "arrangerStartBeginning": "Desde el inicio del proyecto",
   "arrangerStartAtBar": "Desde el compás {bar}",
-  "@arrangerStartAtBar": { "placeholders": { "bar": { "type": "int" } } },
+  "@arrangerStartAtBar": {
+    "placeholders": {
+      "bar": {
+        "type": "int"
+      }
+    }
+  },
   "arrangerNoKey": "Configura una clave de API en Ajustes de IA, o usa un servidor local.",
   "arrangerSettings": "Ajustes de IA",
   "arrangerThinking": "El modelo está componiendo…",
@@ -337,12 +577,39 @@
   "arrangerDiscard": "Descartar",
   "arrangerApply": "Aplicar arreglo",
   "arrangerApplyFailed": "No se pudo aplicar: {error}",
-  "@arrangerApplyFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@arrangerApplyFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "arrangerGenerationFailed": "No se pudo generar: {error}",
-  "@arrangerGenerationFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@arrangerGenerationFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "arrangerProposal": "Propuesta",
   "arrangerSummary": "{newTracks} nuevas · {reusedTracks} reutilizadas · {clips} clips · {notes} notas",
-  "@arrangerSummary": { "placeholders": { "newTracks": { "type": "int" }, "reusedTracks": { "type": "int" }, "clips": { "type": "int" }, "notes": { "type": "int" } } },
+  "@arrangerSummary": {
+    "placeholders": {
+      "newTracks": {
+        "type": "int"
+      },
+      "reusedTracks": {
+        "type": "int"
+      },
+      "clips": {
+        "type": "int"
+      },
+      "notes": {
+        "type": "int"
+      }
+    }
+  },
   "arrangerPreviewHint": "Al aplicarla se crea una sola entrada de deshacer.",
   "arrangerRefineHint": "Qué mejorar (opcional)",
   "arrangerRefineDefault": "Mejora el groove, la conducción de voces y el contraste entre secciones.",
@@ -352,7 +619,16 @@
   "arrangerExistingTrack": "Existente",
   "arrangerNewTrack": "Nueva",
   "arrangerTrackStats": "{clips} clips · {notes} notas",
-  "@arrangerTrackStats": { "placeholders": { "clips": { "type": "int" }, "notes": { "type": "int" } } },
+  "@arrangerTrackStats": {
+    "placeholders": {
+      "clips": {
+        "type": "int"
+      },
+      "notes": {
+        "type": "int"
+      }
+    }
+  },
   "arrangerSettingsTitle": "Ajustes de IA",
   "arrangerSettingsHint": "Compatible con OpenAI, OpenRouter, LM Studio, Ollama y servidores locales similares.",
   "arrangerBaseUrl": "URL del servidor",
@@ -376,7 +652,13 @@
   "arrangerTestingConnection": "Probando…",
   "arrangerTestOk": "Conexión correcta. El modelo ha respondido.",
   "arrangerTestFailed": "Fallo de conexión: {error}",
-  "@arrangerTestFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@arrangerTestFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "arrangerKeySecurity": "La clave se guarda en un archivo aparte con permisos restringidos y nunca se escribe en el proyecto ni en los registros.",
   "arrangerInvalidUrl": "La URL debe empezar por http:// o https:// e incluir un servidor.",
   "arrangerSave": "Guardar",
@@ -437,13 +719,31 @@
   "prefRemoteNewCode": "Nuevo código",
   "prefRemoteAddress": "Dirección",
   "prefRemoteClients": "{count} cliente(s) conectado(s)",
-  "@prefRemoteClients": { "placeholders": { "count": { "type": "int" } } },
+  "@prefRemoteClients": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "prefRemoteRunning": "Servidor activo en el puerto {port}",
-  "@prefRemoteRunning": { "placeholders": { "port": { "type": "int" } } },
+  "@prefRemoteRunning": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
   "prefRemoteStopped": "Servidor detenido",
   "prefRemoteWarning": "Cualquiera en tu red local que tenga el código puede controlar esta DAW.",
   "prefRemoteError": "No se pudo iniciar: {error}",
-  "@prefRemoteError": { "placeholders": { "error": { "type": "String" } } },
+  "@prefRemoteError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "prefRemoteHelp": "Abre la app remota y escribe esta dirección y el código.",
   "prefNavAudio": "Audio",
   "prefNavPlugins": "Plugins",
@@ -461,7 +761,13 @@
   "prefVersionIntro": "Información de la versión instalada.",
   "prefSectionAudio": "Dispositivo de audio",
   "prefPluginsStatus": "{count} plugins indexados",
-  "@prefPluginsStatus": { "placeholders": { "count": { "type": "int" } } },
+  "@prefPluginsStatus": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "prefPluginsScanning": "Escaneando la biblioteca…",
   "prefPluginsRescan": "Re-escanear plugins",
   "prefPluginsScanHint": "El escaneo se ejecuta en segundo plano; la lista se actualiza al terminar.",
@@ -474,7 +780,13 @@
   "prefPluginsRestoreDefaults": "Restaurar predeterminados",
   "prefPluginsDirsChanged": "Cambios guardados. Pulsa Re-escanear para actualizar la biblioteca.",
   "prefPluginsDataDir": "Los ajustes se guardan en {path}",
-  "@prefPluginsDataDir": { "placeholders": { "path": { "type": "String" } } },
+  "@prefPluginsDataDir": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "prefPluginsPathEmpty": "Escribe una ruta.",
   "prefPluginsDirsHelp": "Copia aquí los plugins VST3 (.vst3). El motor recorre estas carpetas y registra lo que encuentra.",
   "prefPluginsDirExists": "Disponible",
@@ -492,7 +804,13 @@
   "prefShortcutDialogTitle": "Nuevo atajo",
   "prefShortcutPressKeys": "Pulsa la combinación de teclas…",
   "prefShortcutConflict": "Esa combinación ya está asignada a «{action}».",
-  "@prefShortcutConflict": { "placeholders": { "action": { "type": "String" } } },
+  "@prefShortcutConflict": {
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
   "prefShortcutSaveProject": "Guardar proyecto",
   "prefShortcutOpenProject": "Abrir proyecto",
   "prefShortcutNewProject": "Nuevo proyecto",
@@ -506,7 +824,6 @@
   "prefShortcutSplitClip": "Dividir clip en el playhead",
   "prefShortcutKeySpace": "Espacio",
   "prefShortcutKeyDelete": "Supr",
-
   "appMenuPerformance": "Interpretación (MiniLab 3)",
   "performanceTitle": "Interpretación",
   "performanceSubtitle": "Control por hardware de la pista seleccionada",
@@ -537,9 +854,36 @@
   "performanceTapTempo": "Tap tempo",
   "performanceClose": "Cerrar",
   "performanceParamCount": "{count} parámetros",
-  "@performanceParamCount": { "placeholders": { "count": { "type": "int" } } },
+  "@performanceParamCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "performanceCatch": "CAPTURA",
   "performanceMidiActivity": "Actividad MIDI",
   "performanceGenericController": "Controlador genérico",
-  "performanceMiniLab": "MiniLab 3"
+  "performanceMiniLab": "MiniLab 3",
+  "brainDialogTitle": "Studio Brain (IA local)",
+  "brainLocalBadge": "Sin LLM · offline",
+  "brainTaskCompose": "Componer desde cero",
+  "brainTaskExtend": "Ampliar",
+  "brainTaskComplement": "Completar",
+  "brainTaskFix": "Corregir",
+  "brainPromptHint": "Describe lo que quieres: \"trap oscuro con 808\", \"pop alegre para radio\", \"banda sonora épica\"…",
+  "brainStyleLabel": "Estilo:",
+  "brainStyleAuto": "Auto (del prompt)",
+  "brainSeedLabel": "Semilla:",
+  "brainPrivacyNote": "100% local · nada sale de tu equipo",
+  "brainReplacesTrack": "reemplaza contenido",
+  "brainFeedbackQuestion": "¿Te sirvió el plan?",
+  "brainFeedbackUpTooltip": "Bien — aprender de esto",
+  "brainFeedbackDownTooltip": "No — evitar esta dirección",
+  "brainFeedbackNote": "tu feedback ajusta las generaciones futuras (fichero local)",
+  "brainClose": "Cerrar",
+  "brainApplyButton": "Aplicar al proyecto",
+  "brainGenerateButton": "Generar",
+  "brainToolbarButton": "Brain",
+  "brainToolbarTooltip": "Studio Brain: componer, ampliar, completar o corregir — IA local sin LLM"
 }

@@ -3,5 +3,6 @@ dist/
 build/
 build-universal/
 build-ai/
+build-engine/
 build/_deps/*-src/
 build/wt/

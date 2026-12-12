@@ -586,12 +586,13 @@ List<int> voiceChord(
     final anchor = previous != null && v < previous.length
         ? previous[v]
         : lowMidi + 12 + v * 4;
-    var best = anchor;
+    var best = -1;
     var bestDist = 1 << 30;
     for (final pc in pcs) {
       for (var octave = (lowMidi - pc) ~/ 12 - 1; octave <= (highMidi - pc) ~/ 12 + 1; octave++) {
         final cand = pc + 12 * octave;
         if (cand < lowMidi || cand > highMidi) continue;
+        if (out.contains(cand)) continue; // never double an already-picked pitch
         final dist = (cand - anchor).abs();
         if (dist < bestDist) {
           bestDist = dist;
@@ -599,21 +600,67 @@ List<int> voiceChord(
         }
       }
     }
+    if (best < 0) {
+      // All candidates used (e.g. a 2-pitch power chord with 3 voices):
+      // reuse the nearest chord tone rather than emitting a foreign pitch.
+      best = lowMidi;
+      var reuseDist = 1 << 30;
+      for (final pc in pcs) {
+        for (var octave = (lowMidi - pc) ~/ 12 - 1; octave <= (highMidi - pc) ~/ 12 + 1; octave++) {
+          final cand = pc + 12 * octave;
+          if (cand < lowMidi || cand > highMidi) continue;
+          final dist = (cand - anchor).abs();
+          if (dist < reuseDist) {
+            reuseDist = dist;
+            best = cand;
+          }
+        }
+      }
+    }
     out.add(best);
   }
   if (rootInBass) {
-    // Move the lowest voice to the root pitch class inside range.
+    // The lowest voice must carry the root: pick the root octave closest to
+    // the previous bass (smooth voice leading) that stays strictly below the
+    // second voice — no duplicates, no octave jumps. When no such pitch
+    // exists in range, add a new bass voice below everything instead of
+    // silently breaking the contract.
+    out.sort();
+    if (out.isNotEmpty && pitchClass(out.first) == chord.rootPc) {
+      return out; // already satisfied
+    }
     final rootPc = chord.rootPc;
-    for (var octave = (lowMidi - rootPc) ~/ 12; octave <= (highMidi - rootPc) ~/ 12; octave++) {
+    final anchor = previous != null && previous.isNotEmpty
+        ? previous.reduce(_minInt)
+        : (out.isNotEmpty ? out.first : lowMidi);
+    final ceiling = out.length > 1 ? out[1] : highMidi + 1;
+    int? best;
+    var bestDist = 1 << 30;
+    for (var octave = (lowMidi - rootPc) ~/ 12 - 1;
+        octave <= (highMidi - rootPc) ~/ 12 + 1;
+        octave++) {
       final cand = rootPc + 12 * octave;
-      if (cand >= lowMidi && cand <= highMidi && (out.isEmpty || cand <= out.reduce(_minInt) + 7)) {
-        if (out.isEmpty) {
-          out.add(cand);
-        } else {
-          out[0] = cand;
-        }
-        break;
+      if (cand < lowMidi || cand > highMidi) continue;
+      if (cand >= ceiling) break; // ascending: anything further is higher
+      final dist = (cand - anchor).abs();
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = cand;
       }
+    }
+    if (best != null) {
+      out[0] = best;
+    } else {
+      // Insert a new root below the current lowest voice (rare edge case:
+      // no root octave fits under the second voice inside the range).
+      // Stay inside the caller's window (the caller derives lowMidi from
+      // the instrument's comfortable register): at most one octave below
+      // the floor, never out of range or below MIDI 0.
+      final nearest = foldPitchToRegister(rootPc, lowMidi, highMidi);
+      var below = nearest >= out.first ? nearest - 12 : nearest;
+      final floor = lowMidi - 12 < 0 ? 0 : lowMidi - 12;
+      if (below < floor) below = floor;
+      out.insert(0, below);
     }
   }
   out.sort();
