@@ -161,6 +161,38 @@ void main() {
     expect(engine.projectRevision, greaterThan(revisionBefore));
     expect(find.textContaining('✓'), findsWidgets);
 
+    // MusicVAE: con los modelos Magenta instalados, el botón regenera la
+    // melodía del hook vía el flujo AI del engine (inferencia en tiempo
+    // real dentro de runAsync).
+    final vaeButton = find.text('🎵 Melodía (MusicVAE)');
+    if (tester.widgetList<Text>(vaeButton).isNotEmpty) {
+      final buttonEnabled = tester
+              .widget<TextButton>(
+                find.ancestor(
+                    of: vaeButton, matching: find.byType(TextButton)),
+              )
+              .onPressed !=
+          null;
+      if (buttonEnabled) {
+        final revisionBeforeVae = engine.projectRevision;
+        await tester.tap(vaeButton);
+        await tester.runAsync(() async {
+          final deadline = DateTime.now().add(const Duration(seconds: 60));
+          while (DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            if (service.aiGeneration.state == 2) return;
+          }
+        });
+        expect(service.aiGeneration.state, 2,
+            reason: 'MusicVAE no llegó a ready en 60s');
+        final clipId = service.applyAiGeneration();
+        expect(clipId, isNotNull, reason: 'aplicar MusicVAE');
+        expect(engine.projectRevision, greaterThan(revisionBeforeVae));
+        // ignore: avoid_print
+        print('MusicVAE aplicada al hook: clip $clipId');
+      }
+    }
+
     // Feedback: 👍 records the outcome + preferences in the temp dir.
     final feedbackTooltip = find.byTooltip('Bien — aprender de esto');
     expect(feedbackTooltip, findsOneWidget);
