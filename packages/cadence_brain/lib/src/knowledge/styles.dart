@@ -52,13 +52,13 @@ class DrumPattern {
 
   /// Base velocity for a hit: explicit vel override, else style accent map,
   /// else a sensible default per drum.
-  double velocityFor(int note, int step, Map<int, double> styleAccents) {
+  double velocityFor(int note, int step) {
     final shape = vel[note];
     if (shape != null) {
       final v = shape[step] ?? shape[-1];
       if (v != null) return v.clamp(0.15, 1.0);
     }
-    return (styleAccents[note] ?? _defaultAccent(note)).clamp(0.15, 1.0);
+    return _defaultAccent(note);
   }
 }
 
@@ -965,7 +965,7 @@ final List<StyleDef> styleLibrary = [
       RoleRange(InstrumentRole.drums, 0.05),
       RoleRange(InstrumentRole.bass, 0.1),
       RoleRange(InstrumentRole.chords, 0.1),
-      RoleRange(InstrumentRole.melody, 0.2),
+      RoleRange(InstrumentRole.melody, 0.1),
       RoleRange(InstrumentRole.pad, 0.4),
       RoleRange(InstrumentRole.percussion, 0.5),
     ],
@@ -1061,7 +1061,7 @@ final List<StyleDef> styleLibrary = [
       RoleRange(InstrumentRole.drums, 0.1),
       RoleRange(InstrumentRole.bass, 0.1),
       RoleRange(InstrumentRole.chords, 0.02),
-      RoleRange(InstrumentRole.melody, 0.2),
+      RoleRange(InstrumentRole.melody, 0.1),
       RoleRange(InstrumentRole.pad, 0.35),
       RoleRange(InstrumentRole.arp, 0.6),
     ],
@@ -1172,7 +1172,7 @@ final List<StyleDef> styleLibrary = [
       RoleRange(InstrumentRole.bass, 0.1),
       RoleRange(InstrumentRole.chords, 0.15),
       RoleRange(InstrumentRole.strings, 0.1),
-      RoleRange(InstrumentRole.melody, 0.2),
+      RoleRange(InstrumentRole.melody, 0.1),
       RoleRange(InstrumentRole.brass, 0.55),
       RoleRange(InstrumentRole.woodwinds, 0.4),
       RoleRange(InstrumentRole.percussion, 0.45),
@@ -1276,7 +1276,7 @@ final List<StyleDef> styleLibrary = [
       RoleRange(InstrumentRole.drums, 0.05),
       RoleRange(InstrumentRole.bass, 0.05),
       RoleRange(InstrumentRole.chords, 0.1),
-      RoleRange(InstrumentRole.melody, 0.2),
+      RoleRange(InstrumentRole.melody, 0.1),
       RoleRange(InstrumentRole.brass, 0.5),
       RoleRange(InstrumentRole.percussion, 0.6),
     ],

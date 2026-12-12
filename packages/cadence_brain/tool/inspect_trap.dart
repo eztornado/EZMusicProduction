@@ -8,14 +8,13 @@ void main() {
   print('progresión: ${result.composition.progressionRoman}');
   final hook = result.composition.sections
       .firstWhere((s) => s.section.kind == 'hook', orElse: () => result.composition.sections.first);
-  print('sección: ${hook.section.kind} bars=${hook.bars} roles=${hook.roles.map(roleToken).join(",")}');
-  for (final track in result.plan.tracks) {
-    final notes = result.plan.absoluteNotes(track).where((n) => n.startBeat < 16).toList();
-    print('\n[${track.role}] ${track.instrumentName} — notas primeros 4 compases: ${notes.length}');
-    final sb = StringBuffer();
-    for (final n in notes.take(28)) {
-      sb.write('${n.pitch}@${n.startBeat.toStringAsFixed(2)}(${n.lengthBeats.toStringAsFixed(2)},v=${(n.velocity * 100).round()}) ');
-    }
-    print(sb);
+  print('sección: ${hook.section.kind} bars=${hook.bars}');
+  print('acordes: ${hook.chords.map((c) => c.symbol).join(" ")}');
+  final bass = result.plan.tracks.firstWhere((t) => t.role == 'bass');
+  print('bass (primeras 16 notas):');
+  for (final n in result.plan.absoluteNotes(bass).take(16)) {
+    print('  beat ${n.startBeat.toStringAsFixed(1).padLeft(5)}: ${n.pitch} (pc ${pitchClass(n.pitch)}) v=${(n.velocity * 100).round()}');
   }
+  final groove = result.composition.style.patternById('trap_clasico');
+  print('groove trap_clasico: bars=${groove.bars}');
 }

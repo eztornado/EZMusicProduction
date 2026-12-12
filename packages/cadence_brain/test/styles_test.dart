@@ -218,8 +218,8 @@ void main() {
     test('the dembow is a real 3-3-2 dembow', () {
       final reggaeton = styleById('reggaeton')!;
       final dembow = reggaeton.patternById('dembow');
-      final kicksPerBar = dembow.hits[Drum.kick]!.map((s) => s % 16).toSet();
-      final snaresPerBar = dembow.hits[Drum.snare]!.map((s) => s % 16).toSet();
+      final kicksPerBar = dembow.hits[Drum.kick]!.map((s) => s % 16).toSet().toList()..sort();
+      final snaresPerBar = dembow.hits[Drum.snare]!.map((s) => s % 16).toSet().toList()..sort();
       expect(kicksPerBar, [0, 8]);
       expect(snaresPerBar, [3, 6, 11, 14]);
     });
@@ -227,8 +227,8 @@ void main() {
     test('house has offbeat open hats', () {
       final house = styleById('edm')!;
       final four = house.patternById('house_four');
-      final kicksPerBar = four.hits[Drum.kick]!.map((s) => s % 16).toSet();
-      final openPerBar = four.hits[Drum.openHat]!.map((s) => s % 16).toSet();
+      final kicksPerBar = four.hits[Drum.kick]!.map((s) => s % 16).toSet().toList()..sort();
+      final openPerBar = four.hits[Drum.openHat]!.map((s) => s % 16).toSet().toList()..sort();
       expect(kicksPerBar, [0, 4, 8, 12]);
       expect(openPerBar, [2, 6, 10, 14]);
     });
@@ -248,8 +248,8 @@ void main() {
     test('trap is half-time with syncopated kick', () {
       final trap = styleById('trap')!;
       final basic = trap.patternById('trap_clasico');
-      final snaresPerBar = basic.hits[Drum.snare]!.map((s) => s % 16).toSet();
-      final kicksPerBar = basic.hits[Drum.kick]!.map((s) => s % 16).toSet();
+      final snaresPerBar = basic.hits[Drum.snare]!.map((s) => s % 16).toSet().toList()..sort();
+      final kicksPerBar = basic.hits[Drum.kick]!.map((s) => s % 16).toSet().toList()..sort();
       expect(snaresPerBar, [8]); // beat 3 only (half-time)
       expect(kicksPerBar, [0, 10]); // beat 1 y "and" del 3
     });

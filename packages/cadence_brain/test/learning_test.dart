@@ -173,11 +173,10 @@ void main() {
             ));
         final drums = result.plan.tracks.firstWhere((t) => t.role == 'drums');
         final plan = result.plan;
-        // Detect groove by kicks per bar: lofi_lazy has 3, boombap has 2.
+        // lofi_lazy lleva open hats; lofi_boombap no tiene ninguno.
         final notes = plan.absoluteNotes(drums);
-        final kicks = notes.where((n) => n.pitch == Drum.kick).length;
-        final bars = result.composition.totalBars;
-        if (bars > 0 && kicks / bars > 2.5) lazy++;
+        final opens = notes.where((n) => n.pitch == Drum.openHat).length;
+        if (opens > 0) lazy++;
       }
       expect(lazy, greaterThan(50), reason: 'learned groove should dominate');
     });

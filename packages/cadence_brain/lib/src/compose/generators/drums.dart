@@ -25,6 +25,12 @@ List<GeneratedNote> generateDrums(PlannedSection section, CompositionPlan plan, 
 
   final bars = section.bars;
   for (var bar = 0; bar < bars; bar++) {
+    // This bar renders ONLY its slice of the groove: a 2-bar groove over an
+    // 8-bar section repeats every 2 bars — never re-emitted whole per bar
+    // (that duplicated hits and ran past the section).
+    final grooveBar = bar % groove.bars;
+    final grooveStepBase = grooveBar * 16;
+    final sectionStepBase = bar * 16;
     final isLastBar = bar == bars - 1;
     final useFill = isLastBar && hasFill;
 
@@ -51,12 +57,13 @@ List<GeneratedNote> generateDrums(PlannedSection section, CompositionPlan plan, 
         return; // the fill replaces most of the last bar
       }
       for (final step in steps) {
-        final stepInBar = step % 16;
+        if (step < grooveStepBase || step >= grooveStepBase + 16) continue;
+        final stepInBar = step - grooveStepBase;
         // Fills keep the snare/tom ramp; skip groove hits that collide.
         if (useFill && stepInBar >= 12 && drum != Drum.kick) continue;
 
-        final onset = step * 0.25; // absolute steps -> beats
-        final velocity = groove.velocityFor(drum, step, const {}) *
+        final onset = sectionStepBase + stepInBar * 0.25;
+        final velocity = groove.velocityFor(drum, step) *
             dynamicScale *
             crescendo *
             (1 + rng.jitter(0.04 + style.humanize * 0.05));
@@ -149,7 +156,7 @@ List<GeneratedNote> styleFill(PlannedSection section, CompositionPlan plan, Rng 
       for (var i = 0; i < 4; i++) {
         notes.add(GeneratedNote(
           pitch: Drum.closedHat,
-          startBeat: base + 12 + i,
+          startBeat: base + 3.0 + i * 0.25,
           lengthBeats: 0.25,
           velocity: 0.4 + i * 0.08,
         ));
@@ -163,7 +170,7 @@ List<GeneratedNote> styleFill(PlannedSection section, CompositionPlan plan, Rng 
   return notes;
 }
 
-const _fillSteps = [12.0, 13.0, 14.0, 15.0];
+const _fillSteps = [3.0, 3.25, 3.5, 3.75]; // beats within the last bar
 
 // ---------------------------------------------------------------------------
 // Shared note container for all generators (section-relative beats)
