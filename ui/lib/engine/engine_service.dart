@@ -344,6 +344,21 @@ class EngineService extends ChangeNotifier {
   }
 
   final CadenceEngine _engine;
+
+  /// Direct engine access for the brain integration (read-only surfaces).
+  CadenceEngine get engine => _engine;
+
+  /// True when any MIDI track carries at least one MIDI clip.
+  bool get hasAnyMidiMaterial {
+    for (var t = 0; t < _engine.trackCount; t++) {
+      final trackId = _engine.trackIdAt(t);
+      for (var c = 0; c < _engine.trackClipCount(trackId); c++) {
+        final clipId = _engine.clipIdAt(trackId, c);
+        if (clipId > 0 && _engine.clipIsMidi(clipId)) return true;
+      }
+    }
+    return false;
+  }
   final bool _ownsEngine;
   ProjectSnapshot _snapshot = const ProjectSnapshot.empty();
   String? statusMessage;

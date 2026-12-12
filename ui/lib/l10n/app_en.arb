@@ -1,6 +1,5 @@
 {
   "@@locale": "en",
-
   "appTitle": "Cadence",
   "appNoClip": "No clip",
   "appEngineUnavailable": "Engine unavailable",
@@ -10,7 +9,6 @@
   "appWindowMixer": "Mixer — EZMusicProduction",
   "appWindowPianoRoll": "Piano roll",
   "appWindowAutomation": "Automation",
-
   "appMenuNew": "New",
   "appMenuOpen": "Open…",
   "appMenuSave": "Save",
@@ -24,7 +22,6 @@
   "appMenuRemote": "Remote control",
   "appMenuDebug": "Debug",
   "appMenuDebugTooltip": "Open the real-time debug console",
-
   "transportTempoTimeSig": "Tempo and time signature",
   "transportTempoHint": "Tempo (BPM, 20–300)",
   "transportTimeSig": "Time signature",
@@ -41,13 +38,11 @@
   "transportRestartAudio": "Restart audio (recovers sound if it drops out)",
   "transportUndo": "Undo",
   "transportRedo": "Redo",
-
   "mixerUndock": "Undock the mixer into its own window",
   "mixerFxOf": "FX for {name}",
   "mixerMaster": "Master",
   "mixerMasterFx": "Master FX",
   "mixerMinusInf": "-inf",
-
   "timelineSplitAtPlayhead": "Split at playhead",
   "timelineDeleteClip": "Delete clip",
   "timelineTracks": "Tracks",
@@ -70,7 +65,6 @@
   "timelineTrackColor": "Track color",
   "timelineInternalSynth": "Synth",
   "timelineTrackInstrument": "Track instrument",
-
   "pianoRollClipUnavailable": "Clip unavailable",
   "pianoRollTitle": "Piano roll — {name}",
   "pianoRollHint": "drag empty: select · drag: move · edge: length · Del: delete",
@@ -85,7 +79,6 @@
   "pianoRollIQ": "iQ",
   "pianoRollReset": "Reset",
   "pianoRollFreeze": "Freeze",
-
   "automationAddPluginHint": "Add a plugin to this channel to automate its parameters",
   "automationChoosePlugin": "Choose plugin",
   "automationParams": "Parameters — {name}",
@@ -101,7 +94,6 @@
   "automationNoSelection": "Select a track in the header to edit its automation",
   "automationEmpty": "No automation — click to add points",
   "automationParamLaneDefault": "Param",
-
   "channelUnavailable": "Channel unavailable",
   "channelTitle": "Channel — {name}",
   "channelInstrumentSection": "INSTRUMENT",
@@ -112,7 +104,6 @@
   "channelBypass": "Bypass",
   "channelEditPlugin": "Edit plugin",
   "channelRemove": "Remove",
-
   "exportTitle": "Export",
   "exportExported": "Exported",
   "exportOpenFolder": "Open folder",
@@ -124,17 +115,24 @@
   "exportClose": "Close",
   "exportCancel": "Cancel",
   "exportExporting": "Exporting…",
-
   "progressLoadingProject": "Loading project",
   "progressReadingProject": "Reading project…",
   "progressLoadingInstruments": "Loading instruments… {done}/{total}",
-  "@progressLoadingInstruments": { "placeholders": { "done": { "type": "int" }, "total": { "type": "int" } } },
+  "@progressLoadingInstruments": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "progressRenderingProject": "Rendering project",
   "progressPreparingRender": "Preparing render…",
   "progressMixingAudio": "Mixing audio…",
   "progressImporting": "Importing…",
   "progressDontClose": "Don't close this window while it finishes.",
-
   "addTrackTitle": "Add track",
   "addTrackName": "Name",
   "addTrackColor": "Color",
@@ -145,14 +143,12 @@
   "addTrackTrack": "Track",
   "addTrackCreate": "Create track",
   "addTrackDefaultName": "Track {n}",
-
   "pluginAddTitle": "Add plugin",
   "pluginSearchHint": "Search plugin…",
   "pluginScanning": "Scanning…",
   "pluginNoResults": "No results",
   "pluginKindInstrument": "instrument",
   "pluginKindEffect": "effect",
-
   "projectDefaultName": "My project",
   "projectSaveAs": "Save project as…",
   "projectNameLabel": "Project name",
@@ -163,7 +159,6 @@
   "projectAuthors": "Created by EzTornado — Iván Pastor Simarro",
   "projectWeb": "www.ezmusicproduction.com",
   "projectClose": "Close",
-
   "soundLibTitle": "Sound library",
   "soundLibSearchHint": "Search…",
   "soundLibAllTypes": "All",
@@ -186,7 +181,6 @@
   "soundLibAdd": "Add",
   "soundLibDownload": "Download",
   "soundLibLicenseFile": "Source: {url}\nDownloaded by EZMusicProduction on {date}.\nCheck the terms at the linked source before commercial use.",
-
   "servicePluginsLoaded": "Plugins loaded",
   "serviceAddFailed": "Could not add {path} — generate the tones with `cadence-cli tone` or check CADENCE_ASSETS_DIR. ({detail})",
   "serviceAudioDeviceError": "Could not open the audio device: {detail}",
@@ -212,13 +206,11 @@
   "serviceProjectLoaded": "Project loaded: {path}",
   "serviceProjectNeedsName": "give the project a name",
   "serviceSaved": "Saved: {path}",
-
   "alertTitleError": "Error",
   "alertTitleWarning": "Warning",
   "alertTitleInfo": "Information",
   "alertClose": "Close",
   "alertTechnicalDetail": "Technical details",
-
   "prefTitle": "Preferences",
   "prefSectionTheme": "Theme",
   "prefThemeHelp": "Background colour and the main colour for buttons, faders and controls.",
@@ -240,7 +232,6 @@
   "prefRescan": "Rescan devices",
   "prefMidiInputTitle": "MIDI input (pick a device)",
   "prefNoMidi": "No MIDI devices connected",
-
   "aiTitle": "Generate with AI",
   "aiTrackLabel": "Track: {name}",
   "aiModeMelody": "Melody",
@@ -285,7 +276,13 @@
   "arrangerBarsInvalid": "Enter a number between 1 and 64.",
   "arrangerStartBeginning": "From the start of the project",
   "arrangerStartAtBar": "From bar {bar}",
-  "@arrangerStartAtBar": { "placeholders": { "bar": { "type": "int" } } },
+  "@arrangerStartAtBar": {
+    "placeholders": {
+      "bar": {
+        "type": "int"
+      }
+    }
+  },
   "arrangerNoKey": "Set an API key in AI settings, or use a local server.",
   "arrangerSettings": "AI settings",
   "arrangerThinking": "The model is composing…",
@@ -300,12 +297,39 @@
   "arrangerDiscard": "Discard",
   "arrangerApply": "Apply arrangement",
   "arrangerApplyFailed": "Could not apply: {error}",
-  "@arrangerApplyFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@arrangerApplyFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "arrangerGenerationFailed": "Could not generate: {error}",
-  "@arrangerGenerationFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@arrangerGenerationFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "arrangerProposal": "Proposal",
   "arrangerSummary": "{newTracks} new · {reusedTracks} reused · {clips} clips · {notes} notes",
-  "@arrangerSummary": { "placeholders": { "newTracks": { "type": "int" }, "reusedTracks": { "type": "int" }, "clips": { "type": "int" }, "notes": { "type": "int" } } },
+  "@arrangerSummary": {
+    "placeholders": {
+      "newTracks": {
+        "type": "int"
+      },
+      "reusedTracks": {
+        "type": "int"
+      },
+      "clips": {
+        "type": "int"
+      },
+      "notes": {
+        "type": "int"
+      }
+    }
+  },
   "arrangerPreviewHint": "Applying it creates a single undo entry.",
   "arrangerRefineHint": "What to improve (optional)",
   "arrangerRefineDefault": "Improve the groove, voice leading and contrast between sections.",
@@ -315,7 +339,16 @@
   "arrangerExistingTrack": "Existing",
   "arrangerNewTrack": "New",
   "arrangerTrackStats": "{clips} clips · {notes} notes",
-  "@arrangerTrackStats": { "placeholders": { "clips": { "type": "int" }, "notes": { "type": "int" } } },
+  "@arrangerTrackStats": {
+    "placeholders": {
+      "clips": {
+        "type": "int"
+      },
+      "notes": {
+        "type": "int"
+      }
+    }
+  },
   "arrangerSettingsTitle": "AI settings",
   "arrangerSettingsHint": "Works with OpenAI, OpenRouter, LM Studio, Ollama and similar local servers.",
   "arrangerBaseUrl": "Server URL",
@@ -339,7 +372,13 @@
   "arrangerTestingConnection": "Testing…",
   "arrangerTestOk": "Connection works. The model responded.",
   "arrangerTestFailed": "Connection failed: {error}",
-  "@arrangerTestFailed": { "placeholders": { "error": { "type": "String" } } },
+  "@arrangerTestFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "arrangerKeySecurity": "The key is stored in a separate file with restricted permissions and is never written to the project or the logs.",
   "arrangerInvalidUrl": "The URL must start with http:// or https:// and include a server.",
   "arrangerSave": "Save",
@@ -400,13 +439,31 @@
   "prefRemoteNewCode": "New code",
   "prefRemoteAddress": "Address",
   "prefRemoteClients": "{count} client(s) connected",
-  "@prefRemoteClients": { "placeholders": { "count": { "type": "int" } } },
+  "@prefRemoteClients": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "prefRemoteRunning": "Server running on port {port}",
-  "@prefRemoteRunning": { "placeholders": { "port": { "type": "int" } } },
+  "@prefRemoteRunning": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
   "prefRemoteStopped": "Server stopped",
   "prefRemoteWarning": "Anyone on your local network with the code can control this DAW.",
   "prefRemoteError": "Could not start: {error}",
-  "@prefRemoteError": { "placeholders": { "error": { "type": "String" } } },
+  "@prefRemoteError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "prefRemoteHelp": "Open the remote app and enter this address and code.",
   "prefNavAudio": "Audio",
   "prefNavPlugins": "Plugins",
@@ -424,7 +481,13 @@
   "prefVersionIntro": "Information about the installed version.",
   "prefSectionAudio": "Audio device",
   "prefPluginsStatus": "{count} plugins indexed",
-  "@prefPluginsStatus": { "placeholders": { "count": { "type": "int" } } },
+  "@prefPluginsStatus": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "prefPluginsScanning": "Scanning the library…",
   "prefPluginsRescan": "Rescan plugins",
   "prefPluginsScanHint": "Scanning runs in the background; the list updates when it finishes.",
@@ -437,7 +500,13 @@
   "prefPluginsRestoreDefaults": "Restore defaults",
   "prefPluginsDirsChanged": "Changes saved. Press Rescan to update the library.",
   "prefPluginsDataDir": "Settings are stored in {path}",
-  "@prefPluginsDataDir": { "placeholders": { "path": { "type": "String" } } },
+  "@prefPluginsDataDir": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "prefPluginsPathEmpty": "Enter a path.",
   "prefPluginsDirsHelp": "Install VST3 plugins (.vst3) here. The engine walks these folders and registers what it finds.",
   "prefPluginsDirExists": "Available",
@@ -468,7 +537,6 @@
   "prefShortcutSplitClip": "Split clip at playhead",
   "prefShortcutKeySpace": "Space",
   "prefShortcutKeyDelete": "Del",
-
   "appMenuPerformance": "Performance (MiniLab 3)",
   "performanceTitle": "Performance",
   "performanceSubtitle": "Hardware control for the selected track",
@@ -502,5 +570,26 @@
   "performanceCatch": "CATCH",
   "performanceMidiActivity": "MIDI activity",
   "performanceGenericController": "Generic controller",
-  "performanceMiniLab": "MiniLab 3"
+  "performanceMiniLab": "MiniLab 3",
+  "brainDialogTitle": "Studio Brain (local AI)",
+  "brainLocalBadge": "No LLM · offline",
+  "brainTaskCompose": "Compose from scratch",
+  "brainTaskExtend": "Extend",
+  "brainTaskComplement": "Complement",
+  "brainTaskFix": "Fix",
+  "brainPromptHint": "Describe what you want: \"trap oscuro con 808\", \"pop alegre para radio\", \"banda sonora épica\"…",
+  "brainStyleLabel": "Style:",
+  "brainStyleAuto": "Auto (from prompt)",
+  "brainSeedLabel": "Seed:",
+  "brainPrivacyNote": "100% local · nothing leaves your machine",
+  "brainReplacesTrack": "replaces content",
+  "brainFeedbackQuestion": "Did the plan work for you?",
+  "brainFeedbackUpTooltip": "Good — learn from this",
+  "brainFeedbackDownTooltip": "Not really — avoid this direction",
+  "brainFeedbackNote": "your feedback tunes future generations (local file)",
+  "brainClose": "Close",
+  "brainApplyButton": "Apply to project",
+  "brainGenerateButton": "Generate",
+  "brainToolbarButton": "Brain",
+  "brainToolbarTooltip": "Studio Brain: compose, extend, complete or fix — local AI, no LLM"
 }
