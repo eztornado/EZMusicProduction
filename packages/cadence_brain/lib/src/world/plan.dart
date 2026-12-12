@@ -8,6 +8,8 @@
 // anything touches the project.
 library;
 
+import 'dart:convert';
+
 import '../knowledge/theory.dart';
 
 const int kMaxTracks = 16;
@@ -276,6 +278,9 @@ class ArrangementPlan {
         if (summary.isNotEmpty) 'summary': summary,
         'tracks': tracks.map((t) => t.toJson()).toList(),
       };
+
+  /// Ready for the engine (applyAiArrangement / arrange.applyPlan).
+  String toJsonString() => jsonEncode(toJson());
 
   /// Absolute-timeline notes of a track (clip start + note start), for
   /// analysis and evaluation.

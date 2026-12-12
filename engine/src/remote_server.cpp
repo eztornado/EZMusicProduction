@@ -1576,6 +1576,90 @@ void RemoteServer::executeCommand(const Command& command)
         return;
     }
 
+    // ---- Cadence Brain: project context, arrangements and mix over remote ----
+
+    if (cmd == "project.context")
+    {
+        // Read-only context for a local or external arranger. The engine
+        // publishes immutable snapshots, so this is safe on the message
+        // thread without touching the audio path.
+        const auto json = engine_.aiContextJson(
+            (TrackId) getInt64(request, "trackId", -1),
+            getDouble(request, "anchor", 0.0),
+            juce::jlimit(1, 64, getInt(request, "bars", 16)));
+        auto payload = makeObject();
+        put(payload, "context", juce::JSON::parse(juce::String::fromUTF8(json)));
+        reply(payload);
+        return;
+    }
+    if (cmd == "arrange.applyPlan")
+    {
+        // One validated plan, one undo entry, project untouched on failure.
+        const auto plan = getString(request, "plan");
+        const auto result = engine_.applyAiArrangement(plan);
+        if (result.failed())
+        {
+            fail("invalid_argument", result.getErrorMessage());
+            return;
+        }
+        auto payload = revisionResult();
+        put(payload, "summary",
+            juce::JSON::parse(juce::String::fromUTF8(engine_.aiArrangementResultJson())));
+        reply(payload);
+        return;
+    }
+    if (cmd == "mix.analyze")
+    {
+        if (! ensureAudio())
+            return;
+        Engine::MixAnalysisRequest analysisRequest;
+        analysisRequest.prompt = getString(request, "prompt");
+        analysisRequest.targetLufs = (float) getDouble(request, "targetLufs", -14.0);
+        analysisRequest.truePeakDb = (float) getDouble(request, "truePeak", -1.0);
+        analysisRequest.profile = getInt(request, "profile", -1);
+        analysisRequest.masterOnly = getBool(request, "masterOnly", false);
+        analysisRequest.maxIssues = juce::jlimit(1, 32, getInt(request, "maxIssues", 12));
+        if (! engine_.startMixAnalysis(analysisRequest))
+        {
+            fail("bad_request", engineError());
+            return;
+        }
+        auto payload = makeObject();
+        put(payload, "state", engine_.mixAnalysisState());
+        reply(payload);
+        return;
+    }
+    if (cmd == "mix.poll")
+    {
+        auto payload = makeObject();
+        const int state = engine_.mixAnalysisState();
+        put(payload, "state", state);
+        put(payload, "running", engine_.mixAnalysisRunning());
+        if (state == Engine::kMixReady)
+            put(payload, "report", juce::JSON::parse(juce::String::fromUTF8(engine_.mixAnalysisJson())));
+        reply(payload);
+        return;
+    }
+    if (cmd == "mix.apply")
+    {
+        const auto hasMoves = getProp(request, "moves").isArray();
+        const auto issueId = getString(request, "issueId");
+        const juce::Result result = hasMoves
+            ? engine_.applyMixMovesJson(getString(request, "moves"))
+            : (issueId.isNotEmpty() ? engine_.applyMixIssue(issueId)
+                                    : engine_.applyMixPlan());
+        if (result.failed())
+        {
+            fail("invalid_argument", result.getErrorMessage());
+            return;
+        }
+        auto payload = revisionResult();
+        put(payload, "applied",
+            juce::JSON::parse(juce::String::fromUTF8(engine_.mixApplyResultJson())));
+        reply(payload);
+        return;
+    }
+
     fail("unknown_command", "Unknown command: " + cmd);
 }
 

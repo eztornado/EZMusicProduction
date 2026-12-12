@@ -20,6 +20,8 @@ export 'src/compose/intent.dart';
 export 'src/compose/plan_builder.dart';
 export 'src/compose/planner.dart';
 export 'src/compose/rng.dart';
+export 'src/control/app_controller.dart';
+export 'src/control/remote_app_controller.dart';
 export 'src/learn/events.dart';
 export 'src/learn/patterns.dart';
 export 'src/learn/preferences.dart';
