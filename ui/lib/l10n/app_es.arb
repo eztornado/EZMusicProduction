@@ -885,5 +885,6 @@
   "brainApplyButton": "Aplicar al proyecto",
   "brainGenerateButton": "Generar",
   "brainToolbarButton": "Brain",
-  "brainToolbarTooltip": "Studio Brain: componer, ampliar, completar o corregir — IA local sin LLM"
+  "brainToolbarTooltip": "Studio Brain: componer, ampliar, completar o corregir — IA local sin LLM",
+  "brainMusicVaeButton": "🎵 Melodía (MusicVAE)"
 }

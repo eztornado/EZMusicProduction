@@ -1590,4 +1590,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get brainToolbarTooltip => 'Studio Brain：作曲・拡張・補完・修正 — LLMなしのローカルAI';
+
+  @override
+  String get brainMusicVaeButton => '🎵 メロディ（MusicVAE）';
 }

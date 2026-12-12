@@ -3054,6 +3054,12 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'Studio Brain: componer, ampliar, completar o corregir — IA local sin LLM'**
   String get brainToolbarTooltip;
+
+  /// No description provided for @brainMusicVaeButton.
+  ///
+  /// In es, this message translates to:
+  /// **'🎵 Melodía (MusicVAE)'**
+  String get brainMusicVaeButton;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

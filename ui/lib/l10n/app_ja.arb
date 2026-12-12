@@ -591,5 +591,6 @@
   "brainApplyButton": "プロジェクトに適用",
   "brainGenerateButton": "生成",
   "brainToolbarButton": "Brain",
-  "brainToolbarTooltip": "Studio Brain：作曲・拡張・補完・修正 — LLMなしのローカルAI"
+  "brainToolbarTooltip": "Studio Brain：作曲・拡張・補完・修正 — LLMなしのローカルAI",
+  "brainMusicVaeButton": "🎵 メロディ（MusicVAE）"
 }

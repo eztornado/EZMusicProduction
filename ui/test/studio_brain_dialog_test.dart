@@ -148,8 +148,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle(const Duration(seconds: 2));
 
-    // ignore: avoid_print
-    print('DIALOG TEXTS: ' + tester.widgetList<Text>(find.byType(Text)).map((t) => t.data ?? '').take(40).join(' | '));
     // The preview appears with the intent and track rows.
     expect(find.textContaining('Trap'), findsWidgets);
     expect(find.textContaining('compases'), findsWidgets);
