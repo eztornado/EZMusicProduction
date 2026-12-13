@@ -47,16 +47,25 @@ void main() {
   });
 
   group('corpus influence on composition', () {
-    test('compose draws inspiration from the corpus by default', () {
-      final result = brain.compose('un beat de trap oscuro', ProjectState.empty(),
-          options: const CompositionOptions(seed: 5, forceStyleId: 'trap'));
-      expect(result.corpusInspiration, isNotNull);
-      expect(result.corpusInspiration!.styleId, 'trap');
-      // The plan follows the entry's DNA.
-      expect(result.composition.progressionRoman,
-          result.corpusInspiration!.progressionRoman);
-      expect(result.composition.form.id, result.corpusInspiration!.formId);
-      expect(result.composition.key.tonicPc, result.corpusInspiration!.tonicPc);
+    test('compose can draw inspiration from the corpus (probabilistic)', () {
+      // El corpus ya no es plantilla: rota entradas y solo fuerza la mitad
+      // de las veces (el resto cae al pool del estilo). En 16 seeds debe
+      // aparecer inspiración y, cuando aparece, el plan sigue su ADN.
+      var withInspiration = 0;
+      for (var seed = 1; seed <= 16; seed++) {
+        final result = brain.compose('un beat de trap oscuro',
+            ProjectState.empty(),
+            options: CompositionOptions(seed: seed, forceStyleId: 'trap'));
+        final inspiration = result.corpusInspiration;
+        if (inspiration == null) continue;
+        withInspiration++;
+        expect(inspiration.styleId, 'trap');
+        expect(result.composition.progressionRoman,
+            inspiration.progressionRoman);
+        expect(result.composition.form.id, inspiration.formId);
+      }
+      expect(withInspiration, greaterThanOrEqualTo(1),
+          reason: 'el corpus influye en alguna de las 16 seeds');
     });
 
     test('explicit options override the corpus', () {

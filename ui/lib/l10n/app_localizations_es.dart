@@ -561,6 +561,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get servicePluginsLoaded => 'Plugins cargados';
 
   @override
+  String servicePluginsPending(String count) {
+    return 'Algunos instrumentos siguen cargando; el proyecto ya está abierto ($count pendientes)';
+  }
+
+  @override
   String serviceAddFailed(String path, String detail) {
     return 'No se pudo añadir $path — genera los tonos con `cadence-cli tone` o revisa CADENCE_ASSETS_DIR. ($detail)';
   }

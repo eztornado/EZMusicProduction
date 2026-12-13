@@ -5714,7 +5714,9 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
                 auto desc = pluginHost_.descriptionAt(i);
                 if (desc == nullptr || ! desc->isInstrument)
                     continue;
-                if (desc->createIdentifierString() == wanted
+                // El parser del plan normaliza a minúsculas: comparar el
+                // identificador SIN distinción de mayúsculas.
+                if (desc->createIdentifierString().equalsIgnoreCase(wanted)
                     || desc->name.equalsIgnoreCase(wanted))
                 {
                     found = std::move(desc);
