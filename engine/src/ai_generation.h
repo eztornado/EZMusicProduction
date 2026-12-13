@@ -70,6 +70,26 @@ struct AvailablePlugin
     juce::String manufacturer;
     juce::String format;
     juce::String uid;
+    juce::String category;
+};
+
+// One parameter of a built-in EZ effect, captured by instantiating the
+// effect once (off-audio, safe: they are our own AudioProcessors).
+struct BuiltinFxParam
+{
+    juce::String id;
+    juce::String name;
+    juce::String label;      // unit suffix (%, Hz, ms…); may be empty
+    float defaultValue01 = 0.0f;
+    juce::String textMin;    // display text at 0.0
+    juce::String textMax;    // display text at 1.0
+};
+
+struct BuiltinFx
+{
+    juce::String id;   // e.g. "internal:ezverb"
+    juce::String name; // e.g. "EZ Reverb"
+    std::vector<BuiltinFxParam> params;
 };
 
 struct InstrumentCatalog
@@ -79,6 +99,10 @@ struct InstrumentCatalog
     juce::StringArray ezorqPrograms;
     juce::StringArray ezdrumsKits;
     std::vector<AvailablePlugin> vstInstruments;
+    // Effects the AI may add with fx.add (external VST/AU) and control with
+    // fx.set_param. Built-ins additionally carry their parameter list.
+    std::vector<AvailablePlugin> vstEffects;
+    std::vector<BuiltinFx> ezFx;
 };
 
 struct GeneratedNote

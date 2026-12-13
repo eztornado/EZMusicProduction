@@ -759,6 +759,17 @@ public:
     const char* trackFxUidAt(TrackId trackId, int slotIndex) const;
     bool trackFxBypassAt(TrackId trackId, int slotIndex) const;
 
+    // ---- FX parameters for the AI agent (read + set by param id/name) ----
+    // JSON {"params":[{id,nombre,valor,defecto,min,max,texto,unidad?}…]}
+    // for the plugin living in the slot. Backed by fxStringOut_.
+    const char* trackFxParams(TrackId trackId, int slotIndex);
+    // Single param: {"id","nombre","valor","texto","unidad","defecto"}.
+    const char* trackFxParam(TrackId trackId, int slotIndex,
+                             const juce::String& paramId);
+    // value01 normalized 0..1. Thread-safe (JUCE parameter queues).
+    juce::Result setTrackFxParam(TrackId trackId, int slotIndex,
+                                 const juce::String& paramId, float value01);
+
     // Instrument plugin for instrument tracks (replaces the internal synth).
     juce::Result setTrackInstrumentPlugin(TrackId trackId, int pluginIndex);
     juce::Result clearTrackInstrument(TrackId trackId);
@@ -1282,6 +1293,7 @@ private:
     std::atomic<bool> aiCancel_ {false};
     AiGenerationResult aiResult_;
     mutable std::string aiStringOut_;
+    mutable std::string fxParamStringOut_; // trackFxParam(s) backing store
     std::string aiArrangementResultJson_;
     void runAiGeneration(std::shared_ptr<const Project> project,
                          AiGenerationRequest request);

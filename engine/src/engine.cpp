@@ -5311,8 +5311,78 @@ const char* Engine::aiContextJson(TrackId selectedTrack, double anchorSeconds,
         plugin.manufacturer = desc->manufacturerName;
         plugin.format = desc->pluginFormatName;
         plugin.uid = desc->createIdentifierString();
+        plugin.category = desc->category;
         if (plugin.name.isNotEmpty() && plugin.uid.isNotEmpty())
             catalog.vstInstruments.push_back(std::move(plugin));
+    }
+    // Effects the agent can add (fx.add) and tune (fx.set_param). External
+    // VST/AU effects are listed from descriptors ONLY (never instantiated:
+    // third-party code may hang or crash — dead_mans_pedal.txt exists for
+    // that). Built-in EZ FX are instantiated once, off-audio, to capture
+    // their parameter list (they are our own AudioProcessors, so this is
+    // safe); the set is fixed at compile time, hence the static cache.
+    static const std::vector<ai::BuiltinFx> ezFxCatalog = []
+    {
+        struct Entry
+        {
+            const char* id;
+            const char* name;
+            juce::AudioProcessor* (*create)();
+        };
+        const Entry entries[] = {
+            { "internal:ezq4", "EZ EQ Pro", &ezq4::create },
+            { "internal:ezcomp", "EZ Compressor", &ezcomp::create },
+            { "internal:ezlim", "EZ Limiter", &ezlim::create },
+            { "internal:ezverb", "EZ Reverb", &ezreverb::create },
+            { "internal:ezdelay", "EZ Delay", &ezdelay::create },
+            { "internal:ezautofilter", "EZ AutoFilter", &ezautofilter::create },
+            { "internal:ezchorus", "EZ Chorus", &ezchorus::create },
+            { "internal:ezdrive", "EZ Drive", &ezdrive::create },
+            { "internal:ezutility", "EZ Utility", &ezutility::create },
+        };
+        std::vector<ai::BuiltinFx> fxList;
+        for (const auto& entry : entries)
+        {
+            auto proc = entry.create();
+            if (proc == nullptr)
+                continue;
+            ai::BuiltinFx fx;
+            fx.id = entry.id;
+            fx.name = entry.name;
+            int paramIndex = 0;
+            for (auto* param : proc->getParameters())
+            {
+                if (param == nullptr)
+                    continue;
+                ai::BuiltinFxParam p;
+                p.id = "p" + juce::String(paramIndex++);
+                p.name = param->getName(32);
+                p.label = param->getLabel();
+                p.defaultValue01 = param->getDefaultValue();
+                p.textMin = param->getText(0.0f, 12);
+                p.textMax = param->getText(1.0f, 12);
+                fx.params.push_back(std::move(p));
+            }
+            fxList.push_back(std::move(fx));
+        }
+        return fxList;
+    }();
+    catalog.ezFx = ezFxCatalog;
+    for (int i = 0; i < pluginHost_.pluginCount(); ++i)
+    {
+        auto desc = pluginHost_.descriptionAt(i);
+        if (desc == nullptr || desc->isInstrument)
+            continue;
+        if (desc->pluginFormatName == "Internal")
+            continue; // built-ins captured in ezFxCatalog above
+        ai::AvailablePlugin plugin;
+        plugin.name = desc->name;
+        plugin.manufacturer = desc->manufacturerName;
+        plugin.format = desc->pluginFormatName;
+        plugin.uid = desc->createIdentifierString();
+        plugin.category = desc->category;
+        if (plugin.name.isNotEmpty() && plugin.uid.isNotEmpty())
+            catalog.vstEffects.push_back(std::move(plugin));
     }
 
     // The app can be used before the first document is created. Do not send
@@ -8854,6 +8924,135 @@ bool Engine::trackFxBypassAt(TrackId trackId, int slotIndex) const
             if (slotIndex >= 0 && slotIndex < (int) track->fx.size())
                 return track->fx[(size_t) slotIndex].bypass;
     return false;
+}
+
+// ---------- FX parameters for the AI agent ----------
+
+namespace {
+
+juce::String fxJsonString(const juce::String& text)
+{
+    juce::String out = text;
+    out = out.replace("\\", "\\\\")
+              .replace("\"", "\\\"")
+              .replace("\n", " ")
+              .replace("\r", " ");
+    return "\"" + out + "\"";
+}
+
+juce::AudioProcessorParameter* findFxParam(juce::AudioProcessor* proc,
+                                           const juce::String& paramId)
+{
+    if (proc == nullptr)
+        return nullptr;
+    // "p<index>" es el id canónico (mismo criterio que la automatización);
+    // el nombre legible también se acepta.
+    if (paramId.startsWith("p"))
+    {
+        const int index = paramId.substring(1).getIntValue();
+        if (index >= 0 && index < (int) proc->getParameters().size())
+            if (auto* param = proc->getParameters()[(size_t) index])
+                return param;
+    }
+    for (auto* param : proc->getParameters())
+    {
+        if (param == nullptr)
+            continue;
+        if (param->getName(64).equalsIgnoreCase(paramId))
+            return param;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+const char* Engine::trackFxParams(TrackId trackId, int slotIndex)
+{
+    runOnMessageThread([&] {
+        auto proc = transport_->fxProcessorFor(trackId, slotIndex);
+        if (proc == nullptr)
+        {
+            fxParamStringOut_ =
+                "{\"error\":\"no hay efecto en ese slot del track\"}";
+            return;
+        }
+        juce::String json = "{\"fx\":"
+            + fxJsonString(proc->getName()) + ",\"params\":[";
+        bool first = true;
+        int paramIndex = 0;
+        for (auto* param : proc->getParameters())
+        {
+            if (param == nullptr)
+                continue;
+            if (! first)
+                json += ",";
+            first = false;
+            const float value = param->getValue();
+            json += "{\"id\":"
+                + fxJsonString("p" + juce::String(paramIndex++))
+                + ",\"nombre\":" + fxJsonString(param->getName(32))
+                + ",\"valor\":" + juce::String(value, 3)
+                + ",\"defecto\":" + juce::String(param->getDefaultValue(), 3)
+                + ",\"min\":" + fxJsonString(param->getText(0.0f, 12))
+                + ",\"max\":" + fxJsonString(param->getText(1.0f, 12))
+                + ",\"texto\":" + fxJsonString(param->getText(value, 12));
+            if (param->getLabel().isNotEmpty())
+                json += ",\"unidad\":" + fxJsonString(param->getLabel());
+            json += "}";
+        }
+        json += "]}";
+        fxParamStringOut_ = json.toStdString();
+    });
+    return fxParamStringOut_.c_str();
+}
+
+const char* Engine::trackFxParam(TrackId trackId, int slotIndex,
+                                 const juce::String& paramId)
+{
+    runOnMessageThread([&] {
+        auto proc = transport_->fxProcessorFor(trackId, slotIndex);
+        auto* param = findFxParam(proc.get(), paramId);
+        if (param == nullptr)
+        {
+            fxParamStringOut_ = "{\"error\":\"parametro no encontrado: "
+                + paramId.toStdString() + "\"}";
+            return;
+        }
+        const float value = param->getValue();
+        juce::String json = "{\"nombre\":"
+            + fxJsonString(param->getName(32))
+            + ",\"valor\":" + juce::String(value, 3)
+            + ",\"defecto\":" + juce::String(param->getDefaultValue(), 3)
+            + ",\"min\":" + fxJsonString(param->getText(0.0f, 12))
+            + ",\"max\":" + fxJsonString(param->getText(1.0f, 12))
+            + ",\"texto\":" + fxJsonString(param->getText(value, 12));
+        if (param->getLabel().isNotEmpty())
+            json += ",\"unidad\":" + fxJsonString(param->getLabel());
+        json += "}";
+        fxParamStringOut_ = json.toStdString();
+    });
+    return fxParamStringOut_.c_str();
+}
+
+juce::Result Engine::setTrackFxParam(TrackId trackId, int slotIndex,
+                                     const juce::String& paramId,
+                                     float value01)
+{
+    if (value01 < 0.0f || value01 > 1.0f)
+        return fail("value debe estar normalizado 0-1");
+    juce::Result result = juce::Result::ok();
+    runOnMessageThread([&] {
+        auto proc = transport_->fxProcessorFor(trackId, slotIndex);
+        auto* param = findFxParam(proc.get(), paramId);
+        if (param == nullptr)
+        {
+            result = fail("parametro no encontrado: " + paramId);
+            return;
+        }
+        param->setValueNotifyingHost(
+            juce::jlimit(0.0f, 1.0f, value01));
+    });
+    return result;
 }
 
 const char* Engine::trackInstrumentName(TrackId trackId) const

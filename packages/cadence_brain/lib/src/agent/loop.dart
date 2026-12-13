@@ -263,15 +263,68 @@ class AgentLoop {
   }
 }
 
+/// Una completación cruda SIN tools: para tareas internas del agente que no
+/// son un turno de chat (p. ej. generar descripciones de plugins para la
+/// knowledge base). Reutiliza el mismo contrato de red que [AgentLoop].
+Future<String> completeText({
+  required AgentConfig config,
+  required List<AgentMessage> messages,
+  HttpClient? client,
+}) async {
+  final owns = client == null;
+  final http = client ?? HttpClient();
+  try {
+    final uri = Uri.parse(
+        '${config.baseUrl.replaceAll(RegExp(r'/$'), '')}/chat/completions');
+    final request = await http.postUrl(uri);
+    request.headers.set('Content-Type', 'application/json');
+    if (config.apiKey.isNotEmpty) {
+      request.headers.set('Authorization', 'Bearer ${config.apiKey}');
+    }
+    final body = jsonEncode({
+      'model': config.model,
+      'messages': messages.map((m) => m.toJson()).toList(),
+      'temperature': config.temperature,
+      if (config.maxTokens > 0) 'max_tokens': config.maxTokens,
+    });
+    request.add(utf8.encode(body));
+    final response = await request.close().timeout(
+          Duration(seconds: config.timeoutSeconds),
+          onTimeout: () => throw AgentException(
+              'el endpoint no respondió en ${config.timeoutSeconds}s'),
+        );
+    final text = await response.transform(utf8.decoder).join();
+    if (response.statusCode != 200) {
+      throw AgentException('HTTP ${response.statusCode}: '
+          '${text.length > 300 ? text.substring(0, 300) : text}');
+    }
+    final decoded = jsonDecode(text) as Map<String, dynamic>;
+    final choices = decoded['choices'] as List?;
+    if (choices == null || choices.isEmpty) {
+      throw AgentException('la respuesta no contiene choices');
+    }
+    final message = (choices.first as Map)['message'] as Map?;
+    return message?['content'] as String? ?? '';
+  } finally {
+    if (owns) http.close(force: true);
+  }
+}
+
 extension _FirstOrNull<T> on List<T> {
   T? get firstOrNull => isEmpty ? null : first;
 }
 
 /// System prompt del copiloto: identidad, prioridades y reglas de uso de
 /// las herramientas. [language] fija el idioma de respuesta.
+/// [programManualText] inserta el manual del programa (L0, curado); si es
+/// null no se añade (útil en tests).
+/// [pluginLines] son fichas de UNA línea por efecto instalado (L3): el
+/// detalle completo va bajo demanda con plugin_info, no aquí.
 String agentSystemPrompt({
   required String appName,
   String language = 'es',
+  String? programManualText,
+  List<String> pluginLines = const [],
 }) {
   final es = '''
 Eres el copiloto de producción de $appName, un agente de IA que vive DENTRO
@@ -315,5 +368,12 @@ Conciso, en el idioma del usuario. Menciona tonalidad, tempo, instrumentos
 del catálogo real usados y qué cambió. Si el prompt es ambiguo, elige la
 interpretación más probable y dilo explícitamente.
 ''';
-  return es;
+  final manual = (programManualText == null || programManualText.isEmpty)
+      ? ''
+      : '\n$programManualText\n';
+  final plugins = pluginLines.isEmpty
+      ? ''
+      : '\nEFECTOS INSTALADOS (resumen; ficha completa con '
+          'plugin_info(nombre)):\n${pluginLines.join('\n')}\n';
+  return '$es$manual$plugins';
 }

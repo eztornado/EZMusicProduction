@@ -127,17 +127,17 @@ class AgentTool {
 
   /// OpenAI chat/completions wire format.
   Map<String, dynamic> toSchema() => {
-        'type': 'function',
-        'function': {
-          'name': name,
-          'description': description,
-          'parameters': {
-            'type': 'object',
-            'properties': parameters,
-            'required': requiredParameters,
-          },
-        },
-      };
+    'type': 'function',
+    'function': {
+      'name': name,
+      'description': description,
+      'parameters': {
+        'type': 'object',
+        'properties': parameters,
+        'required': requiredParameters,
+      },
+    },
+  };
 
   Future<String> call(Map<String, dynamic> args) async {
     try {
@@ -156,15 +156,28 @@ List<AgentTool> defaultTools({
   required Future<ComposeOutcome> Function(AgentComposeRequest request) compose,
   required PlanStore planStore,
   required Future<Map<String, dynamic>> Function(String planJson) applyPlan,
-  required Future<Map<String, dynamic>> Function({String prompt, double targetLufs})
-      mixAnalyze,
+  required Future<Map<String, dynamic>> Function({
+    String prompt,
+    double targetLufs,
+  })
+  mixAnalyze,
   required Future<Map<String, dynamic>> Function() mixState,
-  required Future<Map<String, dynamic>> Function({String? issueId, String? movesJson})
-      mixApply,
-  required Future<Map<String, dynamic>> Function(String cmd, Map<String, dynamic> params)
-      engineCommand,
+  required Future<Map<String, dynamic>> Function({
+    String? issueId,
+    String? movesJson,
+  })
+  mixApply,
+  required Future<Map<String, dynamic>> Function(
+    String cmd,
+    Map<String, dynamic> params,
+  )
+  engineCommand,
   Future<Map<String, dynamic>> Function({int? trackId, int bars, int? seed})?
-      musicvaeMelody,
+  musicvaeMelody,
+  // Ficha de un efecto/instrumento instalado (knowledge base + valores
+  // vivos del engine). Si es null la tool plugin_info no se expone.
+  Future<Map<String, dynamic>> Function(String name, int? trackId, int? slot)?
+  pluginInfo,
 }) {
   final composeParams = <String, dynamic>{
     'prompt': {
@@ -174,51 +187,55 @@ List<AgentTool> defaultTools({
     },
     'seed': {
       'type': 'integer',
-      'description': 'semilla determinista opcional (misma seed = misma música)',
+      'description':
+          'semilla determinista opcional (misma seed = misma música)',
     },
     'style': {
       'type': 'string',
       'description':
           'estilo a forzar si el prompt no lo dice claro: pop, rock, edm, trap, '
-              'reggaeton, lofi, rnb, folk, cinematic, latin, funk, synthwave',
+          'reggaeton, lofi, rnb, folk, cinematic, latin, funk, synthwave',
     },
     'key': {
       'type': 'string',
-      'description': 'tonalidad a forzar, p.ej. "La menor", "re menor", "A minor"',
+      'description':
+          'tonalidad a forzar, p.ej. "La menor", "re menor", "A minor"',
     },
     'bpm': {'type': 'number', 'description': 'tempo a forzar'},
     'bars': {'type': 'integer', 'description': 'compases totales a procurar'},
   };
 
   AgentTool composeTool(String task, String description) => AgentTool(
-        name: task,
-        description: description,
-        parameters: composeParams,
-        requiredParameters: const ['prompt'],
-        run: (args) async {
-          final outcome = await compose(AgentComposeRequest(
-            prompt: args['prompt'] as String? ?? '',
-            task: task,
-            seed: (args['seed'] as num?)?.toInt(),
-            style: args['style'] as String?,
-            key: args['key'] as String?,
-            bpm: (args['bpm'] as num?)?.toDouble(),
-            bars: (args['bars'] as num?)?.toInt(),
-          ));
-          final planId = planStore.put(outcome.planJson);
-          return jsonEncode({
-            'ok': true,
-            'summary': outcome.summary,
-            ...outcome.meta,
-            'plan_id': planId,
-            'siguiente_paso':
-                'Para aplicar: apply_plan con {"plan_id": "$planId"}. '
-                    'NO reenvíes el plan JSON.',
-          });
-        },
+    name: task,
+    description: description,
+    parameters: composeParams,
+    requiredParameters: const ['prompt'],
+    run: (args) async {
+      final outcome = await compose(
+        AgentComposeRequest(
+          prompt: args['prompt'] as String? ?? '',
+          task: task,
+          seed: (args['seed'] as num?)?.toInt(),
+          style: args['style'] as String?,
+          key: args['key'] as String?,
+          bpm: (args['bpm'] as num?)?.toDouble(),
+          bars: (args['bars'] as num?)?.toInt(),
+        ),
       );
+      final planId = planStore.put(outcome.planJson);
+      return jsonEncode({
+        'ok': true,
+        'summary': outcome.summary,
+        ...outcome.meta,
+        'plan_id': planId,
+        'siguiente_paso':
+            'Para aplicar: apply_plan con {"plan_id": "$planId"}. '
+            'NO reenvíes el plan JSON.',
+      });
+    },
+  );
 
-  return [
+  final tools = <AgentTool>[
     AgentTool(
       name: 'project_state',
       description:
@@ -229,8 +246,9 @@ List<AgentTool> defaultTools({
       parameters: const {},
       run: (_) async {
         final context = await projectContext();
-        return const JsonEncoder.withIndent('  ')
-            .convert(summarizeProjectContext(context));
+        return const JsonEncoder.withIndent(
+          '  ',
+        ).convert(summarizeProjectContext(context));
       },
     ),
     AgentTool(
@@ -250,25 +268,25 @@ List<AgentTool> defaultTools({
     composeTool(
       BrainTask.compose.name,
       'Compone un arreglo completo desde cero con el cerebro musical local '
-          '(teoría + patrones por estilo). Devuelve un RESUMEN y un plan_id. '
-          'NO lo apliques sin confirmación salvo que el usuario ya lo pida '
-          'explícitamente ("compón y aplícalo"); para aplicar usa apply_plan.',
+      '(teoría + patrones por estilo). Devuelve un RESUMEN y un plan_id. '
+      'NO lo apliques sin confirmación salvo que el usuario ya lo pida '
+      'explícitamente ("compón y aplícalo"); para aplicar usa apply_plan.',
     ),
     composeTool(
       BrainTask.extend.name,
       'Amplía el material existente: nuevas secciones tras lo último que hay, '
-          'conservando tonalidad y tempo del proyecto.',
+      'conservando tonalidad y tempo del proyecto.',
     ),
     composeTool(
       BrainTask.complement.name,
       'Añade SOLO los roles que faltan sobre el tramo existente (p.ej. hay '
-          'batería y bajo: añade acordes, melodía, pads) sin tocar lo que ya hay.',
+      'batería y bajo: añade acordes, melodía, pads) sin tocar lo que ya hay.',
     ),
     composeTool(
       BrainTask.fix.name,
       'Corrige el material MIDI existente: pliega registros al rango de cada '
-          'instrumento, ajusta a la tonalidad, elimina notas rotas o duplicadas. '
-          'El plan incluye clear_tracks; aplícalo con apply_plan.',
+      'instrumento, ajusta a la tonalidad, elimina notas rotas o duplicadas. '
+      'El plan incluye clear_tracks; aplícalo con apply_plan.',
     ),
     AgentTool(
       name: 'apply_plan',
@@ -309,7 +327,10 @@ List<AgentTool> defaultTools({
           'true-peak, enmascaramiento, balance por roles). Es un job asíncrono: '
           'después llama a mix_state hasta que devuelva el report.',
       parameters: {
-        'prompt': {'type': 'string', 'description': 'p.ej. "-14 LUFS electrónico"'},
+        'prompt': {
+          'type': 'string',
+          'description': 'p.ej. "-14 LUFS electrónico"',
+        },
         'targetLufs': {'type': 'number'},
       },
       run: (args) async {
@@ -358,10 +379,14 @@ List<AgentTool> defaultTools({
         parameters: {
           'track_id': {
             'type': 'integer',
-            'description': 'pista destino; si se omite, la primera pista de '
+            'description':
+                'pista destino; si se omite, la primera pista de '
                 'melodía MIDI con clips',
           },
-          'bars': {'type': 'integer', 'description': 'compases a generar (def 8)'},
+          'bars': {
+            'type': 'integer',
+            'description': 'compases a generar (def 8)',
+          },
           'seed': {'type': 'integer'},
         },
         run: (args) async {
@@ -382,6 +407,8 @@ List<AgentTool> defaultTools({
           'gm:<n>|ezorq:<programa>|vst:<uid>"} · mixer.set_track {track_id, '
           'volume_db?, pan?, mute?, solo?} · fx.add {track_id, plugin} · '
           'fx.remove {track_id, slot} · fx.bypass {track_id, slot, bypass} · '
+          'fx.params {track_id, slot} (lista parámetros con valores actuales) · '
+          'fx.set_param {track_id, slot, param_id, value NORMALIZADO 0-1} · '
           'clip.move {clip_id, start_beat} · clip.remove {clip_id} · '
           'project.undo {}. Devuelve {revision} o un error claro.',
       parameters: {
@@ -397,6 +424,33 @@ List<AgentTool> defaultTools({
       },
     ),
   ];
+  // Ficha de un efecto/instrumento instalado: requiere knowledge base.
+  if (pluginInfo != null) {
+    tools.add(
+      AgentTool(
+        name: 'plugin_info',
+        description:
+            'Ficha completa de UN efecto o instrumento instalado: qué hace, '
+            'para qué sirve y sus parámetros (con valores actuales si está '
+            'insertado en una pista). Úsala antes de ajustar un efecto que no '
+            'conozcas o cuando el usuario pregunte qué hace un plugin. El '
+            'nombre debe coincidir con el catálogo (catalog).',
+        parameters: {
+          'nombre': {'type': 'string'},
+          'track_id': {'type': 'integer'},
+          'slot': {'type': 'integer'},
+        },
+        run: (args) async {
+          final name = args['nombre'] as String? ?? '';
+          if (name.isEmpty) return jsonEncode({'error': 'falta nombre'});
+          final trackId = (args['track_id'] as num?)?.toInt();
+          final slot = (args['slot'] as num?)?.toInt();
+          return jsonEncode(await pluginInfo(name, trackId, slot));
+        },
+      ),
+    );
+  }
+  return tools;
 }
 
 // ---------------------------------------------------------------------------
@@ -448,7 +502,8 @@ Map<String, dynamic> summarizeProjectContext(Map<String, dynamic> context) {
     'has_material': context['has_material'],
     'window_start_beat': context['window_start_beat'],
     'window_end_beat': context['window_end_beat'],
-    if (context['chord_line'] is String && (context['chord_line'] as String).isNotEmpty)
+    if (context['chord_line'] is String &&
+        (context['chord_line'] as String).isNotEmpty)
       'chord_line': context['chord_line'],
     if (analysis is Map) ...{
       'density_per_beat': analysis['density_per_beat'],
@@ -467,9 +522,37 @@ Map<String, dynamic> summarizeCatalog(Map<String, dynamic> context) {
   final available = context['available_instruments'];
   if (available is! Map) return {'error': 'catálogo no disponible'};
   final vst = <String>[];
-  for (final p in (available['vst_instruments'] as List? ?? const [])
-      .whereType<Map>()) {
+  for (final p
+      in (available['vst_instruments'] as List? ?? const []).whereType<Map>()) {
     vst.add('${p['name']} — ${p['token']}');
+  }
+  // Efectos insertables con fx.add (nombre EXACTO) y sus built-ins EZ con
+  // parámetros ajustables por fx.set_param. COMPACTO: el catálogo debe
+  // seguir cabiendo entero en el límite del wire (30k); el detalle vivo de
+  // cada slot lo da fx.params.
+  final vstFx = <String>[];
+  for (final p
+      in (available['vst_effects'] as List? ?? const []).whereType<Map>()) {
+    final cat = p['category'] as String? ?? '';
+    vstFx.add(
+      '${p['name']}'
+      '${cat.isEmpty ? '' : ' ($cat)'}'
+      ' — fabricante ${p['manufacturer']}',
+    );
+  }
+  final ezFx = <Map<String, dynamic>>[];
+  for (final f
+      in (available['builtin_fx'] as List? ?? const []).whereType<Map>()) {
+    final params = <String>[];
+    for (final p in (f['params'] as List? ?? const []).whereType<Map>()) {
+      final unit = p['unit'] as String? ?? '';
+      params.add(
+        '${p['id']} ${p['name']}'
+        '${unit.isEmpty ? '' : ' ($unit)'}'
+        ' defecto=${p['default']}',
+      );
+    }
+    ezFx.add({'nombre': f['name'], 'params': params});
   }
   return {
     'tokens': available['tokens'],
@@ -482,13 +565,17 @@ Map<String, dynamic> summarizeCatalog(Map<String, dynamic> context) {
     'ezorq_hint': available['ezorq_hint'],
     'ezdrums_kits': available['ezdrums_kits'],
     'vst_instruments': vst,
+    'efectos_vst_externos': vstFx,
+    'efectos_builtin_ez': ezFx,
+    if (available['fx_hint'] != null) 'fx_hint': available['fx_hint'],
   };
 }
 
 /// Valida un plan JSON con las mismas reglas que el engine (sin red).
 String validatePlanJson(String planJson) {
-  final plan =
-      ArrangementPlan.fromJson(jsonDecode(planJson) as Map<String, dynamic>);
+  final plan = ArrangementPlan.fromJson(
+    jsonDecode(planJson) as Map<String, dynamic>,
+  );
   final errors = plan.validate();
   return errors.isEmpty ? 'OK' : errors.join('; ');
 }

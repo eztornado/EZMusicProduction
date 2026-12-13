@@ -277,6 +277,41 @@ class LocalAppController implements CommandController {
         }
         return {'trackId': trackId, 'slot': slot, 'bypass': bypass,
             'revision': engine.projectRevision};
+      case 'fx.params':
+        final trackId = (params['track_id'] as num?)?.toInt() ?? -1;
+        final slot = (params['slot'] as num?)?.toInt() ?? -1;
+        if (trackId <= 0 || slot < 0) {
+          throw ControllerException(
+              'invalid_argument', 'fx.params necesita track_id y slot');
+        }
+        final json = jsonDecode(engine.trackFxParams(trackId, slot));
+        if (json is Map && json['error'] != null) {
+          throw ControllerException('not_found', '${json['error']}');
+        }
+        return json;
+      case 'fx.set_param':
+        final trackId = (params['track_id'] as num?)?.toInt() ?? -1;
+        final slot = (params['slot'] as num?)?.toInt() ?? -1;
+        final paramId = params['param_id'] as String? ?? '';
+        final value = (params['value'] as num?)?.toDouble();
+        if (trackId <= 0 || slot < 0 || paramId.isEmpty || value == null) {
+          throw ControllerException('invalid_argument',
+              'fx.set_param necesita track_id, slot, param_id y value (0-1)');
+        }
+        if (value < 0 || value > 1) {
+          throw ControllerException('invalid_argument',
+              'value debe estar NORMALIZADO 0-1 (ver catalog/fx.params)');
+        }
+        if (engine.trackSetFxParam(trackId, slot, paramId, value) != 0) {
+          throw ControllerException(
+              'invalid_argument', _lastError ?? 'param rejected');
+        }
+        // Devuelve el estado real tras el ajuste para que el modelo verifique.
+        final after = jsonDecode(
+                engine.trackFxParam(trackId, slot, paramId))
+            as Map<String, dynamic>;
+        return {'trackId': trackId, 'slot': slot,
+            'param': after, 'revision': engine.projectRevision};
       case 'clip.move':
         final clipId = (params['clip_id'] as num?)?.toInt() ?? -1;
         final startBeat = (params['start_beat'] as num?)?.toDouble() ?? -1;

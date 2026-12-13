@@ -20,6 +20,8 @@ import 'engine/plugin_directories.dart';
 import 'l10n/l10n.dart';
 import 'l10n/locale_store.dart';
 import 'remote/remote_settings.dart';
+
+import 'ai/agent_service.dart';
 import 'ai/ai_settings.dart';
 import 'debug/debug_log.dart';
 import 'debug/debug_settings.dart';
@@ -544,6 +546,11 @@ class _HomePageState extends State<HomePage>
     // The audio device opens lazily on the first play/record call.
     // The project starts EMPTY: open yours with Abrir (⌘O).
     service.updateWindowTitle();
+    // Knowledge base de efectos para el agente: curados + enriquecimiento
+    // LLM en background SI hay clave configurada. Nunca bloquea el arranque.
+    if (AiSettings.hasKey) {
+      unawaited(AgentService.instance(service).knowledge.start());
+    }
     if (RemoteSettings.enabled) _startRemoteServer();
   }
 

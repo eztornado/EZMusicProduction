@@ -1812,6 +1812,51 @@ juce::String Service::contextJson(const Project& project, TrackId selectedTrack,
         plugins.add(juce::var(p));
     }
     available->setProperty("vst_instruments", plugins);
+
+    // Efectos que el agente puede insertar (fx.add por nombre) y, para los
+    // built-ins EZ, ajustar parámetro a parámetro (fx.set_param).
+    juce::Array<juce::var> externalFx;
+    for (const auto& plugin : catalog.vstEffects)
+    {
+        auto* p = new juce::DynamicObject();
+        p->setProperty("name", plugin.name);
+        p->setProperty("manufacturer", plugin.manufacturer);
+        p->setProperty("format", plugin.format);
+        p->setProperty("category", plugin.category);
+        externalFx.add(juce::var(p));
+    }
+    available->setProperty("vst_effects", externalFx);
+
+    juce::Array<juce::var> ezFxArray;
+    for (const auto& fx : catalog.ezFx)
+    {
+        auto* f = new juce::DynamicObject();
+        f->setProperty("id", fx.id);
+        f->setProperty("name", fx.name);
+        juce::Array<juce::var> params;
+        for (const auto& param : fx.params)
+        {
+            auto* p = new juce::DynamicObject();
+            p->setProperty("id", param.id);
+            p->setProperty("name", param.name);
+            if (param.label.isNotEmpty())
+                p->setProperty("unit", param.label);
+            p->setProperty("default",
+                           (double) param.defaultValue01);
+            p->setProperty("min_text", param.textMin);
+            p->setProperty("max_text", param.textMax);
+            params.add(juce::var(p));
+        }
+        f->setProperty("params", params);
+        ezFxArray.add(juce::var(f));
+    }
+    available->setProperty("builtin_fx", ezFxArray);
+    available->setProperty(
+        "fx_hint",
+        "fx.add {track_id, plugin} inserta un efecto por NOMBRE EXACTO; "
+        "fx.set_param {track_id, slot, param_id, value} ajusta un parámetro "
+        "(value NORMALIZADO 0-1); fx.params {track_id, slot} lista valores "
+        "actuales. Los slots son 0-based.");
     root->setProperty("available_instruments", juce::var(available));
 
     root->setProperty(

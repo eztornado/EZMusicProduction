@@ -575,6 +575,19 @@ CADENCE_API const char* cadence_engine_track_fx_uid_at(CadenceEngine* engine, Ca
 CADENCE_API int cadence_engine_track_fx_bypass_at(CadenceEngine* engine, CadenceTrackId track_id,
                                       int slot_index);
 
+CADENCE_API const char* cadence_engine_track_fx_params(CadenceEngine* engine,
+                                                       CadenceTrackId track_id,
+                                                       int slot_index);
+CADENCE_API const char* cadence_engine_track_fx_param(CadenceEngine* engine,
+                                                      CadenceTrackId track_id,
+                                                      int slot_index,
+                                                      const char* param_id);
+CADENCE_API CadenceResult cadence_engine_track_set_fx_param(CadenceEngine* engine,
+                                                            CadenceTrackId track_id,
+                                                            int slot_index,
+                                                            const char* param_id,
+                                                            float value01);
+
 CADENCE_API CadenceResult cadence_engine_track_set_instrument_plugin(CadenceEngine* engine,
                                                          CadenceTrackId track_id,
                                                          int plugin_index);

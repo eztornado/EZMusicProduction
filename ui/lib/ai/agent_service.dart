@@ -12,6 +12,7 @@ import 'package:cadence_brain/cadence_brain.dart';
 import '../engine/engine_service.dart';
 import 'brain_service.dart';
 import 'local_app_controller.dart';
+import 'plugin_knowledge_service.dart';
 
 /// Una entrada del log del chat (user/assistant/tool/error).
 class AgentChatEntry {
@@ -36,23 +37,38 @@ class AgentService {
     required this.engineService,
     required this.brainService,
     required this.controller,
+    required this.knowledge,
   });
 
   final EngineService engineService;
   final BrainService brainService;
   final LocalAppController controller;
+
+  /// Knowledge base de efectos (curados EZ + enriquecimiento LLM cacheado).
+  final PluginKnowledgeService knowledge;
   final PlanStore _planStore = PlanStore();
 
   /// Log visible del chat (sobrevive a cerrar y abrir el panel).
   final List<AgentChatEntry> chat = [];
 
-  final List<AgentMessage> _history = [
-    AgentMessage(
-      role: 'system',
-      content: agentSystemPrompt(appName: 'EZMusicProduction'),
-    ),
-  ];
+  List<AgentMessage> _history = [];
   bool busy = false;
+
+  /// Compone el system prompt: base + manual del programa (L0) + una línea
+  /// por efecto instalado (L3; el detalle va por plugin_info). Se repinta
+  /// cuando la knowledge base termina de enriquecerse.
+  void _refreshSystemPrompt() {
+    final content = agentSystemPrompt(
+      appName: 'EZMusicProduction',
+      programManualText: programManual(),
+      pluginLines: knowledge.pluginLines(),
+    );
+    if (_history.isEmpty) {
+      _history = [AgentMessage(role: 'system', content: content)];
+    } else {
+      _history[0] = AgentMessage(role: 'system', content: content);
+    }
+  }
 
   /// Configuración del LLM inyectada por la UI desde AiSettings.
   AiSettingsSnapshot aiSettings = const AiSettingsSnapshot(
@@ -72,7 +88,11 @@ class AgentService {
       engineService: engineService,
       brainService: BrainService.instance(engineService.engine),
       controller: LocalAppController(engineService.engine),
+      knowledge: PluginKnowledgeService(engineService),
     );
+    service._refreshSystemPrompt();
+    // Si la knowledge base termina de enriquecerse, el prompt se actualiza.
+    service.knowledge.addListener(service._refreshSystemPrompt);
     _instance = service;
     return service;
   }
@@ -121,6 +141,7 @@ class AgentService {
         _syncUi();
         return result;
       },
+      pluginInfo: (name, trackId, slot) => knowledge.info(name, trackId, slot),
       musicvaeMelody: ({int? trackId, int bars = 8, int? seed}) async {
         final resolvedTrack = trackId ?? await _firstMelodyTrack(controller);
         if (resolvedTrack == null) {
