@@ -323,8 +323,10 @@ List<AgentTool> defaultTools({
     AgentTool(
       name: 'mix_state',
       description:
-          'Estado del análisis de mezcla; cuando termina incluye el report '
-          'completo (issues con id, niveles, sugerencias).',
+          'Estado del análisis de mezcla. Espera hasta ~25 s a que termine y '
+          'devuelve el report completo (issues con id, niveles, sugerencias). '
+          'Si aún sigue en curso, vuelve a llamarla UNA sola vez más tarde; '
+          'no sondees en bucle.',
       parameters: const {},
       run: (_) async => jsonEncode(await mixState()),
     ),

@@ -105,7 +105,7 @@ class AgentService {
       applyPlan: controller.applyArrangementPlan,
       mixAnalyze: ({String prompt = '', double targetLufs = -14}) =>
           controller.mixAnalyze(prompt: prompt, targetLufs: targetLufs),
-      mixState: controller.mixState,
+      mixState: () => _waitMixState(controller),
       mixApply: ({String? issueId, String? movesJson}) =>
           controller.mixApply(issueId: issueId, movesJson: movesJson),
       engineCommand: (cmd, params) => controller.command(cmd, params),
@@ -129,6 +129,27 @@ class AgentService {
     );
   }
 
+  /// mix_state con espera acotada: el análisis es un job del engine que
+  /// tarda unos segundos. Sin esto el modelo sondea en bucle y agota las
+  /// iteraciones (visto con un LLM real).
+  Future<Map<String, dynamic>> _waitMixState(
+      LocalAppController controller) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 25));
+    var state = await controller.mixState();
+    while (state['running'] == true && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      state = await controller.mixState();
+    }
+    if (state['running'] == true) {
+      return {
+        ...state,
+        'nota': 'sigue analizando; pide el resultado en un momento '
+            '(vuelve a llamar a mix_state UNA vez)',
+      };
+    }
+    return state;
+  }
+
   /// Primera pista MIDI con clips cuyo rol sea melodía (o la primera con
   /// clips, a falta de esa). Sirve de destino por defecto de MusicVAE.
   Future<int?> _firstMelodyTrack(LocalAppController controller) async {
@@ -148,13 +169,23 @@ class AgentService {
 
   /// Turno completo del agente: añade el mensaje del usuario, ejecuta el
   /// bucle tool-calling contra el endpoint configurado y devuelve la
-  /// respuesta final para el chat. [onToolEvent] alimenta la UI en vivo.
-  Future<String> send(String userText) async {
+  /// respuesta final para el chat. [onEvent] se llama cuando el log cambia
+  /// (mensaje del usuario, cada tool ejecutada) para que la UI repinte en
+  /// vivo sin esperar a que termine el turno.
+  Future<String> send(String userText, {void Function()? onEvent}) async {
     if (busy) return '(el agente está ocupado)';
     busy = true;
     chat.add(AgentChatEntry.user(userText));
+    onEvent?.call();
     try {
-      final loop = AgentLoop(config: _agentConfig(), tools: buildTools());
+      final loop = AgentLoop(
+        config: _agentConfig(),
+        tools: buildTools(),
+        onToolEvent: (tool, summary) {
+          chat.add(AgentChatEntry.tool(tool, summary));
+          onEvent?.call();
+        },
+      );
       _history.add(AgentMessage.user(userText));
       final turn = await loop.run(List<AgentMessage>.of(_history));
       _history.add(AgentMessage.assistant(turn.finalText));
@@ -162,6 +193,7 @@ class AgentService {
       return turn.finalText;
     } finally {
       busy = false;
+      onEvent?.call();
     }
   }
 

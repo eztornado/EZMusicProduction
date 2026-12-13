@@ -5860,6 +5860,21 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
                         juce::Decibels::decibelsToGain((float) planned.volumeDb));
                 if (planned.hasPan)
                     track->pan = (float) planned.pan;
+                // Re-instrumentar una pista reutilizada (track.set_instrument
+                // y planes quirúrgicos por track_id). Antes se ignoraba y el
+                // comando decía "hecho" sin cambiar nada.
+                if (planned.instrument.trim().isNotEmpty())
+                {
+                    juce::String instrumentError;
+                    auto slot = makeInstrument(planned.instrument,
+                                               planned.role, instrumentError);
+                    if (instrumentError.isNotEmpty())
+                    {
+                        fail(instrumentError);
+                        return false;
+                    }
+                    track->instrument = std::move(slot);
+                }
             }
 
             juce::Array<juce::var> trackClipIds;

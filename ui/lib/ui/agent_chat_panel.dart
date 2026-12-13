@@ -73,10 +73,13 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
     if (text.isEmpty || _agent.busy) return;
     _input.clear();
     _syncSettings(); // el usuario pudo cambiar ajustes con el panel abierto
-    setState(() => _agent.logUser(text));
-    _scrollToEnd();
     try {
-      await _agent.send(text);
+      // send() añade el mensaje del usuario y CADA tool al log; onEvent
+      // repinta en vivo mientras el modelo trabaja.
+      await _agent.send(text, onEvent: () {
+        if (mounted) setState(() {});
+        _scrollToEnd();
+      });
     } catch (error) {
       _agent.logError('$error');
     }
