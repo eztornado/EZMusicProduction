@@ -145,6 +145,23 @@ void main() {
       expect(manyNotes.validate(), isNotEmpty);
     });
 
+    test('clear_tracks tolera entradas no numéricas (Kody PR12)', () {
+      final plan = ArrangementPlan.fromJson({
+        'clear_tracks': [1, '2', 'abc', null, 3.0, -5],
+        'tracks': [
+          {
+            'name': 'X',
+            'clips': [
+              {'start_beat': 0, 'length_beats': 4, 'notes': []},
+            ],
+          },
+        ],
+      });
+      expect(plan.validate(), isEmpty);
+      // 1 num ✓, '2' string numérica ✓, 'abc' ✗, null ✗, 3.0 ✓, -5 ✗
+      expect(plan.clearTracks, [1, 2, 3]);
+    });
+
     test('unwraps plan/arrangement wrappers', () {
       final wrapped = ArrangementPlan.fromJson({
         'plan': {

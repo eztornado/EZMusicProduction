@@ -242,7 +242,11 @@ class ArrangementPlan {
     final clear = root['clear_tracks'];
     if (clear is List) {
       for (final id in clear) {
-        final trackId = (id as num?)?.toInt() ?? -1;
+        // Números y strings numéricos se aceptan; cualquier otra cosa se
+        // salta (paridad con integerValue del parser C++).
+        final trackId = id is num
+            ? id.toInt()
+            : int.tryParse('$id'.trim()) ?? -1;
         if (trackId > 0) plan.clearTracks.add(trackId);
       }
     }
