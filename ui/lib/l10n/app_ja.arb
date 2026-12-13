@@ -592,5 +592,8 @@
   "brainGenerateButton": "生成",
   "brainToolbarButton": "Brain",
   "brainToolbarTooltip": "Studio Brain：作曲・拡張・補完・修正 — LLMなしのローカルAI",
-  "brainMusicVaeButton": "🎵 メロディ（MusicVAE）"
+  "brainMusicVaeButton": "🎵 メロディ（MusicVAE）",
+  "agentWelcome": "こんにちは！プロダクション・コパイロットです。作曲・拡張・補完・修正を依頼できます。プロジェクトとプラグインを把握しています。",
+  "agentInputHint": "プロジェクトについて何でも依頼…",
+  "agentToolbarTooltip": "Studio Brain：プロジェクトのライブAIコパイロット"
 }

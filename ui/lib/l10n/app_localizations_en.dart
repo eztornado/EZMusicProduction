@@ -1593,4 +1593,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get brainMusicVaeButton => '🎵 Melody (MusicVAE)';
+
+  @override
+  String get agentWelcome => 'Hi! I\'m your production copilot. Ask me to compose, extend, complete or fix — I can see your project and the installed plugins.';
+
+  @override
+  String get agentInputHint => 'Ask me anything about your project…';
+
+  @override
+  String get agentToolbarTooltip => 'Studio Brain: live AI copilot for your project';
 }

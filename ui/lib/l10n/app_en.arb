@@ -592,5 +592,8 @@
   "brainGenerateButton": "Generate",
   "brainToolbarButton": "Brain",
   "brainToolbarTooltip": "Studio Brain: compose, extend, complete or fix — local AI, no LLM",
-  "brainMusicVaeButton": "🎵 Melody (MusicVAE)"
+  "brainMusicVaeButton": "🎵 Melody (MusicVAE)",
+  "agentWelcome": "Hi! I'm your production copilot. Ask me to compose, extend, complete or fix — I can see your project and the installed plugins.",
+  "agentInputHint": "Ask me anything about your project…",
+  "agentToolbarTooltip": "Studio Brain: live AI copilot for your project"
 }

@@ -3060,6 +3060,24 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'🎵 Melodía (MusicVAE)'**
   String get brainMusicVaeButton;
+
+  /// No description provided for @agentWelcome.
+  ///
+  /// In es, this message translates to:
+  /// **'¡Hola! Soy tu copiloto de producción. Pídeme componer, ampliar, completar o corregir — veo tu proyecto y los plugins instalados.'**
+  String get agentWelcome;
+
+  /// No description provided for @agentInputHint.
+  ///
+  /// In es, this message translates to:
+  /// **'Pídeme lo que quieras para tu proyecto…'**
+  String get agentInputHint;
+
+  /// No description provided for @agentToolbarTooltip.
+  ///
+  /// In es, this message translates to:
+  /// **'Studio Brain: copiloto IA vivo para tu proyecto'**
+  String get agentToolbarTooltip;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

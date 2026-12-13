@@ -159,6 +159,36 @@ class BrainService {
     return null;
   }
 
+  /// Ejecuta una tarea del brain y devuelve "summary + plan JSON" para que
+  /// el agente LLM la presente o la aplique con apply_plan.
+  Future<String> runForAgent(String prompt, String task, {int? seed}) async {
+    final controller = this.controller;
+    if (controller == null) {
+      return 'ERROR: sin engine vinculado — abre un proyecto primero';
+    }
+    final context = await controller.projectContext();
+    final project = contextToProjectState(context);
+    final options = seed != null ? CompositionOptions(seed: seed) : null;
+    final result = switch (task) {
+      'extend' => brain.extend(prompt, project, options: options),
+      'complement' => brain.complement(prompt, project, options: options),
+      'fix' => brain.fix(prompt, project),
+      _ => brain.compose(prompt, project, options: options),
+    };
+    if (!result.isValid) {
+      return 'ERROR de validación: ${result.errors.join('; ')}';
+    }
+    return jsonEncode({
+      'summary': result.plan.summary.isEmpty ? result.digest : result.plan.summary,
+      'key': result.analysis.key.key.name(),
+      'tempo': result.composition.tempoBpm.round(),
+      'progresion': result.composition.progressionRoman,
+      'tracks': result.plan.tracks.length,
+      'notes': result.plan.totalNotes,
+      'plan': result.plan.toJson(),
+    });
+  }
+
   /// Diagnostics for the settings panel.
   String statsText() {
     final total = store.generations().length;
