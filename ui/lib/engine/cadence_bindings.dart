@@ -232,6 +232,15 @@ final class CadenceEngine {
         Pointer<Utf8> Function(Pointer<Void>, int, int)>('cadence_engine_track_fx_uid_at');
     _trackFxBypassAt = _lib.lookupFunction<Int32 Function(Pointer<Void>, Int64, Int32),
         int Function(Pointer<Void>, int, int)>('cadence_engine_track_fx_bypass_at');
+    _trackFxParams = _lib.lookupFunction<
+        Pointer<Utf8> Function(Pointer<Void>, Int64, Int32),
+        Pointer<Utf8> Function(Pointer<Void>, int, int)>('cadence_engine_track_fx_params');
+    _trackFxParam = _lib.lookupFunction<
+        Pointer<Utf8> Function(Pointer<Void>, Int64, Int32, Pointer<Utf8>),
+        Pointer<Utf8> Function(Pointer<Void>, int, int, Pointer<Utf8>)>('cadence_engine_track_fx_param');
+    _trackSetFxParam = _lib.lookupFunction<
+        Int32 Function(Pointer<Void>, Int64, Int32, Pointer<Utf8>, Float),
+        int Function(Pointer<Void>, int, int, Pointer<Utf8>, double)>('cadence_engine_track_set_fx_param');
     _trackSetInstrumentPlugin = _lib.lookupFunction<
         Int32 Function(Pointer<Void>, Int64, Int32),
         int Function(Pointer<Void>, int, int)>('cadence_engine_track_set_instrument_plugin');
@@ -797,6 +806,11 @@ final class CadenceEngine {
   late final Pointer<Utf8> Function(Pointer<Void>, int, int) _trackFxNameAt;
   late final Pointer<Utf8> Function(Pointer<Void>, int, int) _trackFxUidAt;
   late final int Function(Pointer<Void>, int, int) _trackFxBypassAt;
+  late final Pointer<Utf8> Function(Pointer<Void>, int, int) _trackFxParams;
+  late final Pointer<Utf8> Function(Pointer<Void>, int, int, Pointer<Utf8>)
+      _trackFxParam;
+  late final int Function(Pointer<Void>, int, int, Pointer<Utf8>, double)
+      _trackSetFxParam;
   late final int Function(Pointer<Void>, int, int) _trackSetInstrumentPlugin;
   late final int Function(Pointer<Void>, int) _trackClearInstrument;
   late final int Function(Pointer<Void>, int, int, Pointer<Uint8>, int,
@@ -1655,6 +1669,23 @@ final class CadenceEngine {
       _trackFxUidAt(_handle, trackId, slotIndex).toDartString();
   bool trackFxBypassAt(int trackId, int slotIndex) =>
       _trackFxBypassAt(_handle, trackId, slotIndex) != 0;
+
+  /// Parámetros del efecto del slot: JSON {fx, params:[{id,nombre,valor,
+  /// defecto,min,max,texto,unidad?}…]} — para el agente y la UI.
+  String trackFxParams(int trackId, int slotIndex) =>
+      _trackFxParams(_handle, trackId, slotIndex).toDartString();
+
+  /// Un parámetro (acepta id "p3" o nombre): JSON {nombre,valor,texto,…}.
+  String trackFxParam(int trackId, int slotIndex, String paramId) =>
+      _withUtf8(paramId, (pid) =>
+          _trackFxParam(_handle, trackId, slotIndex, pid).toDartString());
+
+  /// Ajusta un parámetro del efecto del slot (value normalizado 0-1).
+  /// Devuelve 0 en éxito.
+  int trackSetFxParam(int trackId, int slotIndex, String paramId,
+          double value01) =>
+      _withUtf8(paramId, (pid) =>
+          _trackSetFxParam(_handle, trackId, slotIndex, pid, value01));
   int trackSetInstrumentPlugin(int trackId, int pluginIndex) =>
       _trackSetInstrumentPlugin(_handle, trackId, pluginIndex);
   int trackClearInstrument(int trackId) => _trackClearInstrument(_handle, trackId);

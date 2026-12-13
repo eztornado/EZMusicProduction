@@ -1704,6 +1704,35 @@ int cadence_engine_track_fx_bypass_at(CadenceEngine* engine, CadenceTrackId trac
     return (engine != nullptr && asEngine(engine)->trackFxBypassAt(track_id, slot_index)) ? 1 : 0;
 }
 
+const char* cadence_engine_track_fx_params(CadenceEngine* engine, CadenceTrackId track_id,
+                                           int slot_index)
+{
+    return engine != nullptr ? asEngine(engine)->trackFxParams(track_id, slot_index) : "{}";
+}
+
+const char* cadence_engine_track_fx_param(CadenceEngine* engine, CadenceTrackId track_id,
+                                          int slot_index, const char* param_id)
+{
+    if (engine == nullptr || param_id == nullptr)
+        return "{}";
+    return asEngine(engine)->trackFxParam(track_id, slot_index,
+                                          juce::String::fromUTF8(param_id));
+}
+
+CadenceResult cadence_engine_track_set_fx_param(CadenceEngine* engine, CadenceTrackId track_id,
+                                                int slot_index, const char* param_id,
+                                                float value01)
+{
+    if (engine == nullptr || param_id == nullptr)
+        return kCadenceErrorNullArgument;
+    return asEngine(engine)
+               ->setTrackFxParam(track_id, slot_index,
+                                 juce::String::fromUTF8(param_id), value01)
+               .failed()
+               ? kCadenceErrorInvalidArgument
+               : kCadenceOk;
+}
+
 CadenceResult cadence_engine_track_set_instrument_plugin(CadenceEngine* engine,
                                                          CadenceTrackId track_id,
                                                          int plugin_index)
@@ -1722,8 +1751,7 @@ CadenceResult cadence_engine_track_clear_instrument(CadenceEngine* engine, Caden
                ? kCadenceErrorNotFound : kCadenceOk;
 }
 
-CadenceResult cadence_engine_track_set_fx_state(CadenceEngine* engine,
-                                                CadenceTrackId track_id,
+CadenceResult cadence_engine_track_set_fx_state(CadenceEngine* engine,                                                CadenceTrackId track_id,
                                                 int slot_index,
                                                 const void* component,
                                                 int component_size,

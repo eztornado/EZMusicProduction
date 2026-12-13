@@ -41,12 +41,19 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
     if (_agent.chat.isEmpty) {
       _agent.chat.add(AgentChatEntry.assistant(context.l10n.agentWelcome));
     }
+    // Progreso de la knowledge base (aprendiendo efectos) repinta el panel.
+    _agent.knowledge.addListener(_onKnowledgeChanged);
     // Al abrir el panel, muestra lo ÚLTIMO (el historial puede ser largo).
     _scrollToEnd(force: true);
   }
 
+  void _onKnowledgeChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _agent.knowledge.removeListener(_onKnowledgeChanged);
     _input.dispose();
     _scroll.dispose();
     super.dispose();
