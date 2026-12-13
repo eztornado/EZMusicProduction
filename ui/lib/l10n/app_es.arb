@@ -313,6 +313,14 @@
     }
   },
   "servicePluginsLoaded": "Plugins cargados",
+  "servicePluginsPending": "Algunos instrumentos siguen cargando; el proyecto ya está abierto ({count} pendientes)",
+  "@servicePluginsPending": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "serviceAddFailed": "No se pudo añadir {path} — genera los tonos con `cadence-cli tone` o revisa CADENCE_ASSETS_DIR. ({detail})",
   "@serviceAddFailed": {
     "placeholders": {

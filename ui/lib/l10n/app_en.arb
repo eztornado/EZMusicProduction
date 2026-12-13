@@ -182,6 +182,14 @@
   "soundLibDownload": "Download",
   "soundLibLicenseFile": "Source: {url}\nDownloaded by EZMusicProduction on {date}.\nCheck the terms at the linked source before commercial use.",
   "servicePluginsLoaded": "Plugins loaded",
+  "servicePluginsPending": "Some instruments are still loading; the project is already open ({count} pending)",
+  "@servicePluginsPending": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "serviceAddFailed": "Could not add {path} — generate the tones with `cadence-cli tone` or check CADENCE_ASSETS_DIR. ({detail})",
   "serviceAudioDeviceError": "Could not open the audio device: {detail}",
   "servicePluginsLoadedCount": "{count} plugins loaded",
