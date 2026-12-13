@@ -170,6 +170,43 @@ void main() {
     });
   });
 
+  group('minor-key borrowed chords (regresión Kody ronda musical)', () {
+    test('bIII en menor = grado diatónico del paralelo mayor bajado', () {
+      // 'i-bIII-VII' en Dm = Dm F C (no Dm E C — bug clásico).
+      const dMinor = Key(2, ScaleMode.naturalMinor);
+      expect(romanToChord('bIII', dMinor), const Chord(5, ChordQuality.major));
+      expect(parseProgression('i-bIII-VII', dMinor).map((c) => c.symbol),
+          ['Dm', 'F', 'C']);
+    });
+
+    test('bVI en menor = Bb en Dm / F en Am (convención bVI=bVI)', () {
+      const dMinor = Key(2, ScaleMode.naturalMinor);
+      expect(romanToChord('bVI', dMinor), const Chord(10, ChordQuality.major));
+      const aMinor = Key(9, ScaleMode.naturalMinor);
+      expect(romanToChord('bVI', aMinor), const Chord(5, ChordQuality.major));
+      // VI sin b = diatónico también (ambas convenciones coinciden).
+      expect(romanToChord('VI', aMinor), const Chord(5, ChordQuality.major));
+    });
+
+    test('bVII coincide con VII diatónico en menor', () {
+      const aMinor = Key(9, ScaleMode.naturalMinor);
+      expect(romanToChord('bVII', aMinor), const Chord(7, ChordQuality.major));
+      expect(romanToChord('VII', aMinor), const Chord(7, ChordQuality.major));
+    });
+
+    test('i, iv, v siguen diatónicos en menor', () {
+      const eMinor = Key(4, ScaleMode.naturalMinor);
+      expect(romanToChord('i', eMinor), const Chord(4, ChordQuality.minor));
+      expect(romanToChord('iv', eMinor), const Chord(9, ChordQuality.minor));
+      expect(romanToChord('v', eMinor), const Chord(11, ChordQuality.minor));
+    });
+
+    test('mayor no cambia: bVII = Bb en C', () {
+      const cMajor = Key(0, ScaleMode.major);
+      expect(romanToChord('bVII', cMajor), const Chord(10, ChordQuality.major));
+    });
+  });
+
   group('key detection', () {
     test('detects C major from weights', () {
       final weights = <int, double>{};

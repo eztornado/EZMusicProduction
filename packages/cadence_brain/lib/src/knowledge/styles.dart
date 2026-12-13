@@ -24,26 +24,62 @@ class ProgressionOption {
   final String note;
 }
 
-/// One bar of a drum groove on a 16-step grid (step = 1/16 note).
+/// A drum groove spanning `bars` bars on a 16-step grid per bar. Steps are
+/// ABSOLUTE across all bars (0..bars*16-1). `vel` carries per-hit velocity
+/// overrides (note -> {step: velocity 0..1}) for real accent structure:
+/// offbeat accents, ghost notes, crescendos into the downbeat.
 class DrumPattern {
   const DrumPattern(
     this.id, {
     this.name = '',
-    this.steps = 16,
+    this.bars = 1,
     required this.hits,
-    this.accents = const {},
+    this.vel = const {},
     this.weight = 1.0,
   });
 
   final String id;
   final String name;
-  final int steps;
-  final Map<int, List<int>> hits; // GM drum note -> step indices
-  final Map<int, double> accents; // GM drum note -> base velocity 0..1
+  final int bars;
+  final Map<int, List<int>> hits; // GM drum note -> absolute step indices
+  final Map<int, Map<int, double>> vel; // GM drum note -> {step: velocity}
   final double weight;
 
+  int get stepsPerBar => 16;
+  int get totalSteps => bars * 16;
+
   bool get isEmpty => hits.isEmpty;
+
+  /// Base velocity for a hit: explicit vel override, else style accent map,
+  /// else a sensible default per drum.
+  double velocityFor(int note, int step) {
+    final shape = vel[note];
+    if (shape != null) {
+      final v = shape[step] ?? shape[-1];
+      if (v != null) return v.clamp(0.15, 1.0);
+    }
+    return _defaultAccent(note);
+  }
 }
+
+double _defaultAccent(int drum) => switch (drum) {
+      Drum.kick => 0.95,
+      Drum.snare => 0.85,
+      Drum.clap => 0.8,
+      Drum.sideStick => 0.6,
+      Drum.closedHat => 0.5,
+      Drum.pedalHat => 0.4,
+      Drum.openHat => 0.6,
+      Drum.crash => 0.75,
+      Drum.ride => 0.5,
+      Drum.congaHi => 0.6,
+      Drum.congaLo => 0.65,
+      Drum.cowbell => 0.6,
+      Drum.shaker => 0.35, // maracas comparten nota GM 70
+      Drum.highFloorTom => 0.7,
+      Drum.lowFloorTom => 0.7,
+      _ => 0.5,
+    };
 
 class SectionPlan {
   const SectionPlan(this.kind, this.bars, this.intensity);
@@ -174,286 +210,491 @@ class StyleDef {
 }
 
 // ---------------------------------------------------------------------------
-// Drum pattern building blocks (GM notes; see theory.Drum)
+// Drum grooves: multi-bar (2-4 bars), written by hand as a producer would.
+// Steps are ABSOLUTE across bars (16 per bar). Vel maps carry the accent
+// structure — offbeat accents, ghost notes, crescendos into downbeats.
 // ---------------------------------------------------------------------------
 
-DrumPattern _p(
+const _hats8 = [0, 2, 4, 6, 8, 10, 12, 14];
+const _hats16 = [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+  16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+];
+const _hatsOff = [2, 6, 10, 14, 18, 22, 26, 30];
+
+DrumPattern _g(
   String id, {
   String name = '',
+  int bars = 2,
   required Map<int, List<int>> hits,
-  Map<int, double> accents = const {},
+  Map<int, Map<int, double>> vel = const {},
   double weight = 1,
 }) =>
-    DrumPattern(id, name: name, hits: hits, accents: accents, weight: weight);
+    DrumPattern(id, name: name, bars: bars, hits: hits, vel: vel, weight: weight);
 
-const _hats8 = [0, 2, 4, 6, 8, 10, 12, 14];
-const _hats16 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-const _hatsOff = [2, 6, 10, 14];
+// --- trap -------------------------------------------------------------------
 
-DrumPattern _popBackbeat() => _p('pop_backbeat',
-    name: 'Backbeat 8ths',
+final _trapClasico = _g('trap_clasico',
+    name: 'Clásico half-time',
     hits: {
-      Drum.kick: [0, 8],
-      Drum.snare: [4, 12],
-      Drum.closedHat: _hats8,
+      Drum.kick: [0, 10, 16, 26],
+      Drum.snare: [8, 24],
+      Drum.clap: [8, 24],
+      Drum.closedHat: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30],
+      Drum.openHat: [22],
+    },
+    vel: {
+      Drum.kick: {0: 1.0, 10: 0.9, 16: 1.0, 26: 0.9},
+      Drum.snare: {8: 0.8, 24: 0.85},
+      Drum.clap: {8: 0.7, 24: 0.75},
+      Drum.closedHat: {
+        0: 0.7, 4: 0.6, 8: 0.75, 12: 0.6, 16: 0.7, 20: 0.6, 24: 0.75, 28: 0.6,
+        -1: 0.45,
+      },
+      Drum.openHat: {22: 0.55},
+    });
+
+final _trapRolls = _g('trap_rolls',
+    name: 'Rolls de 16ths',
+    hits: {
+      Drum.kick: [0, 7, 16, 26],
+      Drum.snare: [8, 24],
+      Drum.clap: [24],
+      Drum.closedHat: _hats16,
+      Drum.openHat: [30],
+    },
+    vel: {
+      Drum.kick: {0: 1.0, 7: 0.85, 16: 0.95, 26: 0.9},
+      Drum.snare: {8: 0.8, 24: 0.85},
+      Drum.closedHat: {
+        0: 0.65, 8: 0.7, 16: 0.65, 24: 0.7, 28: 0.55, 29: 0.6, 30: 0.65, 31: 0.7,
+        -1: 0.4,
+      },
+      Drum.openHat: {30: 0.5},
+    });
+
+final _trapTriplets = _g('trap_triplets',
+    name: 'Hats en tresillos',
+    hits: {
+      Drum.kick: [0, 7, 10, 16, 23],
+      Drum.snare: [8, 24],
+      Drum.closedHat: [0, 3, 6, 8, 11, 14, 16, 19, 22, 24, 27, 30],
+    },
+    vel: {
+      Drum.kick: {0: 1.0, 7: 0.9, 10: 0.85, 16: 0.95, 23: 0.85},
+      Drum.snare: {8: 0.8, 24: 0.85},
+      Drum.closedHat: {0: 0.6, 6: 0.55, 8: 0.65, 16: 0.6, 22: 0.55, 24: 0.65, -1: 0.4},
+    });
+
+// --- house / edm -------------------------------------------------------------
+
+final _houseFour = _g('house_four',
+    name: 'Four-on-floor clásico',
+    hits: {
+      Drum.kick: [0, 4, 8, 12, 16, 20, 24, 28],
+      Drum.openHat: _hatsOff,
+      Drum.clap: [4, 12, 20, 28],
+      Drum.closedHat: [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31],
+    },
+    vel: {
+      Drum.kick: {0: 1.0, 4: 0.95, 8: 1.0, 12: 0.95, 16: 1.0, 20: 0.95, 24: 1.0, 28: 0.95},
+      Drum.openHat: {-1: 0.6, 2: 0.65, 6: 0.65, 10: 0.65, 14: 0.65},
+      Drum.clap: {4: 0.8, 12: 0.8, 20: 0.82, 28: 0.85},
+      Drum.closedHat: {-1: 0.28},
+    });
+
+final _houseGroove = _g('house_groove',
+    name: 'Groove con syncopa',
+    hits: {
+      Drum.kick: [0, 4, 8, 11, 16, 20, 24, 27],
+      Drum.clap: [4, 12, 20, 28],
+      Drum.openHat: [2, 6, 10, 14, 18, 22, 26, 30],
+      Drum.closedHat: _hats16,
+      Drum.snare: [27],
+    },
+    vel: {
+      Drum.kick: {0: 1.0, 11: 0.8, 27: 0.8, -1: 0.9},
+      Drum.snare: {27: 0.55},
+      Drum.clap: {4: 0.8, 12: 0.8, 20: 0.8, 28: 0.85},
+      Drum.openHat: {-1: 0.6},
+      Drum.closedHat: {-1: 0.3, 0: 0.4, 8: 0.4, 16: 0.4, 24: 0.4},
+    });
+
+final _edmBuild = _g('edm_build',
+    name: 'Build-up con snare roll',
+    hits: {
+      Drum.kick: [0, 4, 8, 12, 16, 20, 24, 28],
+      Drum.snare: [12, 13, 14, 15, 28, 29, 30, 31],
+      Drum.closedHat: _hats16,
+    },
+    vel: {
+      Drum.snare: {
+        12: 0.45, 13: 0.5, 14: 0.6, 15: 0.7, 28: 0.7, 29: 0.78, 30: 0.86, 31: 0.95,
+      },
+      Drum.kick: {-1: 0.9},
+      Drum.closedHat: {-1: 0.35},
+    });
+
+final _edmDrop = _g('edm_drop',
+    name: 'Drop punch',
+    hits: {
+      Drum.kick: [0, 4, 8, 12, 16, 20, 24, 28],
+      Drum.clap: [4, 12, 20, 28],
+      Drum.crash: [0],
+      Drum.closedHat: [2, 10, 18, 26],
+    },
+    vel: {
+      Drum.kick: {-1: 1.0},
+      Drum.clap: {4: 0.9, 12: 0.9, 20: 0.9, 28: 0.95},
+      Drum.crash: {0: 0.85},
+      Drum.closedHat: {-1: 0.4},
+    });
+
+// --- rock --------------------------------------------------------------------
+
+final _rockBackbeat = _g('rock_backbeat',
+    name: 'Backbeat driving',
+    hits: {
+      Drum.kick: [0, 7, 8, 16, 23, 24],
+      Drum.snare: [4, 12, 20, 28],
+      Drum.closedHat: _hats8 + [16, 18, 20, 22, 24, 26, 28, 30],
+      Drum.openHat: [10, 26],
       Drum.crash: [0],
     },
-    accents: {Drum.kick: 0.95, Drum.snare: 0.85, Drum.closedHat: 0.45, Drum.crash: 0.7});
+    vel: {
+      Drum.kick: {0: 1.0, 7: 0.75, 8: 0.95, 16: 1.0, 23: 0.8, 24: 0.9},
+      Drum.snare: {4: 0.9, 12: 0.95, 20: 0.85, 28: 1.0},
+      Drum.closedHat: {-1: 0.5, 4: 0.6, 12: 0.6, 20: 0.6, 28: 0.65},
+      Drum.openHat: {10: 0.6, 26: 0.6},
+      Drum.crash: {0: 0.8},
+    });
 
-DrumPattern _popFourLight() => _p('pop_four_light',
-    name: 'Light four-on-floor',
+final _rockPounding = _g('rock_pounding',
+    name: 'Kicks dobles',
     hits: {
-      Drum.kick: [0, 4, 8, 12],
-      Drum.clap: [4, 12],
-      Drum.closedHat: _hatsOff,
-      Drum.crash: [0],
+      Drum.kick: [0, 2, 6, 8, 10, 14, 16, 18, 22, 24, 26, 30],
+      Drum.snare: [4, 12, 20, 28],
+      Drum.closedHat: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30],
+      Drum.crash: [0, 16],
     },
-    accents: {Drum.kick: 0.9, Drum.clap: 0.75, Drum.closedHat: 0.5});
+    vel: {
+      Drum.kick: {-1: 0.95},
+      Drum.snare: {4: 0.9, 12: 0.95, 20: 0.9, 28: 1.0},
+      Drum.closedHat: {-1: 0.45},
+      Drum.crash: {0: 0.8, 16: 0.7},
+    });
 
-DrumPattern _popHalfTime() => _p('pop_half',
-    name: 'Half-time',
-    hits: {
-      Drum.kick: [0],
-      Drum.snare: [8],
-      Drum.closedHat: _hats8,
-    },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.8, Drum.closedHat: 0.4});
-
-DrumPattern _rockBackbeat() => _p('rock_backbeat',
-    name: 'Driving backbeat',
-    hits: {
-      Drum.kick: [0, 7, 8],
-      Drum.snare: [4, 12],
-      Drum.closedHat: _hats8,
-      Drum.openHat: [10],
-      Drum.crash: [0],
-    },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.9, Drum.closedHat: 0.5, Drum.openHat: 0.6});
-
-DrumPattern _rockPounding() => _p('rock_pounding',
-    name: 'Pounding eighth kicks',
-    hits: {
-      Drum.kick: [0, 2, 6, 8, 10, 14],
-      Drum.snare: [4, 12],
-      Drum.closedHat: _hats8,
-      Drum.crash: [0],
-    },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.95});
-
-DrumPattern _rockHalf() => _p('rock_half',
+final _rockHalf = _g('rock_half',
     name: 'Half-time crush',
     hits: {
-      Drum.kick: [0, 9],
-      Drum.snare: [8],
+      Drum.kick: [0, 9, 16, 25],
+      Drum.snare: [8, 24],
       Drum.crash: [0],
-      Drum.closedHat: _hats8,
+      Drum.closedHat: _hats8 + [16, 18, 20, 22, 24, 26, 28, 30],
     },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.9, Drum.crash: 0.8});
+    vel: {
+      Drum.kick: {0: 1.0, 9: 0.8, 16: 0.95, 25: 0.8},
+      Drum.snare: {8: 0.95, 24: 1.0},
+      Drum.crash: {0: 0.85},
+      Drum.closedHat: {-1: 0.45},
+    });
 
-DrumPattern _houseFour() => _p('house_four',
-    name: 'Four-on-floor offbeat hats',
-    hits: {
-      Drum.kick: [0, 4, 8, 12],
-      Drum.openHat: _hatsOff,
-      Drum.clap: [4, 12],
-      Drum.closedHat: _hats16,
-    },
-    accents: {Drum.kick: 1.0, Drum.openHat: 0.65, Drum.clap: 0.8, Drum.closedHat: 0.3});
+// --- pop ---------------------------------------------------------------------
 
-DrumPattern _edmBuild() => _p('edm_build',
-    name: 'Build-up snare roll',
+final _popBackbeat = _g('pop_backbeat',
+    name: 'Backbeat con hats',
     hits: {
-      Drum.kick: [0, 4, 8, 12],
-      Drum.snare: [12, 13, 14, 15],
-      Drum.closedHat: _hats16,
-    },
-    accents: {Drum.kick: 0.9, Drum.snare: 0.6, Drum.closedHat: 0.35});
-
-DrumPattern _edmDrop() => _p('edm_drop',
-    name: 'Drop half-time punch',
-    hits: {
-      Drum.kick: [0, 4, 8, 12],
-      Drum.clap: [4, 12],
+      Drum.kick: [0, 8, 22, 16, 26],
+      Drum.snare: [4, 12, 20, 28],
+      Drum.closedHat: _hats8 + [16, 18, 20, 22, 24, 26, 28, 30],
+      Drum.openHat: [14, 30],
       Drum.crash: [0],
-      Drum.closedHat: [2, 10],
     },
-    accents: {Drum.kick: 1.0, Drum.clap: 0.9, Drum.crash: 0.85});
+    vel: {
+      Drum.kick: {0: 0.95, 8: 0.9, 16: 0.95, 22: 0.7, 26: 0.9},
+      Drum.snare: {4: 0.85, 12: 0.9, 20: 0.85, 28: 0.95},
+      Drum.closedHat: {-1: 0.45, 2: 0.55, 10: 0.55, 18: 0.55, 26: 0.55},
+      Drum.openHat: {14: 0.55, 30: 0.6},
+      Drum.crash: {0: 0.7},
+    });
 
-DrumPattern _trapBasic() => _p('trap_basic',
-    name: 'Trap half-time',
+final _popFour = _g('pop_four',
+    name: 'Four-on-floor ligero',
     hits: {
-      Drum.kick: [0, 6, 10],
-      Drum.snare: [8],
-      Drum.clap: [8],
-      Drum.closedHat: _hats8,
+      Drum.kick: [0, 4, 8, 12, 16, 20, 24, 28],
+      Drum.clap: [4, 12, 20, 28],
+      Drum.closedHat: [2, 6, 10, 14, 18, 22, 26, 30],
+      Drum.crash: [0],
     },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.75, Drum.clap: 0.7, Drum.closedHat: 0.4});
+    vel: {
+      Drum.kick: {-1: 0.9},
+      Drum.clap: {4: 0.75, 12: 0.75, 20: 0.78, 28: 0.85},
+      Drum.closedHat: {-1: 0.45},
+      Drum.crash: {0: 0.7},
+    });
 
-DrumPattern _trapRolling() => _p('trap_rolling',
-    name: 'Rolling 16th hats',
+final _popHalf = _g('pop_half',
+    name: 'Half-time suave',
     hits: {
-      Drum.kick: [0, 6, 10],
-      Drum.snare: [8],
-      Drum.closedHat: _hats16,
-      Drum.openHat: [14],
+      Drum.kick: [0, 16],
+      Drum.snare: [8, 24],
+      Drum.closedHat: _hats8 + [16, 18, 20, 22, 24, 26, 28, 30],
     },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.8, Drum.closedHat: 0.35, Drum.openHat: 0.5});
+    vel: {
+      Drum.kick: {0: 0.9, 16: 0.85},
+      Drum.snare: {8: 0.75, 24: 0.85},
+      Drum.closedHat: {-1: 0.38},
+    });
 
-DrumPattern _trapTriplet() => _p('trap_triplets',
-    name: 'Triplet-feel hats',
-    hits: {
-      Drum.kick: [0, 7, 10],
-      Drum.snare: [8],
-      Drum.closedHat: [0, 3, 6, 8, 11, 14],
-    },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.8, Drum.closedHat: 0.45});
+// --- reggaeton ----------------------------------------------------------------
 
-DrumPattern _dembow() => _p('dembow',
+final _dembow = _g('dembow',
     name: 'Dembow clásico',
     hits: {
-      Drum.kick: [0, 8],
-      Drum.snare: [3, 6, 11, 14],
-      Drum.pedalHat: [4, 12],
+      Drum.kick: [0, 8, 16, 24],
+      Drum.snare: [3, 6, 11, 14, 19, 22, 27, 30],
+      Drum.pedalHat: [4, 12, 20, 28],
     },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.7, Drum.pedalHat: 0.35});
+    vel: {
+      Drum.kick: {0: 1.0, 8: 0.95, 16: 1.0, 24: 0.95},
+      Drum.snare: {3: 0.7, 6: 0.75, 11: 0.7, 14: 0.75, 19: 0.7, 22: 0.75, 27: 0.7, 30: 0.78},
+      Drum.pedalHat: {-1: 0.35},
+    });
 
-DrumPattern _dembowFat() => _p('dembow_fat',
-    name: 'Dembow con síntesis',
+final _dembowFat = _g('dembow_fat',
+    name: 'Dembow con claps',
     hits: {
-      Drum.kick: [0, 6, 8, 14],
-      Drum.snare: [3, 11],
-      Drum.clap: [6, 14],
-      Drum.pedalHat: [4, 12],
+      Drum.kick: [0, 6, 8, 14, 16, 22, 24, 30],
+      Drum.snare: [3, 11, 19, 27],
+      Drum.clap: [6, 14, 22, 30],
+      Drum.pedalHat: [4, 12, 20, 28],
     },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.7, Drum.clap: 0.65});
+    vel: {
+      Drum.kick: {-1: 0.95},
+      Drum.snare: {3: 0.7, 11: 0.75, 19: 0.7, 27: 0.78},
+      Drum.clap: {6: 0.65, 14: 0.7, 22: 0.65, 30: 0.72},
+      Drum.pedalHat: {-1: 0.35},
+    });
 
-DrumPattern _lofiBoom() => _p('lofi_boombap',
+// --- lofi ----------------------------------------------------------------------
+
+final _lofiBoom = _g('lofi_boombap',
     name: 'Boom bap',
     hits: {
-      Drum.kick: [0, 10],
-      Drum.snare: [4, 12],
-      Drum.closedHat: _hats8,
-      Drum.shaker: [2, 6, 10, 14],
+      Drum.kick: [0, 10, 16, 22, 26],
+      Drum.snare: [4, 7, 12, 15, 20, 23, 28, 31],
+      Drum.closedHat: _hats8 + [16, 18, 20, 22, 24, 26, 28, 30],
     },
-    accents: {Drum.kick: 0.9, Drum.snare: 0.65, Drum.closedHat: 0.35, Drum.shaker: 0.3});
+    vel: {
+      Drum.kick: {0: 0.9, 10: 0.85, 16: 0.9, 22: 0.8, 26: 0.85},
+      Drum.snare: {
+        4: 0.65, 7: 0.25, 12: 0.7, 15: 0.22,
+        20: 0.65, 23: 0.25, 28: 0.75, 31: 0.28,
+      },
+      Drum.closedHat: {-1: 0.35},
+    });
 
-DrumPattern _lofiLazy() => _p('lofi_lazy',
+final _lofiLazy = _g('lofi_lazy',
     name: 'Lazy swing',
     hits: {
-      Drum.kick: [0, 7, 10],
-      Drum.snare: [4, 12],
-      Drum.closedHat: _hats8,
-      Drum.openHat: [6],
+      Drum.kick: [0, 7, 10, 16, 23],
+      Drum.snare: [4, 12, 20, 28],
+      Drum.closedHat: _hats8 + [16, 18, 20, 22, 24, 26, 28, 30],
+      Drum.openHat: [6, 22],
     },
-    accents: {Drum.kick: 0.85, Drum.snare: 0.6, Drum.closedHat: 0.3});
+    vel: {
+      Drum.kick: {0: 0.85, 7: 0.7, 10: 0.8, 16: 0.85, 23: 0.7},
+      Drum.snare: {4: 0.6, 12: 0.65, 20: 0.6, 28: 0.7},
+      Drum.closedHat: {-1: 0.3},
+      Drum.openHat: {6: 0.45, 22: 0.45},
+    });
 
-DrumPattern _rnbLaid() => _p('rnb_laid',
+// --- rnb ----------------------------------------------------------------------
+
+final _rnbLaid = _g('rnb_laid',
     name: 'Laid-back',
     hits: {
-      Drum.kick: [0, 6, 10],
-      Drum.snare: [4, 12],
-      Drum.closedHat: _hats8,
-      Drum.openHat: [14],
+      Drum.kick: [0, 6, 10, 16, 22],
+      Drum.snare: [4, 12, 20, 28],
+      Drum.closedHat: _hats8 + [16, 18, 20, 22, 24, 26, 28, 30],
+      Drum.openHat: [14, 30],
     },
-    accents: {Drum.kick: 0.9, Drum.snare: 0.7, Drum.closedHat: 0.35});
+    vel: {
+      Drum.kick: {0: 0.9, 6: 0.75, 10: 0.8, 16: 0.9, 22: 0.75},
+      Drum.snare: {4: 0.7, 12: 0.75, 20: 0.7, 28: 0.8},
+      Drum.closedHat: {-1: 0.35},
+      Drum.openHat: {14: 0.5, 30: 0.55},
+    });
 
-DrumPattern _rnbModern() => _p('rnb_modern',
-    name: 'Modern snaps',
+final _rnbModern = _g('rnb_modern',
+    name: 'Snaps modernos',
     hits: {
-      Drum.kick: [0, 7, 11],
-      Drum.clap: [4, 12],
-      Drum.closedHat: [0, 2, 4, 6, 8, 10, 12, 14],
+      Drum.kick: [0, 7, 11, 16, 23, 26],
+      Drum.clap: [4, 12, 20, 28],
+      Drum.closedHat: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30],
     },
-    accents: {Drum.kick: 0.9, Drum.clap: 0.65, Drum.closedHat: 0.3});
+    vel: {
+      Drum.kick: {0: 0.9, 7: 0.8, 11: 0.8, 16: 0.9, 23: 0.8, 26: 0.85},
+      Drum.clap: {4: 0.65, 12: 0.65, 20: 0.68, 28: 0.72},
+      Drum.closedHat: {-1: 0.3, 2: 0.4, 10: 0.4, 18: 0.4, 26: 0.4},
+    });
 
-DrumPattern _folkLight() => _p('folk_light',
+// --- folk ----------------------------------------------------------------------
+
+final _folkLight = _g('folk_light',
     name: 'Kick + side stick',
     hits: {
-      Drum.kick: [0, 8],
-      Drum.sideStick: [4, 12],
-      Drum.shaker: _hats8,
+      Drum.kick: [0, 8, 16, 24],
+      Drum.sideStick: [4, 12, 20, 28],
+      Drum.shaker: _hats8 + [16, 18, 20, 22, 24, 26, 28, 30],
     },
-    accents: {Drum.kick: 0.75, Drum.sideStick: 0.6, Drum.shaker: 0.35});
+    vel: {
+      Drum.kick: {0: 0.7, 8: 0.75, 16: 0.7, 24: 0.78},
+      Drum.sideStick: {4: 0.6, 12: 0.6, 20: 0.62, 28: 0.65},
+      Drum.shaker: {-1: 0.32},
+    });
 
-DrumPattern _folkNone() => _p('folk_none', name: 'Sin batería', hits: {}, weight: 0.4);
+final _folkNone = _g('folk_none', name: 'Sin batería', hits: {}, weight: 0.4);
 
-DrumPattern _cinePulse() => _p('cine_pulse',
-    name: 'Low pulse',
+// --- cinematic -----------------------------------------------------------------
+
+final _cinePulse = _g('cine_pulse',
+    name: 'Pulso grave',
+    bars: 4,
     hits: {
-      Drum.kick: [0, 4, 8, 12],
-      Drum.lowFloorTom: [6, 14],
-      Drum.crash: [0],
+      Drum.kick: [0, 8, 16, 24, 32, 40, 48, 56],
+      Drum.lowFloorTom: [6, 22, 38, 54],
+      Drum.highFloorTom: [46, 62],
+      Drum.crash: [0, 32],
     },
-    accents: {Drum.kick: 0.9, Drum.lowFloorTom: 0.6, Drum.crash: 0.7});
+    vel: {
+      Drum.kick: {0: 0.9, 8: 0.8, 16: 0.85, 24: 0.8, 32: 0.9, 40: 0.82, 48: 0.88, 56: 0.85},
+      Drum.lowFloorTom: {6: 0.6, 22: 0.6, 38: 0.65, 54: 0.68},
+      Drum.highFloorTom: {46: 0.6, 62: 0.65},
+      Drum.crash: {0: 0.7, 32: 0.7},
+    });
 
-DrumPattern _cineHits() => _p('cine_hits',
-    name: 'Orchestral hits',
+final _cineHits = _g('cine_hits',
+    name: 'Hits orquestales',
+    bars: 2,
     hits: {
-      Drum.kick: [0, 8],
-      Drum.highFloorTom: [8],
-      Drum.crash: [0, 8],
-      Drum.lowFloorTom: [14, 15],
+      Drum.kick: [0, 8, 16, 24],
+      Drum.highFloorTom: [8, 24],
+      Drum.crash: [0, 8, 16, 24],
+      Drum.lowFloorTom: [14, 15, 30, 31],
     },
-    accents: {Drum.kick: 1.0, Drum.highFloorTom: 0.8, Drum.crash: 0.8, Drum.lowFloorTom: 0.7});
+    vel: {
+      Drum.kick: {0: 1.0, 8: 0.9, 16: 1.0, 24: 0.95},
+      Drum.highFloorTom: {8: 0.8, 24: 0.85},
+      Drum.crash: {0: 0.8, 8: 0.6, 16: 0.85, 24: 0.6},
+      Drum.lowFloorTom: {14: 0.7, 15: 0.75, 30: 0.7, 31: 0.8},
+    });
 
-DrumPattern _salsaTumbao() => _p('salsa_tumbao',
-    name: 'Clave y tumbao',
+// --- latin ----------------------------------------------------------------------
+
+final _salsaTumbao = _g('salsa_tumbao',
+    name: 'Clave 3-2 + tumbao',
+    bars: 2,
     hits: {
-      Drum.sideStick: [0, 3, 6, 10, 14], // son clave 3-2
-      Drum.congaHi: [2, 7, 12],
-      Drum.congaLo: [4, 9],
-      Drum.cowbell: [0, 6, 10],
+      Drum.sideStick: [0, 3, 6, 26, 30], // clave son 3-2 real
+      Drum.congaHi: [2, 7, 18, 23],
+      Drum.congaLo: [4, 9, 20, 25],
+      Drum.cowbell: [12, 16, 22, 26],
     },
-    accents: {Drum.sideStick: 0.7, Drum.congaHi: 0.6, Drum.congaLo: 0.65, Drum.cowbell: 0.6});
+    vel: {
+      Drum.sideStick: {0: 0.75, 3: 0.7, 6: 0.7, 26: 0.72, 30: 0.72},
+      Drum.congaHi: {2: 0.6, 7: 0.62, 18: 0.6, 23: 0.62},
+      Drum.congaLo: {4: 0.65, 9: 0.6, 20: 0.62, 25: 0.6},
+      Drum.cowbell: {12: 0.6, 16: 0.62, 22: 0.58, 26: 0.62},
+    });
 
-DrumPattern _cumbia() => _p('cumbia',
+final _cumbia = _g('cumbia',
     name: 'Cumbia',
+    bars: 2,
     hits: {
-      Drum.kick: [0, 4, 8, 12],
-      Drum.maracas: _hats8,
-      Drum.congaLo: [6, 14],
-      Drum.highFloorTom: [10],
+      Drum.kick: [0, 4, 8, 12, 16, 20, 24, 28],
+      Drum.maracas: _hats8 + [16, 18, 20, 22, 24, 26, 28, 30],
+      Drum.congaLo: [6, 14, 22, 30],
+      Drum.highFloorTom: [10, 26],
     },
-    accents: {Drum.kick: 0.85, Drum.maracas: 0.4, Drum.congaLo: 0.55, Drum.highFloorTom: 0.6});
+    vel: {
+      Drum.kick: {-1: 0.85},
+      Drum.maracas: {-1: 0.38},
+      Drum.congaLo: {6: 0.55, 14: 0.58, 22: 0.55, 30: 0.6},
+      Drum.highFloorTom: {10: 0.6, 26: 0.62},
+    });
 
-DrumPattern _funkMain() => _p('funk_main',
-    name: 'Funk pocket',
+// --- funk ----------------------------------------------------------------------
+
+final _funkMain = _g('funk_main',
+    name: 'Pocket con ghost notes',
+    bars: 2,
     hits: {
-      Drum.kick: [0, 3, 6, 10],
-      Drum.snare: [4, 12],
+      Drum.kick: [0, 3, 6, 10, 16, 19, 22, 26],
+      Drum.snare: [4, 7, 11, 12, 15, 20, 23, 27, 28, 31],
       Drum.closedHat: _hats16,
-      Drum.openHat: [8],
+      Drum.openHat: [8, 24],
     },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.85, Drum.closedHat: 0.4, Drum.openHat: 0.6});
+    vel: {
+      Drum.kick: {0: 1.0, 3: 0.85, 6: 0.8, 10: 0.85, 16: 1.0, 19: 0.85, 22: 0.8, 26: 0.85},
+      Drum.snare: {
+        4: 0.88, 7: 0.28, 11: 0.25, 12: 0.92, 15: 0.3,
+        20: 0.85, 23: 0.26, 27: 0.28, 28: 0.95, 31: 0.32,
+      },
+      Drum.closedHat: {-1: 0.4, 2: 0.5, 6: 0.5, 10: 0.52, 14: 0.5, 18: 0.5, 22: 0.52, 26: 0.5, 30: 0.55},
+      Drum.openHat: {8: 0.6, 24: 0.6},
+    });
 
-DrumPattern _funkGhost() => _p('funk_ghost',
-    name: 'Ghost notes',
+final _funkGhost = _g('funk_ghost',
+    name: '16ths con ghosts',
+    bars: 2,
     hits: {
-      Drum.kick: [0, 10],
-      Drum.snare: [4, 7, 12, 15],
+      Drum.kick: [0, 10, 16, 26],
+      Drum.snare: [4, 7, 11, 12, 15, 20, 23, 27, 28, 31],
       Drum.closedHat: _hats16,
     },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.9, Drum.closedHat: 0.35});
+    vel: {
+      Drum.kick: {0: 1.0, 10: 0.85, 16: 0.95, 26: 0.85},
+      Drum.snare: {
+        4: 0.9, 7: 0.26, 11: 0.24, 12: 0.95, 15: 0.3,
+        20: 0.85, 23: 0.26, 27: 0.28, 28: 1.0, 31: 0.32,
+      },
+      Drum.closedHat: {-1: 0.35},
+    });
 
-DrumPattern _synthGated() => _p('synth_gated',
-    name: 'Gated snare',
+// --- synthwave -----------------------------------------------------------------
+
+final _synthGated = _g('synth_gated',
+    name: 'Snare gated',
+    bars: 2,
     hits: {
-      Drum.kick: [0, 8],
-      Drum.snare: [4, 12],
+      Drum.kick: [0, 8, 16, 24],
+      Drum.snare: [4, 12, 20, 28],
       Drum.openHat: _hatsOff,
       Drum.crash: [0],
     },
-    accents: {Drum.kick: 1.0, Drum.snare: 0.9, Drum.openHat: 0.6, Drum.crash: 0.75});
+    vel: {
+      Drum.kick: {0: 1.0, 8: 0.95, 16: 1.0, 24: 0.95},
+      Drum.snare: {4: 0.9, 12: 0.95, 20: 0.9, 28: 1.0},
+      Drum.openHat: {-1: 0.55},
+      Drum.crash: {0: 0.75},
+    });
 
-DrumPattern _synthDrive() => _p('synth_drive',
-    name: 'Driving eighths',
+final _synthDrive = _g('synth_drive',
+    name: 'Corcheas driving',
+    bars: 2,
     hits: {
-      Drum.kick: [0, 4, 8, 12],
+      Drum.kick: [0, 4, 8, 12, 16, 20, 24, 28],
       Drum.openHat: _hatsOff,
-      Drum.clap: [4, 12],
+      Drum.clap: [4, 12, 20, 28],
       Drum.crash: [0],
     },
-    accents: {Drum.kick: 1.0, Drum.openHat: 0.6, Drum.clap: 0.75});
+    vel: {
+      Drum.kick: {-1: 0.95},
+      Drum.openHat: {-1: 0.6},
+      Drum.clap: {4: 0.78, 12: 0.78, 20: 0.8, 28: 0.85},
+      Drum.crash: {0: 0.72},
+    });
 
 // ---------------------------------------------------------------------------
 // The styles
@@ -476,7 +717,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('I-vi-IV-V', weight: 0.2, note: '50s clásico'),
       ProgressionOption('IV-I-V-vi', weight: 0.15),
     ],
-    drumPatterns: [_popBackbeat(), _popFourLight(), _popHalfTime()],
+    drumPatterns: [_popBackbeat, _popFour, _popHalf],
     drumKit: 'Acústica',
     swing: 0.0,
     humanize: 0.35,
@@ -538,7 +779,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('I-IV-V-IV', weight: 0.25),
       ProgressionOption('i-iv-bVII-i', weight: 0.15),
     ],
-    drumPatterns: [_rockBackbeat(), _rockPounding(), _rockHalf()],
+    drumPatterns: [_rockBackbeat, _rockPounding, _rockHalf],
     drumKit: 'Acústica',
     swing: 0.0,
     humanize: 0.3,
@@ -587,7 +828,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('VI-VII-i-i', weight: 0.2, note: 'Subida'),
       ProgressionOption('i-bIII-bVII-iv', weight: 0.1),
     ],
-    drumPatterns: [_houseFour(), _edmBuild(), _edmDrop()],
+    drumPatterns: [_houseFour, _edmBuild, _edmDrop, _houseGroove],
     drumKit: '909',
     swing: 0.0,
     humanize: 0.1,
@@ -650,7 +891,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('i-iv-VI-V', weight: 0.2),
       ProgressionOption('i-VI-III-VII', weight: 0.2),
     ],
-    drumPatterns: [_trapBasic(), _trapRolling(), _trapTriplet()],
+    drumPatterns: [_trapClasico, _trapRolls, _trapTriplets],
     drumKit: 'Trap 808',
     swing: 0.0,
     humanize: 0.15,
@@ -701,7 +942,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('i-bVII-bVI-V', weight: 0.2, note: 'Andalusí'),
       ProgressionOption('i-V', weight: 0.2),
     ],
-    drumPatterns: [_dembow(), _dembowFat()],
+    drumPatterns: [_dembow, _dembowFat],
     drumKit: 'Latina',
     swing: 0.0,
     humanize: 0.2,
@@ -724,7 +965,7 @@ final List<StyleDef> styleLibrary = [
       RoleRange(InstrumentRole.drums, 0.05),
       RoleRange(InstrumentRole.bass, 0.1),
       RoleRange(InstrumentRole.chords, 0.1),
-      RoleRange(InstrumentRole.melody, 0.2),
+      RoleRange(InstrumentRole.melody, 0.1),
       RoleRange(InstrumentRole.pad, 0.4),
       RoleRange(InstrumentRole.percussion, 0.5),
     ],
@@ -750,7 +991,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('IVmaj7-iii7-vi7-I6', weight: 0.2),
       ProgressionOption('Imaj7-IVmaj7-iii7-vi7', weight: 0.25),
     ],
-    drumPatterns: [_lofiBoom(), _lofiLazy()],
+    drumPatterns: [_lofiBoom, _lofiLazy],
     drumKit: 'LoFi',
     swing: 0.55,
     humanize: 0.6,
@@ -798,7 +1039,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('i7-v7-IVmaj7-V7', weight: 0.2),
       ProgressionOption('i7-bVII7-bVImaj7-V7', weight: 0.2),
     ],
-    drumPatterns: [_rnbLaid(), _rnbModern()],
+    drumPatterns: [_rnbLaid, _rnbModern],
     drumKit: 'Jazz',
     swing: 0.4,
     humanize: 0.5,
@@ -820,7 +1061,7 @@ final List<StyleDef> styleLibrary = [
       RoleRange(InstrumentRole.drums, 0.1),
       RoleRange(InstrumentRole.bass, 0.1),
       RoleRange(InstrumentRole.chords, 0.02),
-      RoleRange(InstrumentRole.melody, 0.2),
+      RoleRange(InstrumentRole.melody, 0.1),
       RoleRange(InstrumentRole.pad, 0.35),
       RoleRange(InstrumentRole.arp, 0.6),
     ],
@@ -849,7 +1090,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('I-vi-ii-V', weight: 0.2),
       ProgressionOption('i-bVII-i-IV', weight: 0.2),
     ],
-    drumPatterns: [_folkNone(), _folkLight()],
+    drumPatterns: [_folkNone, _folkLight],
     drumKit: 'Acústica',
     swing: 0.2,
     humanize: 0.55,
@@ -901,7 +1142,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('I-V-vi-IV', weight: 0.15, note: 'Esperanzador'),
       ProgressionOption('i-VI-iv-i', weight: 0.1),
     ],
-    drumPatterns: [_cinePulse(), _cineHits()],
+    drumPatterns: [_cinePulse, _cineHits],
     drumKit: 'Acústica',
     swing: 0.0,
     humanize: 0.4,
@@ -925,11 +1166,13 @@ final List<StyleDef> styleLibrary = [
       ]),
     ],
     rolePlan: const [
+      // La intro épica debe TENER cuerdas y melodía desde el principio:
+      // cuerdas son la identidad del estilo (bajo intensidad 0.1).
       RoleRange(InstrumentRole.drums, 0.45),
       RoleRange(InstrumentRole.bass, 0.1),
       RoleRange(InstrumentRole.chords, 0.15),
-      RoleRange(InstrumentRole.strings, 0.25),
-      RoleRange(InstrumentRole.melody, 0.3),
+      RoleRange(InstrumentRole.strings, 0.1),
+      RoleRange(InstrumentRole.melody, 0.1),
       RoleRange(InstrumentRole.brass, 0.55),
       RoleRange(InstrumentRole.woodwinds, 0.4),
       RoleRange(InstrumentRole.percussion, 0.45),
@@ -963,7 +1206,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('i-bVII-bVI-V7', weight: 0.2),
       ProgressionOption('I-IV-V-IV', weight: 0.2),
     ],
-    drumPatterns: [_salsaTumbao(), _cumbia()],
+    drumPatterns: [_salsaTumbao, _cumbia],
     drumKit: 'Latina',
     swing: 0.1,
     humanize: 0.45,
@@ -1012,7 +1255,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('I7-iii7-iv7-I7', weight: 0.2),
       ProgressionOption('i7-bVII7-i7-IV7', weight: 0.15),
     ],
-    drumPatterns: [_funkMain(), _funkGhost()],
+    drumPatterns: [_funkMain, _funkGhost],
     drumKit: '808 Clásica',
     swing: 0.25,
     humanize: 0.4,
@@ -1033,7 +1276,7 @@ final List<StyleDef> styleLibrary = [
       RoleRange(InstrumentRole.drums, 0.05),
       RoleRange(InstrumentRole.bass, 0.05),
       RoleRange(InstrumentRole.chords, 0.1),
-      RoleRange(InstrumentRole.melody, 0.2),
+      RoleRange(InstrumentRole.melody, 0.1),
       RoleRange(InstrumentRole.brass, 0.5),
       RoleRange(InstrumentRole.percussion, 0.6),
     ],
@@ -1061,7 +1304,7 @@ final List<StyleDef> styleLibrary = [
       ProgressionOption('i-iv-VI-V', weight: 0.2),
       ProgressionOption('i-bIII-bVII-iv', weight: 0.15),
     ],
-    drumPatterns: [_synthGated(), _synthDrive()],
+    drumPatterns: [_synthGated, _synthDrive],
     drumKit: 'SynthWave',
     swing: 0.0,
     humanize: 0.2,

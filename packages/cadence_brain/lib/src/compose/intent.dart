@@ -169,7 +169,8 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
   // ---- energy ----------------------------------------------------------
   var energy = 0.0;
   if (_hasAny(text, ['alegre', 'feliz', 'happy', 'energico', 'energético',
-      'fiesta', 'positivo', 'brillante', 'upbeat', 'epico', 'épico'])) {
+      'fiesta', 'positivo', 'brillante', 'upbeat', 'epico', 'épico',
+      'epica', 'épica', 'grandiosa'])) {
     energy += 0.5;
     evidence.add('energy:+');
   }

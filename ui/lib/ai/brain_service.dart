@@ -147,6 +147,18 @@ class BrainService {
     }
   }
 
+  /// Extrae el track id de melodía del summary devuelto por apply().
+  int? melodyTrackIdFromSummary(Map<String, dynamic> summary) {
+    final tracks = (summary['tracks'] as List?) ?? const [];
+    for (final track in tracks.whereType<Map>()) {
+      final role = track['role']?.toString();
+      if (role == 'melody') {
+        return (track['track_id'] as num?)?.toInt();
+      }
+    }
+    return null;
+  }
+
   /// Diagnostics for the settings panel.
   String statsText() {
     final total = store.generations().length;

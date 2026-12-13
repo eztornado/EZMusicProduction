@@ -447,8 +447,19 @@ Chord? romanToChord(String roman, Key key) {
   var rest = s.substring(_romanDegreeNames[degree].length);
   final degreeChar = roman.trim()[roman.trim().length - s.length];
   var majorish = degreeChar == degreeChar.toUpperCase();
-  // Base pitch: scale degree of the key's triad basis (major / natural minor).
-  final intervals = scaleIntervals(key.triadBasis);
+  // Base pitch for the degree:
+  //  - Sin accidental en tonalidad menor: grado de la escala menor natural
+  //    (i, III, iv, VI, VII diatónicos).
+  //  - CON accidental (b/#) en tonalidad menor: grado de la escala del
+  //    PARALELO MAYOR — convención estándar de producción para los modos
+  //    prestados (bIII/bVI/bVII = F/Bb/C en Dm, no Eb/Ab/C#).
+  //  - Tonalidad mayor: escala mayor siempre.
+  final List<int> intervals;
+  if (shift != 0 && key.isMinorish) {
+    intervals = const [0, 2, 4, 5, 7, 9, 11]; // paralelo mayor
+  } else {
+    intervals = scaleIntervals(key.triadBasis);
+  }
   var rootPc = (key.tonicPc + intervals[degree % intervals.length] + shift) % 12;
   // Diatonic triad quality for this degree (third and fifth from the scale).
   final third = (intervals[(degree + 2) % 7] - intervals[degree] + 12) % 12;

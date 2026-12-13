@@ -5,6 +5,8 @@
 // (styles, corpus, learned preferences), generates every note and hands the
 // engine a validated plan that applies as ONE undo entry. The user's 👍/👎
 // feeds the learning store, biasing future generations.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:cadence_brain/cadence_brain.dart';
@@ -55,6 +57,10 @@ class _StudioBrainBodyState extends State<_StudioBrainBody> {
   String? _error;
   BrainResult? _result;
   String? _applySummary;
+  Timer? _vaeTimer;
+  bool _vaeBusy = false;
+  int? _melodyTrackId;
+  bool get _musicVaeAvailable => widget.service.aiModelAvailable(0);
 
   @override
   void initState() {
@@ -70,6 +76,7 @@ class _StudioBrainBodyState extends State<_StudioBrainBody> {
 
   @override
   void dispose() {
+    _vaeTimer?.cancel();
     _prompt.removeListener(_onPromptChanged);
     _prompt.dispose();
     super.dispose();
@@ -116,18 +123,81 @@ class _StudioBrainBodyState extends State<_StudioBrainBody> {
       final summary = await _brainService.apply(result);
       widget.service.refresh();
       if (!mounted) return;
+      final appliedTracks = (summary['tracks'] as List?) ?? const [];
+      for (final track in appliedTracks.whereType<Map>()) {
+        if (track['role']?.toString() == 'melody') {
+          _melodyTrackId = (track['track_id'] as num?)?.toInt();
+          break;
+        }
+      }
       setState(() {
         _applied = true;
-        _applySummary =
-            '${summary['summary'] ?? ''} (revisión ${summary['revision'] ?? '?'})';
+        _applySummary = '${summary['summary'] ?? ''} (revisión ${summary['revision'] ?? '?'})';
       });
-      DebugLog.write('ia', 'Studio Brain aplicado: ${summary['summary']}');
+      DebugLog.write('ia', 'Studio Brain aplicado');
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = '$error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Regenera la melodía del hook con MusicVAE (modelos locales de Magenta:
+  /// nivel de nota entrenado con música real — NO es un LLM). Sondea el job
+  /// y aplica como UNA entrada de undo.
+  void _regenerateMelodyWithMusicVAE() {
+    final result = _result;
+    final trackId = _melodyTrackId;
+    if (result == null || trackId == null || _vaeBusy) return;
+
+    final hook = result.composition.sections.firstWhere(
+        (s) => s.section.kind == 'hook' || s.section.kind == 'chorus',
+        orElse: () => result.composition.sections.first);
+    final beatSeconds = 60.0 / result.composition.tempoBpm;
+    final anchorSeconds = hook.startBeat * beatSeconds;
+    final hookBars = hook.bars;
+
+    final started = widget.service.startAiGeneration(
+      trackId: trackId,
+      anchorSeconds: anchorSeconds,
+      mode: 0, // melody
+      bars: hookBars.clamp(1, 16),
+      temperature: 0.95,
+      seed: result.plan.totalNotes,
+      replaceClip: true,
+      harmonize: true,
+      useModel: true,
+    );
+    if (!started) {
+      setState(() => _error = widget.service.lastError);
+      return;
+    }
+    DebugLog.write('ia',
+        'MusicVAE: melodía del hook (track $trackId, anchor ${anchorSeconds.toStringAsFixed(1)}s, $hookBars bars)');
+    setState(() => _vaeBusy = true);
+    _vaeTimer = Timer.periodic(const Duration(milliseconds: 150), (timer) {
+      widget.service.pollAiGeneration();
+      final state = widget.service.aiGeneration.state;
+      if (state == 2 && widget.service.aiGeneration.ok) {
+        timer.cancel();
+        final clipId = widget.service.applyAiGeneration();
+        widget.service.refresh();
+        if (!mounted) return;
+        setState(() {
+          _vaeBusy = false;
+          _applySummary = '🎵 Melodía MusicVAE aplicada (clip $clipId) — key ${widget.service.aiGeneration.key}';
+        });
+        DebugLog.write('ia', 'MusicVAE aplicada: clip $clipId');
+      } else if (state == 3 || (state == 2 && !widget.service.aiGeneration.ok)) {
+        timer.cancel();
+        if (!mounted) return;
+        setState(() {
+          _vaeBusy = false;
+          _error = widget.service.aiGeneration.error;
+        });
+      }
+    });
   }
 
   void _feedback(bool accepted) {
@@ -440,6 +510,17 @@ class _StudioBrainBodyState extends State<_StudioBrainBody> {
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (_musicVaeAvailable && _melodyTrackId != null)
+          TextButton.icon(
+            onPressed: _vaeBusy ? null : _regenerateMelodyWithMusicVAE,
+            icon: _vaeBusy
+                ? const SizedBox(
+                    width: 14, height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.auto_fix_high, size: 16),
+            label: Text(l10n.brainMusicVaeButton,
+                style: const TextStyle(fontSize: 12)),
+          ),
         Text(
           l10n.brainFeedbackQuestion,
           style: TextStyle(fontSize: 12, color: AppColors.textDim),
