@@ -79,6 +79,10 @@ void main() {
     expect((applied['revision'] as num).toInt(), greaterThan(before));
     expect(service.engine.trackCount, greaterThanOrEqualTo(3),
         reason: 'el plan aplicó pistas reales');
+    // El snapshot de UI (timeline/mixer) debe reflejar lo aplicado: el
+    // agente muta por bindings directos y DEBE refrescar EngineService.
+    expect(service.snapshot.tracks.length, greaterThanOrEqualTo(3),
+        reason: 'la UI ve las pistas del agente (bug timeline vacía)');
 
     // ---- apply_plan con plan_id desconocido → error claro ----------------
     final missing =

@@ -623,388 +623,437 @@ class _HomePageState extends State<HomePage>
             : null;
 
     return Scaffold(
-      body: CallbackShortcuts(
-        bindings: {
-          ShortcutSettings.activatorFor(ShortcutAction.saveProject):
-              () => _saveProject(context),
-          ShortcutSettings.activatorFor(ShortcutAction.openProject):
-              () => showOpenDialog(context, service),
-          ShortcutSettings.activatorFor(ShortcutAction.newProject): () {
-            final error = service.newEmptyProject();
-            if (error != null) showAppError(context, error);
-          },
-          ShortcutSettings.activatorFor(ShortcutAction.copyClip): () {
-            service.copySelectedClip();
-          },
-          ShortcutSettings.activatorFor(ShortcutAction.pasteClip): () {
-            final error = service.pasteClipboard();
-            if (error != null) showAppError(context, error);
-          },
-          // Cubase-style transport keys.
-          ShortcutSettings.activatorFor(ShortcutAction.playPause): () {
-            // Play/pausa también cierra la toma: no debería hacer falta
-            // volver a pulsar R para ver lo que se acaba de tocar.
-            if (service.isRecording) {
-              service.stopRecord();
-            } else if (service.isPlaying) {
-              service.pause();
-            } else {
-              final error = service.play();
-              if (error != null) showAppError(context, error);
-            }
-          },
-          ShortcutSettings.activatorFor(ShortcutAction.record): () {
-            if (service.isRecording) {
-              service.stopRecord();
-            } else {
-              final error = service.startRecord();
-              if (error != null) showAppError(context, error);
-            }
-          },
-        },
-        child: Focus(
-          autofocus: true,
-          child: Stack(
-            children: [
-              Column(
+      // Los atajos globales (espacio = play, R = grabar) DEPENDEN del foco:
+      // mientras se escribe en el chat del agente (o cualquier campo de
+      // texto) no deben existir bindings, o el CallbackShortcuts se come la
+      // pulsación y el carácter nunca llega al campo. ListenableBuilder
+      // sobre FocusManager repinta al cambiar el foco.
+      body: ListenableBuilder(
+        listenable: FocusManager.instance,
+        builder: (context, _) {
+          final bindings =
+              _isEditingText()
+                  ? const <ShortcutActivator, VoidCallback>{}
+                  : <ShortcutActivator, VoidCallback>{
+                    ShortcutSettings.activatorFor(ShortcutAction.saveProject):
+                        () => _saveProject(context),
+                    ShortcutSettings.activatorFor(ShortcutAction.openProject):
+                        () => showOpenDialog(context, service),
+                    ShortcutSettings.activatorFor(
+                      ShortcutAction.newProject,
+                    ): () {
+                      final error = service.newEmptyProject();
+                      if (error != null) showAppError(context, error);
+                    },
+                    ShortcutSettings.activatorFor(ShortcutAction.copyClip): () {
+                      service.copySelectedClip();
+                    },
+                    ShortcutSettings.activatorFor(
+                      ShortcutAction.pasteClip,
+                    ): () {
+                      final error = service.pasteClipboard();
+                      if (error != null) showAppError(context, error);
+                    },
+                    // Cubase-style transport keys.
+                    ShortcutSettings.activatorFor(
+                      ShortcutAction.playPause,
+                    ): () {
+                      // Play/pausa también cierra la toma: no debería hacer falta
+                      // volver a pulsar R para ver lo que se acaba de tocar.
+                      if (service.isRecording) {
+                        service.stopRecord();
+                      } else if (service.isPlaying) {
+                        service.pause();
+                      } else {
+                        final error = service.play();
+                        if (error != null) showAppError(context, error);
+                      }
+                    },
+                    ShortcutSettings.activatorFor(ShortcutAction.record): () {
+                      if (service.isRecording) {
+                        service.stopRecord();
+                      } else {
+                        final error = service.startRecord();
+                        if (error != null) showAppError(context, error);
+                      }
+                    },
+                  };
+          return CallbackShortcuts(
+            bindings: bindings,
+            child: Focus(
+              autofocus: true,
+              child: Stack(
                 children: [
-                  // Toolbar: proyecto + vistas + estado. La distribución no cambia
-                  // (barra superior, timeline, zona inferior, transporte); solo el
-                  // lenguaje visual: botones compactos, un único acento y jerarquía.
-                  Container(
-                    height: 40,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.bgPanel,
-                      border: Border(
-                        bottom: BorderSide(color: AppColors.border),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        GestureDetector(
-                          onTap: () => showAboutAppDialog(context),
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(5),
-                                  child: Image.asset(
-                                    'assets/branding/icon.png',
-                                    width: 22,
-                                    height: 22,
-                                    fit: BoxFit.cover,
-                                    filterQuality: FilterQuality.high,
-                                  ),
-                                ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  context.l10n.projectAppName,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.1,
-                                    color: AppColors.text,
-                                  ),
-                                ),
-                              ],
-                            ),
+                  Column(
+                    children: [
+                      // Toolbar: proyecto + vistas + estado. La distribución no cambia
+                      // (barra superior, timeline, zona inferior, transporte); solo el
+                      // lenguaje visual: botones compactos, un único acento y jerarquía.
+                      Container(
+                        height: 40,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: AppColors.bgPanel,
+                          border: Border(
+                            bottom: BorderSide(color: AppColors.border),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        const _ToolbarSeparator(),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                _ToolbarButton(
-                                  icon: Icons.note_add_outlined,
-                                  label: context.l10n.appMenuNew,
-                                  onTap: () {
-                                    final error = service.newEmptyProject();
-                                    if (error != null) {
-                                      showAppError(context, error);
-                                    }
-                                  },
-                                ),
-                                _ToolbarButton(
-                                  icon: Icons.folder_open_outlined,
-                                  label: context.l10n.appMenuOpen,
-                                  onTap: () => showOpenDialog(context, service),
-                                ),
-                                _ToolbarButton(
-                                  icon: Icons.save_outlined,
-                                  label: context.l10n.appMenuSave,
-                                  onTap: () => _saveProject(context),
-                                ),
-                                _ToolbarButton(
-                                  icon: Icons.ios_share_rounded,
-                                  label: context.l10n.appMenuExport,
-                                  onTap:
-                                      () => showExportDialog(context, service),
-                                ),
-                                const SizedBox(width: 3),
-                                const _ToolbarSeparator(),
-                                const SizedBox(width: 1),
-                                _ToolbarButton(
-                                  icon: Icons.library_music_outlined,
-                                  label: context.l10n.appMenuSounds,
-                                  onTap:
-                                      () => showSoundLibraryDialog(
-                                        context,
-                                        service,
+                        child: Row(
+                          children: [
+                            GestureDetector(
+                              onTap: () => showAboutAppDialog(context),
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(5),
+                                      child: Image.asset(
+                                        'assets/branding/icon.png',
+                                        width: 22,
+                                        height: 22,
+                                        fit: BoxFit.cover,
+                                        filterQuality: FilterQuality.high,
                                       ),
-                                ),
-                                _ToolbarButton(
-                                  icon: Icons.psychology_alt_rounded,
-                                  label: context.l10n.brainToolbarButton,
-                                  accent: true,
-                                  active: _agentPanelOpen,
-                                  tooltip: context.l10n.agentToolbarTooltip,
-                                  onTap:
-                                      () => setState(
-                                        () =>
-                                            _agentPanelOpen = !_agentPanelOpen,
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      context.l10n.projectAppName,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.1,
+                                        color: AppColors.text,
                                       ),
+                                    ),
+                                  ],
                                 ),
-                                _ToolbarButton(
-                                  icon: Icons.tune_rounded,
-                                  label: context.l10n.mixToolbarButton,
-                                  tooltip: context.l10n.mixToolbarTooltip,
-                                  onTap:
-                                      () => showMixAssistantDialog(
-                                        context,
-                                        service,
-                                      ),
-                                ),
-                                const SizedBox(width: 3),
-                                const _ToolbarSeparator(),
-                                const SizedBox(width: 1),
-                                _ToolbarButton(
-                                  icon: Icons.grid_on_rounded,
-                                  label: context.l10n.appMenuGrid,
-                                  active: service.snapToGrid,
-                                  onTap: () {
-                                    service.toggleSnapToGrid();
-                                    setState(() {});
-                                  },
-                                ),
-                                _ToolbarButton(
-                                  icon: Icons.equalizer_rounded,
-                                  label: context.l10n.appMenuMixer,
-                                  active: service.mixerOpen,
-                                  onTap: () {
-                                    service.toggleMixerOpen();
-                                    setState(() {});
-                                  },
-                                ),
-                                _ToolbarButton(
-                                  icon: Icons.graphic_eq_rounded,
-                                  label: '',
-                                  tooltip: context.l10n.appMenuPerformance,
-                                  onTap: _openPerformance,
-                                ),
-                                _ToolbarButton(
-                                  icon: Icons.piano_rounded,
-                                  label: context.l10n.appMenuPianoRoll,
-                                  active: _editorOpen,
-                                  onTap: () {
-                                    final service = _service;
-                                    if (service == null) return;
-                                    if (_editorOpen) {
-                                      service.closeEditor();
-                                    } else if (service.selectedClipIsMidi) {
-                                      service.openEditor(
-                                        service.selectedClipId!,
-                                      );
-                                    }
-                                    setState(() {});
-                                  },
-                                ),
-                                const SizedBox(width: 3),
-                                const _ToolbarSeparator(),
-                                const SizedBox(width: 1),
-                                ListenableBuilder(
-                                  listenable: service,
-                                  builder: (context, _) {
-                                    final running = service.remoteServerRunning;
-                                    return _ToolbarButton(
-                                      icon:
-                                          running
-                                              ? Icons.wifi_tethering
-                                              : Icons.wifi_tethering_off,
-                                      label: context.l10n.appMenuRemote,
-                                      active: running,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            const _ToolbarSeparator(),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    _ToolbarButton(
+                                      icon: Icons.note_add_outlined,
+                                      label: context.l10n.appMenuNew,
+                                      onTap: () {
+                                        final error = service.newEmptyProject();
+                                        if (error != null) {
+                                          showAppError(context, error);
+                                        }
+                                      },
+                                    ),
+                                    _ToolbarButton(
+                                      icon: Icons.folder_open_outlined,
+                                      label: context.l10n.appMenuOpen,
                                       onTap:
-                                          () => showRemoteControlDialog(
+                                          () =>
+                                              showOpenDialog(context, service),
+                                    ),
+                                    _ToolbarButton(
+                                      icon: Icons.save_outlined,
+                                      label: context.l10n.appMenuSave,
+                                      onTap: () => _saveProject(context),
+                                    ),
+                                    _ToolbarButton(
+                                      icon: Icons.ios_share_rounded,
+                                      label: context.l10n.appMenuExport,
+                                      onTap:
+                                          () => showExportDialog(
                                             context,
                                             service,
                                           ),
-                                    );
-                                  },
+                                    ),
+                                    const SizedBox(width: 3),
+                                    const _ToolbarSeparator(),
+                                    const SizedBox(width: 1),
+                                    _ToolbarButton(
+                                      icon: Icons.library_music_outlined,
+                                      label: context.l10n.appMenuSounds,
+                                      onTap:
+                                          () => showSoundLibraryDialog(
+                                            context,
+                                            service,
+                                          ),
+                                    ),
+                                    _ToolbarButton(
+                                      icon: Icons.psychology_alt_rounded,
+                                      label: context.l10n.brainToolbarButton,
+                                      accent: true,
+                                      active: _agentPanelOpen,
+                                      tooltip: context.l10n.agentToolbarTooltip,
+                                      onTap:
+                                          () => setState(
+                                            () =>
+                                                _agentPanelOpen =
+                                                    !_agentPanelOpen,
+                                          ),
+                                    ),
+                                    _ToolbarButton(
+                                      icon: Icons.tune_rounded,
+                                      label: context.l10n.mixToolbarButton,
+                                      tooltip: context.l10n.mixToolbarTooltip,
+                                      onTap:
+                                          () => showMixAssistantDialog(
+                                            context,
+                                            service,
+                                          ),
+                                    ),
+                                    const SizedBox(width: 3),
+                                    const _ToolbarSeparator(),
+                                    const SizedBox(width: 1),
+                                    _ToolbarButton(
+                                      icon: Icons.grid_on_rounded,
+                                      label: context.l10n.appMenuGrid,
+                                      active: service.snapToGrid,
+                                      onTap: () {
+                                        service.toggleSnapToGrid();
+                                        setState(() {});
+                                      },
+                                    ),
+                                    _ToolbarButton(
+                                      icon: Icons.equalizer_rounded,
+                                      label: context.l10n.appMenuMixer,
+                                      active: service.mixerOpen,
+                                      onTap: () {
+                                        service.toggleMixerOpen();
+                                        setState(() {});
+                                      },
+                                    ),
+                                    _ToolbarButton(
+                                      icon: Icons.graphic_eq_rounded,
+                                      label: '',
+                                      tooltip: context.l10n.appMenuPerformance,
+                                      onTap: _openPerformance,
+                                    ),
+                                    _ToolbarButton(
+                                      icon: Icons.piano_rounded,
+                                      label: context.l10n.appMenuPianoRoll,
+                                      active: _editorOpen,
+                                      onTap: () {
+                                        final service = _service;
+                                        if (service == null) return;
+                                        if (_editorOpen) {
+                                          service.closeEditor();
+                                        } else if (service.selectedClipIsMidi) {
+                                          service.openEditor(
+                                            service.selectedClipId!,
+                                          );
+                                        }
+                                        setState(() {});
+                                      },
+                                    ),
+                                    const SizedBox(width: 3),
+                                    const _ToolbarSeparator(),
+                                    const SizedBox(width: 1),
+                                    ListenableBuilder(
+                                      listenable: service,
+                                      builder: (context, _) {
+                                        final running =
+                                            service.remoteServerRunning;
+                                        return _ToolbarButton(
+                                          icon:
+                                              running
+                                                  ? Icons.wifi_tethering
+                                                  : Icons.wifi_tethering_off,
+                                          label: context.l10n.appMenuRemote,
+                                          active: running,
+                                          onTap:
+                                              () => showRemoteControlDialog(
+                                                context,
+                                                service,
+                                              ),
+                                        );
+                                      },
+                                    ),
+                                    ValueListenableBuilder<bool>(
+                                      valueListenable: DebugSettings.notifier,
+                                      builder: (context, debugEnabled, _) {
+                                        if (!debugEnabled) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return _ToolbarButton(
+                                          icon: Icons.terminal_rounded,
+                                          label: context.l10n.appMenuDebug,
+                                          tooltip:
+                                              context.l10n.appMenuDebugTooltip,
+                                          onTap: _openDebugConsole,
+                                        );
+                                      },
+                                    ),
+                                    _ToolbarButton(
+                                      icon: Icons.settings_outlined,
+                                      label: '',
+                                      tooltip: context.l10n.appMenuPreferences,
+                                      onTap:
+                                          () => showPreferencesDialog(
+                                            context,
+                                            service,
+                                          ),
+                                    ),
+                                  ],
                                 ),
-                                ValueListenableBuilder<bool>(
-                                  valueListenable: DebugSettings.notifier,
-                                  builder: (context, debugEnabled, _) {
-                                    if (!debugEnabled) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return _ToolbarButton(
-                                      icon: Icons.terminal_rounded,
-                                      label: context.l10n.appMenuDebug,
-                                      tooltip: context.l10n.appMenuDebugTooltip,
-                                      onTap: _openDebugConsole,
-                                    );
-                                  },
-                                ),
-                                _ToolbarButton(
-                                  icon: Icons.settings_outlined,
-                                  label: '',
-                                  tooltip: context.l10n.appMenuPreferences,
-                                  onTap:
-                                      () => showPreferencesDialog(
-                                        context,
-                                        service,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        SizedBox(
-                          width: 200,
-                          child: Text(
-                            context.l10n.appStatusLine(
-                              '${service.trackCount}',
-                              service.snapshot.durationSeconds.toStringAsFixed(
-                                2,
                               ),
                             ),
-                            textAlign: TextAlign.right,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textFaint,
-                              fontFeatures: [FontFeature.tabularFigures()],
+                            const SizedBox(width: 10),
+                            SizedBox(
+                              width: 200,
+                              child: Text(
+                                context.l10n.appStatusLine(
+                                  '${service.trackCount}',
+                                  service.snapshot.durationSeconds
+                                      .toStringAsFixed(2),
+                                ),
+                                textAlign: TextAlign.right,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textFaint,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: AppColors.border),
+                      Expanded(
+                        child: TimelineView(
+                          service: service,
+                          frameTick: _frameTick,
+                          onOpenMidiEditor: (clipId) {
+                            service.openEditor(clipId);
+                            service.closeMixer();
+                            setState(() {});
+                          },
+                        ),
+                      ),
+                      // Undocked zones live in their own window; the main window hides
+                      // them so the tracks get the space. Closing the sub-window re-docks.
+                      if (_visiblePanel != null) ...[
+                        // Divider between tracks and the lower zone: DRAG vertically to
+                        // give the zone more/less vertical space (Cubase-style).
+                        GestureDetector(
+                          onVerticalDragUpdate: (d) {
+                            final panel = _visiblePanel!;
+                            setState(() {
+                              _zoneHeights[panel] =
+                                  ((_zoneHeights[panel] ?? 260) - d.delta.dy)
+                                      .clamp(_minZoneHeight, double.infinity);
+                            });
+                          },
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.resizeRow,
+                            child: Container(
+                              height: 8,
+                              color: AppColors.bgPanel,
+                              alignment: Alignment.center,
+                              child: Container(
+                                width: 44,
+                                height: 2,
+                                color: AppColors.borderStrong,
+                              ),
                             ),
                           ),
                         ),
+                        if (_visiblePanel == 'piano_roll' &&
+                            !_undocked.containsKey('piano_roll'))
+                          SizedBox(
+                            height: _zoneHeight('piano_roll'),
+                            child: PianoRoll(
+                              service: service,
+                              clipId: service.editorClipId!,
+                              frameTick: _frameTick,
+                              onUndock:
+                                  () => _undock(
+                                    'piano_roll',
+                                    context.l10n.appWindowPianoRoll,
+                                    clipId: service.editorClipId!,
+                                  ),
+                            ),
+                          )
+                        else if (_visiblePanel == 'mixer' &&
+                            !_undocked.containsKey('mixer'))
+                          SizedBox(
+                            height: _zoneHeight('mixer'),
+                            child: MixerZone(
+                              service: service,
+                              frameTick: _frameTick,
+                              onUndock:
+                                  () => _undock(
+                                    'mixer',
+                                    context.l10n.appWindowMixer,
+                                  ),
+                            ),
+                          )
+                        else if (_visiblePanel == 'automation' &&
+                            !_undocked.containsKey('automation'))
+                          SizedBox(
+                            height: _zoneHeight('automation'),
+                            child: AutomationLane(
+                              service: service,
+                              frameTick: _frameTick,
+                              onUndock:
+                                  () => _undock(
+                                    'automation',
+                                    context.l10n.appWindowAutomation,
+                                  ),
+                            ),
+                          ),
+                        Divider(height: 1, color: AppColors.border),
                       ],
-                    ),
+                      TransportBar(
+                        service: service,
+                        frameTick: _frameTick,
+                        onError: (error) => showAppError(context, error),
+                      ),
+                    ],
                   ),
-                  Divider(height: 1, color: AppColors.border),
-                  Expanded(
-                    child: TimelineView(
-                      service: service,
-                      frameTick: _frameTick,
-                      onOpenMidiEditor: (clipId) {
-                        service.openEditor(clipId);
-                        service.closeMixer();
-                        setState(() {});
-                      },
-                    ),
-                  ),
-                  // Undocked zones live in their own window; the main window hides
-                  // them so the tracks get the space. Closing the sub-window re-docks.
-                  if (_visiblePanel != null) ...[
-                    // Divider between tracks and the lower zone: DRAG vertically to
-                    // give the zone more/less vertical space (Cubase-style).
-                    GestureDetector(
-                      onVerticalDragUpdate: (d) {
-                        final panel = _visiblePanel!;
-                        setState(() {
-                          _zoneHeights[panel] = ((_zoneHeights[panel] ?? 260) -
-                                  d.delta.dy)
-                              .clamp(_minZoneHeight, double.infinity);
-                        });
-                      },
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.resizeRow,
-                        child: Container(
-                          height: 8,
-                          color: AppColors.bgPanel,
-                          alignment: Alignment.center,
-                          child: Container(
-                            width: 44,
-                            height: 2,
-                            color: AppColors.borderStrong,
-                          ),
-                        ),
+                  // Chat del agente vivo (fusión Brain/Arreglo): overlay flotante
+                  // abajo a la derecha, por encima de timeline y zonas inferiores.
+                  if (_agentPanelOpen)
+                    Positioned(
+                      right: 14,
+                      bottom: 14,
+                      child: AgentChatPanel(
+                        service: service,
+                        onClose: () => setState(() => _agentPanelOpen = false),
                       ),
                     ),
-                    if (_visiblePanel == 'piano_roll' &&
-                        !_undocked.containsKey('piano_roll'))
-                      SizedBox(
-                        height: _zoneHeight('piano_roll'),
-                        child: PianoRoll(
-                          service: service,
-                          clipId: service.editorClipId!,
-                          frameTick: _frameTick,
-                          onUndock:
-                              () => _undock(
-                                'piano_roll',
-                                context.l10n.appWindowPianoRoll,
-                                clipId: service.editorClipId!,
-                              ),
-                        ),
-                      )
-                    else if (_visiblePanel == 'mixer' &&
-                        !_undocked.containsKey('mixer'))
-                      SizedBox(
-                        height: _zoneHeight('mixer'),
-                        child: MixerZone(
-                          service: service,
-                          frameTick: _frameTick,
-                          onUndock:
-                              () =>
-                                  _undock('mixer', context.l10n.appWindowMixer),
-                        ),
-                      )
-                    else if (_visiblePanel == 'automation' &&
-                        !_undocked.containsKey('automation'))
-                      SizedBox(
-                        height: _zoneHeight('automation'),
-                        child: AutomationLane(
-                          service: service,
-                          frameTick: _frameTick,
-                          onUndock:
-                              () => _undock(
-                                'automation',
-                                context.l10n.appWindowAutomation,
-                              ),
-                        ),
-                      ),
-                    Divider(height: 1, color: AppColors.border),
-                  ],
-                  TransportBar(
-                    service: service,
-                    frameTick: _frameTick,
-                    onError: (error) => showAppError(context, error),
-                  ),
                 ],
               ),
-              // Chat del agente vivo (fusión Brain/Arreglo): overlay flotante
-              // abajo a la derecha, por encima de timeline y zonas inferiores.
-              if (_agentPanelOpen)
-                Positioned(
-                  right: 14,
-                  bottom: 14,
-                  child: AgentChatPanel(
-                    service: service,
-                    onClose: () => setState(() => _agentPanelOpen = false),
-                  ),
-                ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
+  }
+
+  /// True si el foco está dentro de un campo de texto (chat del agente,
+  /// renombrar pista/clips…): los atajos globales deben soltar la tecla para
+  /// que se pueda escribir espacio, R, etc.
+  bool _isEditingText() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    if (context == null) return false;
+    if (context.widget is EditableText || context.widget is TextField) {
+      return true;
+    }
+    var editing = false;
+    context.visitAncestorElements((element) {
+      if (element.widget is EditableText || element.widget is TextField) {
+        editing = true;
+        return false;
+      }
+      return true;
+    });
+    return editing;
   }
 
   /// Guardar: reuses the current file when there is one, otherwise the
