@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cadence_brain/cadence_brain.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../app_paths.dart';
 import 'local_app_controller.dart';
@@ -157,6 +157,80 @@ class BrainService {
       }
     }
     return null;
+  }
+
+  /// Ejecuta una tarea del brain para el agente: request estructurado
+  /// (prompt verbatim + overrides) → resumen humano + plan JSON completo.
+  /// El plan NO viaja de vuelta al modelo: lo guarda el PlanStore de las
+  /// tools y se aplica por plan_id. Lanza [ControllerException] si el engine
+  /// no está vinculado o el plan no valida.
+  Future<ComposeOutcome> runForAgent(AgentComposeRequest request) async {
+    final controller = this.controller;
+    if (controller == null) {
+      throw const ControllerException('disconnected',
+          'sin engine vinculado — abre un proyecto primero');
+    }
+    final context = await controller.projectContext();
+    final project = contextToProjectState(context);
+    final options = CompositionOptions(
+      seed: request.seed,
+      forceStyleId: request.style,
+      forceKey: _parseSpanishKey(request.key),
+      forceTempo: request.bpm,
+      forceBars: request.bars,
+      preferences: preferences,
+    );
+    final result = switch (request.task) {
+      'extend' => brain.extend(request.prompt, project, options: options),
+      'complement' =>
+        brain.complement(request.prompt, project, options: options),
+      'fix' => brain.fix(request.prompt, project),
+      _ => brain.compose(request.prompt, project, options: options),
+    };
+    if (!result.isValid) {
+      throw ControllerException('invalid_plan', result.errors.join('; '));
+    }
+    store.recordGeneration(
+      planId: result.planId,
+      prompt: request.prompt,
+      styleId: result.composition.style.id,
+      task: request.task,
+      seed: request.seed ?? 0,
+      notes: result.plan.totalNotes,
+      tracks: result.plan.tracks.length,
+      progression: result.composition.progressionRoman,
+    );
+    return ComposeOutcome(
+      summary: result.plan.summary.isEmpty ? result.digest : result.plan.summary,
+      planJson: result.plan.toJsonString(),
+      meta: {
+        'estilo': result.composition.style.id,
+        'tonalidad': result.analysis.key.key.name(spanish: true),
+        'tempo': result.composition.tempoBpm.round(),
+        'progresion': result.composition.progressionRoman,
+        'pistas': result.plan.tracks.length,
+        'notas': result.plan.totalNotes,
+        if (result.warnings.isNotEmpty) 'avisos': result.warnings.join(' '),
+      },
+    );
+  }
+
+  /// Interpreta 'La menor', 're menor', 'A minor', 'sol# mayor'…
+  Key? _parseSpanishKey(String? input) {
+    if (input == null) return null;
+    final match = RegExp(
+      r'^(do|re|mi|fa|sol|la|si|[a-g])([#b]?)\s*(mayor|major|menor|minor)$',
+      caseSensitive: false,
+    ).firstMatch(input.trim().toLowerCase());
+    if (match == null) return null;
+    const spanish = {
+      'do': 'C', 're': 'D', 'mi': 'E', 'fa': 'F',
+      'sol': 'G', 'la': 'A', 'si': 'B',
+    };
+    final letter = spanish[match.group(1)!] ?? match.group(1)!.toUpperCase();
+    final mode = match.group(3)!.toLowerCase();
+    final minor = mode == 'menor' || mode == 'minor';
+    return parseKey('$letter${match.group(2) ?? ''} ${minor ? 'minor' : 'major'}');
   }
 
   /// Diagnostics for the settings panel.

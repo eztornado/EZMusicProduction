@@ -23,6 +23,8 @@ export 'src/compose/rng.dart';
 export 'src/control/app_controller.dart';
 export 'src/control/remote_app_controller.dart';
 export 'src/mcp/server.dart';
+export 'src/agent/tools.dart';
+export 'src/agent/loop.dart';
 export 'src/learn/events.dart';
 export 'src/learn/patterns.dart';
 export 'src/learn/preferences.dart';

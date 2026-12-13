@@ -1,12 +1,14 @@
 // Melody generator: phrase-based, question/answer structure.
 //
-// Each style carries crafted 2-bar phrase cells — a rhythm plus a contour of
-// scale-degree movements with a defined character. Phrases alternate
-// statement (question) and answer (same rhythm, resolving ending), and
-// later phrases sequence the material up or down. Strong beats anchor to
-// chord tones; everything snaps to the scale; the last note of a resolving
-// phrase lands on the chord root or third. This replaces the old random
-// contour walk that produced mechanically-correct but lifeless lines.
+// Each style carries crafted 2-bar phrase cells — a rhythm plus CUMULATIVE
+// scale-degree movements (the walk continues from where the previous note
+// landed). Phrases alternate statement (question) and answer (resolving
+// ending); question cells are picked with variety (never the same twice in
+// a row), later phrases sequence the material up or down, and hook/climax
+// sections lift the register an octave. Strong beats anchor to chord tones
+// only when the snap is small (≤2 semitones) so the contour survives;
+// consecutive repeated pitches are broken by a scale-step move. The last
+// note of a resolving phrase lands on the next chord's root or third.
 library;
 
 import '../../knowledge/instruments.dart';
@@ -18,9 +20,9 @@ import 'drums.dart' show GeneratedNote;
 /// A crafted 2-bar phrase cell.
 ///
 /// `onsets` are beats within the phrase (0..8); `steps` are scale-degree
-/// movements applied cumulatively from the phrase's starting degree;
+/// MOVEMENTS applied cumulatively from the phrase's running degree;
 /// `lengths` the note durations. `resolve` marks answer phrases whose last
-/// note targets the chord root or third.
+/// note targets the next chord's root or third.
 class MelodyCell {
   const MelodyCell(
     this.id, {
@@ -39,92 +41,153 @@ class MelodyCell {
   final int lift;
 }
 
-/// Crafted phrase cells per style: [question, answer] pairs with the
-/// character of the genre. Fallback generic cells cover unlisted styles.
+/// Crafted phrase cells per style: two question/answer pairs with the
+/// character of the genre (q2/a2 add rhythmic or contour contrast so a
+/// 64-bar section does not loop the same 2 bars). Generic cells cover
+/// unlisted styles.
 const Map<String, List<MelodyCell>> _cellsByStyle = {
   'pop': [
-    MelodyCell('pop_q1', onsets: [0, 1, 2, 4, 5, 6], steps: [0, 1, 1, -1, 0, -2],
+    MelodyCell('pop_q1', onsets: [0, 1, 2, 4, 5, 6], steps: [0, 1, 1, -1, -1, -2],
         lengths: [1, 0.9, 1.4, 1, 0.9, 1.4]),
-    MelodyCell('pop_a1', onsets: [0, 1, 2, 4, 5, 6], steps: [0, 1, 2, 1, 0, -1],
+    MelodyCell('pop_a1', onsets: [0, 1, 2, 4, 5, 6], steps: [-2, -1, 0, 1, 0, -1],
         lengths: [1, 0.9, 1.4, 1, 0.9, 1.4], resolve: true),
-    MelodyCell('pop_q2', onsets: [0, 1, 2, 3, 4, 6], steps: [2, 0, -1, 0, 1, -1],
-        lengths: [1, 0.9, 0.9, 1.4, 1, 1.4]),
+    MelodyCell('pop_q2', onsets: [0, 1, 2, 3, 4.5, 6], steps: [2, 1, 0, -1, 0, -1],
+        lengths: [1, 0.9, 0.9, 1.4, 0.9, 1.4]),
+    MelodyCell('pop_a2', onsets: [0, 1.5, 3, 4, 5.5, 6.5], steps: [1, 0, -1, -2, 0, -2],
+        lengths: [1.2, 0.9, 1, 0.9, 0.7, 1.5], resolve: true),
   ],
   'rock': [
-    MelodyCell('rock_q1', onsets: [0, 0.5, 2, 3, 4, 6], steps: [0, 0, 3, 0, -1, 0],
+    MelodyCell('rock_q1', onsets: [0, 0.5, 2, 3, 4, 6], steps: [0, 0, 3, 2, 0, -1],
         lengths: [0.5, 1.4, 1, 0.9, 1.4, 1.4]),
-    MelodyCell('rock_a1', onsets: [0, 0.5, 2, 4, 5, 6], steps: [3, 0, -2, 0, -1, -2],
+    MelodyCell('rock_a1', onsets: [0, 0.5, 2, 4, 5, 6], steps: [-1, -1, -2, -1, 0, -2],
         lengths: [0.5, 1.4, 1, 0.9, 0.9, 1.4], resolve: true),
+    MelodyCell('rock_q2', onsets: [0, 2, 3, 4, 5, 6], steps: [3, 2, 1, 0, 1, 0],
+        lengths: [2, 1, 0.9, 0.9, 0.9, 1.4]),
+    MelodyCell('rock_a2', onsets: [0, 0.5, 2, 4, 6], steps: [1, 0, -1, 0, -2],
+        lengths: [0.5, 1.4, 1.4, 1.8, 2], resolve: true),
   ],
   'trap': [
     MelodyCell('trap_q1', onsets: [0, 1.5, 3, 4.5, 6, 7], steps: [2, -1, 1, 0, -2, 1],
         lengths: [1.2, 0.9, 1.2, 0.9, 1.2, 0.6]),
-    MelodyCell('trap_a1', onsets: [0, 1.5, 3, 6], steps: [3, -1, 0, -3],
+    MelodyCell('trap_a1', onsets: [0, 1.5, 3, 6], steps: [1, 0, -2, -3],
         lengths: [1.5, 1.2, 2.4, 1.2], resolve: true),
-    MelodyCell('trap_q2', onsets: [0, 0.75, 3, 4.5, 7], steps: [1, -1, 2, 0, 1],
+    MelodyCell('trap_q2', onsets: [0, 0.75, 3, 4.5, 7], steps: [1, 1, 2, 0, 1],
         lengths: [1.2, 0.6, 1.2, 1.2, 0.6]),
+    MelodyCell('trap_a2', onsets: [0, 1.5, 3, 4.5, 6], steps: [-1, 0, -1, -2, -3],
+        lengths: [1.2, 1.2, 0.9, 0.9, 1.8], resolve: true),
   ],
   'edm': [
     MelodyCell('edm_q1', onsets: [0, 0.5, 2, 2.5, 4, 4.5, 6],
-        steps: [0, 1, 2, 1, 0, 1, 2], lengths: [0.45, 0.45, 1.2, 0.45, 0.45, 0.45, 1.2]),
+        steps: [0, 1, 2, 1, 0, 1, 2],
+        lengths: [0.45, 0.45, 1.2, 0.45, 0.45, 0.45, 1.2]),
     MelodyCell('edm_a1', onsets: [0, 0.5, 2, 2.5, 4, 4.5, 6],
-        steps: [2, 1, 0, -1, 0, -2, -1], lengths: [0.45, 0.45, 1.2, 0.45, 0.45, 0.45, 1.2],
-        resolve: true),
+        steps: [-1, 0, 1, 0, -1, -2, -3],
+        lengths: [0.45, 0.45, 1.2, 0.45, 0.45, 0.45, 1.2], resolve: true),
+    MelodyCell('edm_q2', onsets: [0, 0.5, 1, 2, 4, 6, 7],
+        steps: [2, 1, 0, 1, 2, 1, 0],
+        lengths: [0.45, 0.45, 0.9, 1.4, 1.4, 0.9, 1]),
+    MelodyCell('edm_a2', onsets: [0, 2, 4, 4.5, 6],
+        steps: [0, -1, -2, 0, -3],
+        lengths: [1.4, 1.4, 0.45, 0.45, 1.6], resolve: true),
   ],
   'reggaeton': [
     MelodyCell('rgtn_q1', onsets: [0, 1, 2, 3, 4, 5, 6, 7],
-        steps: [0, 1, 0, -1, 0, 1, 0, -1], lengths: [0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85]),
-    MelodyCell('rgtn_a1', onsets: [0, 1, 2, 4, 6, 7], steps: [2, 0, -1, 0, 1, -1],
+        steps: [0, 1, 0, -1, 0, 1, 0, -1],
+        lengths: [0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85]),
+    MelodyCell('rgtn_a1', onsets: [0, 1, 2, 4, 6, 7], steps: [1, 0, -1, 0, 1, -2],
         lengths: [0.85, 0.85, 1.4, 0.85, 0.85, 1.2], resolve: true),
+    MelodyCell('rgtn_q2', onsets: [0, 1, 2, 3, 4, 5, 6, 7],
+        steps: [2, 1, 0, 1, 0, -1, -2, 0],
+        lengths: [0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85]),
+    MelodyCell('rgtn_a2', onsets: [0, 2, 4, 5, 6, 7], steps: [1, 0, -1, 0, -1, -2],
+        lengths: [1.4, 1.4, 0.85, 0.85, 0.85, 1.2], resolve: true),
   ],
   'lofi': [
     MelodyCell('lofi_q1', onsets: [0, 1.5, 3, 5, 6.5], steps: [0, 2, 1, -1, 0],
         lengths: [1.4, 1.2, 1.6, 1.2, 1.4]),
-    MelodyCell('lofi_a1', onsets: [0, 2, 4, 6], steps: [2, -1, 0, -1],
+    MelodyCell('lofi_a1', onsets: [0, 2, 4, 6], steps: [1, -1, 0, -2],
         lengths: [1.8, 1.6, 1.8, 1.6], resolve: true),
+    MelodyCell('lofi_q2', onsets: [0, 1.5, 3, 4.5, 6], steps: [1, 1, 0, -1, -1],
+        lengths: [1.2, 1.4, 1.2, 1.4, 1.6]),
+    MelodyCell('lofi_a2', onsets: [0, 2, 4, 6], steps: [0, 1, -1, -1],
+        lengths: [1.8, 1.4, 1.8, 2], resolve: true),
   ],
   'rnb': [
     MelodyCell('rnb_q1', onsets: [0, 0.75, 1.5, 3, 4, 5.5, 7],
-        steps: [0, 1, 1, -1, 0, 2, -1], lengths: [0.7, 0.7, 1.2, 0.9, 1.2, 0.7, 0.9]),
-    MelodyCell('rnb_a1', onsets: [0, 0.75, 2, 3.5, 5, 6.5], steps: [2, 0, -1, 1, 0, -1],
+        steps: [0, 1, 1, -1, 0, 2, -1],
+        lengths: [0.7, 0.7, 1.2, 0.9, 1.2, 0.7, 0.9]),
+    MelodyCell('rnb_a1', onsets: [0, 0.75, 2, 3.5, 5, 6.5],
+        steps: [-1, 0, 1, 0, -1, -2],
         lengths: [0.7, 1.2, 0.9, 1.2, 0.9, 1.2], resolve: true),
+    MelodyCell('rnb_q2', onsets: [0, 1.5, 3, 4.5, 6, 7], steps: [1, 0, 2, 0, -1, 1],
+        lengths: [1.2, 1.2, 1, 1, 0.7, 1]),
+    MelodyCell('rnb_a2', onsets: [0, 2, 3.5, 5, 6.5], steps: [1, -1, 0, -1, -3],
+        lengths: [1.4, 1.2, 1.2, 1.2, 1.5], resolve: true),
   ],
   'folk': [
     MelodyCell('folk_q1', onsets: [0, 1, 2, 3, 4, 5, 6, 7],
-        steps: [0, 1, 1, 0, 1, 0, -1, 0], lengths: [0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 1.2]),
+        steps: [0, 1, 1, 0, 1, 0, -1, 0],
+        lengths: [0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 1.2]),
     MelodyCell('folk_a1', onsets: [0, 1, 2, 3, 4, 6, 7], steps: [1, 1, 0, -1, 0, 1, -2],
         lengths: [0.9, 0.9, 0.9, 0.9, 1.4, 0.9, 1.2], resolve: true),
+    MelodyCell('folk_q2', onsets: [0, 1, 2, 4, 5, 6], steps: [2, 1, 0, 1, 0, -1],
+        lengths: [0.9, 0.9, 1.4, 0.9, 0.9, 1.4]),
+    MelodyCell('folk_a2', onsets: [0, 2, 3, 4, 6], steps: [1, 0, -1, 0, -2],
+        lengths: [1.4, 1, 0.9, 1.4, 2], resolve: true),
   ],
   'cinematic': [
     MelodyCell('cine_q1', onsets: [0, 4], steps: [0, 2], lengths: [4, 4]),
-    MelodyCell('cine_a1', onsets: [0, 4], steps: [2, -1], lengths: [4, 4], resolve: true),
-    MelodyCell('cine_q2', onsets: [0, 4], steps: [2, 2], lengths: [4, 4]),
+    MelodyCell('cine_a1', onsets: [0, 4], steps: [-1, -1], lengths: [4, 4],
+        resolve: true),
+    MelodyCell('cine_q2', onsets: [0, 3, 4], steps: [2, 0, 1], lengths: [3, 1, 4]),
+    MelodyCell('cine_a2', onsets: [0, 4, 6], steps: [1, -1, -2],
+        lengths: [4, 1.5, 2], resolve: true),
   ],
   'latin': [
     MelodyCell('latin_q1', onsets: [0, 1, 1.5, 3, 4, 5, 5.5, 7],
-        steps: [0, 1, 0, 2, 0, 1, 0, -1], lengths: [0.9, 0.45, 0.9, 0.9, 0.9, 0.45, 0.9, 0.9]),
-    MelodyCell('latin_a1', onsets: [0, 1, 1.5, 3, 4, 6], steps: [2, 0, -1, 0, 1, -1],
+        steps: [0, 1, 0, 2, 0, 1, 0, -1],
+        lengths: [0.9, 0.45, 0.9, 0.9, 0.9, 0.45, 0.9, 0.9]),
+    MelodyCell('latin_a1', onsets: [0, 1, 1.5, 3, 4, 6], steps: [-1, 0, 1, 0, -1, -2],
         lengths: [0.9, 0.45, 1.4, 0.9, 0.9, 1.2], resolve: true),
+    MelodyCell('latin_q2', onsets: [0, 1, 2, 3, 5, 6, 7], steps: [2, 1, 0, 1, 0, 1, 0],
+        lengths: [0.9, 0.9, 0.9, 1.4, 0.9, 0.9, 1]),
+    MelodyCell('latin_a2', onsets: [0, 1, 3, 4, 6, 7], steps: [-1, 0, -1, 0, -2, -3],
+        lengths: [0.9, 1.4, 0.9, 1.4, 0.9, 1.2], resolve: true),
   ],
   'funk': [
-    MelodyCell('funk_q1', onsets: [0, 0.75, 1.5, 3, 4, 4.75, 6], steps: [0, 1, 0, 2, 0, -1, 0],
+    MelodyCell('funk_q1', onsets: [0, 0.75, 1.5, 3, 4, 4.75, 6],
+        steps: [0, 1, 0, 2, 0, -1, 0],
         lengths: [0.7, 0.45, 0.9, 0.9, 0.7, 0.45, 1.2]),
-    MelodyCell('funk_a1', onsets: [0, 0.75, 2, 3, 4.5, 6], steps: [2, -1, 0, 1, 0, -2],
+    MelodyCell('funk_a1', onsets: [0, 0.75, 2, 3, 4.5, 6], steps: [-1, 0, 1, 0, -1, -2],
         lengths: [0.7, 0.45, 0.9, 0.9, 0.9, 1.2], resolve: true),
+    MelodyCell('funk_q2', onsets: [0, 0.5, 1.5, 3, 4.5, 5.5, 7],
+        steps: [1, 1, 0, 2, 1, 0, -1],
+        lengths: [0.5, 0.9, 1.2, 1, 0.9, 0.9, 1]),
+    MelodyCell('funk_a2', onsets: [0, 1, 2.5, 4, 6], steps: [-1, 0, -1, 1, -3],
+        lengths: [0.9, 1.2, 1.2, 1.4, 1.6], resolve: true),
   ],
   'synthwave': [
-    MelodyCell('synth_q1', onsets: [0, 1, 2, 3, 4, 5, 6, 7], steps: [0, 1, 2, 3, 2, 1, 0, -1],
+    MelodyCell('synth_q1', onsets: [0, 1, 2, 3, 4, 5, 6, 7],
+        steps: [0, 1, 2, 3, 2, 1, 0, -1],
         lengths: [0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9]),
-    MelodyCell('synth_a1', onsets: [0, 2, 4, 6], steps: [3, 1, 0, -1],
+    MelodyCell('synth_a1', onsets: [0, 2, 4, 6], steps: [1, 0, -1, -2],
         lengths: [1.8, 1.8, 1.8, 1.8], resolve: true),
+    MelodyCell('synth_q2', onsets: [0, 1, 2, 4, 5, 6, 7], steps: [2, 1, 0, 1, 0, -1, -2],
+        lengths: [0.9, 0.9, 1.4, 0.9, 0.9, 0.9, 1]),
+    MelodyCell('synth_a2', onsets: [0, 2, 4, 6], steps: [-1, 0, 1, -3],
+        lengths: [1.8, 1.8, 1.4, 2], resolve: true),
   ],
 };
 
 const List<MelodyCell> _genericCells = [
-  MelodyCell('generic_q', onsets: [0, 1, 2, 4, 5, 6], steps: [0, 1, 1, -1, 0, -1],
+  MelodyCell('generic_q1', onsets: [0, 1, 2, 4, 5, 6], steps: [0, 1, 1, -1, 0, -1],
       lengths: [1, 0.9, 1.4, 1, 0.9, 1.4]),
-  MelodyCell('generic_a', onsets: [0, 1, 2, 4, 6], steps: [1, 1, 0, -1, -2],
+  MelodyCell('generic_a1', onsets: [0, 1, 2, 4, 6], steps: [1, 1, 0, -1, -2],
       lengths: [1, 0.9, 1.4, 1.4, 1.2], resolve: true),
+  MelodyCell('generic_q2', onsets: [0, 1.5, 3, 4.5, 6], steps: [2, 1, 0, -1, -1],
+      lengths: [1.2, 1.2, 1.4, 1.2, 1.4]),
+  MelodyCell('generic_a2', onsets: [0, 2, 4, 6], steps: [1, -1, 0, -2],
+      lengths: [1.6, 1.6, 1.6, 1.6], resolve: true),
 ];
 
 List<MelodyCell> _cellsFor(CompositionPlan plan) =>
@@ -138,59 +201,124 @@ List<GeneratedNote> generateMelody(PlannedSection section, CompositionPlan plan,
   final scale = scalePitchClasses(tonicPc, plan.key.triadBasis);
 
   final cells = _cellsFor(plan);
-  // Phrase 0 = question, phrase 1 = answer, phrase 2 = question (variant
-  // lifted), phrase 3 = answer...; sequence lifts alternate +/- after the
-  // first pair for development.
-  for (var phrase = 0; phrase < (section.bars * 2).floor(); phrase++) {
-    final phraseBase = phrase * 2.0;
-    final chord = section.chords[(phraseBase ~/ 4).clamp(0, section.chords.length - 1).toInt()];
+  final questions = cells.where((c) => !c.resolve).toList();
+  final answers = cells.where((c) => c.resolve).toList();
+
+  // Register emphasis: hook/climax/drop sections sit higher (arrangement
+  // energy), and later phrases sequence the material ±2 scale degrees.
+  final sectionLift = switch (section.section.kind) {
+    'hook' || 'climax' || 'drop' => 2,
+    'bridge' => -1,
+    _ => 0,
+  };
+  final isSparseStyle = melodyStyle.density < 0.35;
+
+  MelodyCell? lastQuestion;
+  var degree = 0; // running scale-degree (cumulative walk)
+  var prevPitch = -1;
+  var prevPrevPitch = -1;
+
+  final phrases = (section.bars / 2).floor().clamp(1, 16);
+  for (var phrase = 0; phrase < phrases; phrase++) {
+    // Cada celda ocupa 2 compases (8 beats): la frase AVANZA 8 beats.
+    // (El generador original avanzaba 2 beats y comprimía/solapaba todas
+    // las frases en el primer compás y medio de la sección.)
+    final phraseBase = phrase * 8.0;
+    final chord =
+        section.chords[(phrase * 2).clamp(0, section.chords.length - 1)];
+    final nextChord =
+        section.chords[(phrase * 2 + 1).clamp(0, section.chords.length - 1)];
     final isAnswer = phrase.isOdd;
-    final cell = isAnswer && cells.length > 1
-        ? cells[1 % cells.length]
-        : cells[0 % cells.length];
+
+    // Pick a cell: variety for questions (never the same twice running);
+    // answers alternate their own pool.
+    final cell = isAnswer
+        ? (answers.isNotEmpty
+            ? answers[rng.nextInt(answers.length)]
+            : questions.first)
+        : () {
+            var pick = questions[rng.nextInt(questions.length)];
+            var guard = 0;
+            while (identical(pick, lastQuestion) &&
+                questions.length > 1 &&
+                guard++ < 4) {
+              pick = questions[rng.nextInt(questions.length)];
+            }
+            return pick;
+          }();
+    if (!isAnswer) lastQuestion = cell;
+
     final sequenceLift = switch (phrase) {
       0 || 1 => 0,
       2 || 3 => rng.chance(0.5) ? 2 : -2,
       _ => rng.pick(const [0, 2, -2]),
     };
+    final lift = sectionLift + sequenceLift;
 
-    final take = melodyStyle.density < 0.35
-        ? (cell.onsets.length * 0.7).floor().clamp(2, cell.onsets.length)
-        : cell.onsets.length;
+    var take = cell.onsets.length;
+    if (isSparseStyle && rng.chance(0.5)) {
+      take = (take * 0.7).floor().clamp(2, cell.onsets.length);
+    }
+    // Rhythmic variation: occasionally drop one non-first onset so phrases
+    // breathe differently instead of looping identical rhythms.
+    final dropIndex =
+        (!isSparseStyle && take > 3 && rng.chance(0.3)) ? 1 + rng.nextInt(take - 1) : -1;
 
+    // The walk drifts back toward the center so long sections stay singable.
+    if (degree.abs() > 4) degree = degree ~/ 2;
+
+    var written = 0;
     for (var i = 0; i < take; i++) {
+      if (i == dropIndex) continue;
       final onset = phraseBase + cell.onsets[i];
       final strongBeat = (cell.onsets[i] % 1.0) == 0;
-      final isPhraseEnd = i == take - 1;
+      final isPhraseEnd = written == take - 1 - (dropIndex >= 0 ? 1 : 0);
 
-      // Degree walk within the cell.
-      final targetDegree = cell.lift + sequenceLift;
-      var pitch = _pitchForDegree(plan.key, cell.steps[i] + targetDegree,
-          melodyStyle.lowMidi, melodyStyle.highMidi);
-      // First note of the phrase and strong beats anchor to chord tones.
+      degree += cell.steps[i.clamp(0, cell.steps.length - 1)];
+      var pitch =
+          _pitchForDegree(plan.key, degree + lift + cell.lift, melodyStyle.lowMidi,
+              melodyStyle.highMidi);
+
+      // First note of the phrase and strong beats anchor to chord tones,
+      // but only when the snap is small: forcing a far tone flattens the
+      // contour into repeated notes.
       if ((i == 0 || strongBeat) && !chord.containsPitch(pitch)) {
-        pitch = _nearestChordTone(pitch, chord, scale);
+        final snapped = _nearestChordTone(pitch, chord, scale);
+        if ((snapped - pitch).abs() <= 2) pitch = snapped;
       }
       if (!scale.contains(pitchClass(pitch))) {
         pitch = snapPitchToScale(pitch, tonicPc, plan.key.triadBasis);
       }
-
-      // Resolving phrases land their last note on the chord root or third.
+      // Repeated-pitch guard: when the movement intended motion but the
+      // snapping collapsed onto the previous note, step along the scale.
+      if (pitch == prevPitch &&
+          cell.steps[i.clamp(0, cell.steps.length - 1)] != 0) {
+        pitch = _scaleNeighbor(pitch, plan.key, up: rng.chance(0.6));
+      }
+      // Resolving phrases land their last note on the NEXT chord's root or
+      // third (real harmonic resolution into the following bar).
       if (isPhraseEnd && cell.resolve) {
-        final rootPitch = _nearestChordTone(pitch, chord, scale);
-        pitch = rootPitch;
+        final target = _nearestChordTone(pitch, nextChord, scale);
+        if (target != prevPitch) pitch = target;
+      }
+      // Never three identical notes in a row: a third repeat always steps
+      // along the scale (intentional repeats stay at most two).
+      if (pitch == prevPitch && prevPitch == prevPrevPitch) {
+        pitch = _scaleNeighbor(pitch, plan.key, up: rng.chance(0.6));
       }
 
       final nextOnset = i + 1 < take
           ? phraseBase + cell.onsets[i + 1]
-          : phraseBase + 2.0;
+          : phraseBase + 8.0; // fin de la frase de 2 compases
       var length = cell.lengths[i.clamp(0, cell.lengths.length - 1)];
       // Phrase ends breathe; answers end longer (call/response shape).
       if (isPhraseEnd) length = isAnswer ? 1.6 : 1.1;
       final safeLength = (nextOnset - onset - 0.02).clamp(0.15, length);
 
-      final velocity = (0.72 + (phrase == 0 ? 0.05 : 0) + rng.jitter(0.05))
-          .clamp(0.45, 0.95);
+      final velocity =
+          (0.62 + 0.22 * section.intensity + (phrase == 0 ? 0.05 : 0) +
+                  rng.jitter(0.05))
+              .clamp(0.45, 0.95);
 
       notes.add(GeneratedNote(
         pitch: pitch,
@@ -198,6 +326,9 @@ List<GeneratedNote> generateMelody(PlannedSection section, CompositionPlan plan,
         lengthBeats: safeLength,
         velocity: velocity,
       ));
+      prevPrevPitch = prevPitch;
+      prevPitch = pitch;
+      written++;
     }
   }
 
@@ -248,6 +379,18 @@ int _nearestChordTone(int pitch, Chord chord, Set<int> scale) {
     }
   }
   return best;
+}
+
+/// Nearest in-scale pitch ±1–2 semitones (used to break repeated notes).
+int _scaleNeighbor(int pitch, Key key, {required bool up}) {
+  for (var d = 1; d <= 2; d++) {
+    final candidate = up ? pitch + d : pitch - d;
+    if (scalePitchClasses(key.tonicPc, key.triadBasis)
+        .contains(pitchClass(candidate))) {
+      return candidate;
+    }
+  }
+  return pitch;
 }
 
 List<GeneratedNote> _dedupeSort(List<GeneratedNote> notes) {

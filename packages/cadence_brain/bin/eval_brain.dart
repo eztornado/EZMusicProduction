@@ -21,6 +21,43 @@ const prompts = [
   'algo alegre y brillante ',
 ];
 
+/// Catálogo real instalado (presets EZSynth + programas EZOrchestra) para
+/// que el informe muestre el casting POR ESTILO y no los fallbacks GM.
+const ezsynthPresets = [
+  'Bass · Sub Zero', 'Bass · Acid Line', 'Bass · Growl', 'Bass · Rubber',
+  'Bass · FM Punch', 'Bass · Wavetable', 'Bass · Reese', 'Bass · Pluck',
+  'Bass · 808 Long',
+  'Lead · Neon', 'Lead · Screamer', 'Lead · Detune', 'Lead · FM Glass',
+  'Lead · Ribbon', 'Lead · Sync Cut', 'Lead · Square Solo', 'Lead · MPE Flute',
+  'Pad · Aurora', 'Pad · Warm Analog', 'Pad · Glass', 'Pad · Choir',
+  'Pad · Dark Matter', 'Pad · Cinematic', 'Pad · Shimmer',
+  'Keys · Electric', 'Keys · Bell', 'Keys · Organ', 'Keys · Clav',
+  'Keys · Wurli',
+  'Pluck · Crystal', 'Pluck · Digital', 'Pluck · Nylon',
+  'Arp · Pulse', 'Arp · Trance Gate', 'Arp · 16th Pluck',
+  'Texture · Riser', 'Texture · Noise Bed', 'Texture · Drone',
+  'Texture · Granular Cloud',
+  'Brass · Analog', 'Strings · Machine', 'Horn · Warm',
+];
+
+const ezorqPrograms = [
+  'violin', 'viola', 'cello', 'basses', 'strings', 'flute', 'oboe',
+  'clarinet', 'bassoon', 'horn', 'trumpet', 'trombone', 'tuba', 'sax',
+  'piccolo', 'pizzicato', 'tremolo',
+];
+
+ProjectState _project() => ProjectState.fromContextJson({
+      'has_material': false,
+      'tracks': const [],
+      'available_instruments': {
+        'ezsynth_presets': ezsynthPresets,
+        'ezinst_programs': const [],
+        'ezorq_programs': ezorqPrograms,
+        'ezdrums_kits': const [],
+        'vst_instruments': const [],
+      },
+    });
+
 void main(List<String> args) {
   final onlyStyle = args.contains('--style') ? args[args.indexOf('--style') + 1] : null;
   final brain = const MusicBrain();
@@ -32,7 +69,7 @@ void main(List<String> args) {
   for (final style in styles) {
     for (var p = 0; p < prompts.length; p++) {
       final prompt = '${prompts[p]}${style.aliases.first}';
-      final result = brain.compose(prompt, ProjectState.empty(),
+      final result = brain.compose(prompt, _project(),
           options: CompositionOptions(seed: 1000 + p, forceStyleId: style.id));
       final errors = result.plan.validate();
       failures += errors.length;
@@ -91,6 +128,9 @@ void main(List<String> args) {
         'inScale': melodicNotes == 0 ? 1.0 : inScale / melodicNotes,
         'drumMap': drumNotes == 0 ? 1.0 : drumOk / drumNotes,
         'spanBeats': result.plan.endBeat,
+        'instruments': result.plan.tracks
+            .map((t) => '${t.role}=${t.instrument}')
+            .join(', '),
       });
     }
   }
@@ -102,14 +142,15 @@ void main(List<String> args) {
   buf.writeln('Generado: ${DateTime.now().toIso8601String()} · seed base 1000 · '
       '${rows.length} generaciones (${styles.length} estilos × ${prompts.length} prompts)');
   buf.writeln();
-  buf.writeln('| estilo | prompt | tracks | notas | compases | bpm | tonalidad | errores | tonos acorde | en escala | drum map |');
-  buf.writeln('|---|---|---:|---:|---:|---:|---|---:|---:|---:|---:|');
+  buf.writeln('| estilo | prompt | tracks | notas | compases | bpm | tonalidad | errores | tonos acorde | en escala | drum map | instrumentos (rol=sonido) |');
+  buf.writeln('|---|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---|');
   for (final row in rows) {
     buf.writeln('| ${row['style']} | ${row['prompt']} | ${row['tracks']} | ${row['notes']} | '
         '${row['bars']} | ${row['bpm']} | ${row['key']} | ${row['errors']} | '
         '${((row['chordTones'] as double) * 100).toStringAsFixed(1)}% | '
         '${((row['inScale'] as double) * 100).toStringAsFixed(1)}% | '
-        '${((row['drumMap'] as double) * 100).toStringAsFixed(1)}% |');
+        '${((row['drumMap'] as double) * 100).toStringAsFixed(1)}% | '
+        '${row['instruments']} |');
   }
   buf.writeln();
   final totalNotes = rows.fold<int>(0, (sum, r) => sum + (r['notes'] as int));

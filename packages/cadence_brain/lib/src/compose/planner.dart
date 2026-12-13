@@ -22,6 +22,8 @@ class CompositionOptions {
     this.forceFormId,
     this.forceProgressionRoman,
     this.forceTempo,
+    this.forceKey,
+    this.forceBars,
     this.preferMinor,
     this.densityBias = 0,
     this.allowedStyles,
@@ -36,6 +38,13 @@ class CompositionOptions {
   final String? forceFormId;
   final String? forceProgressionRoman;
   final double? forceTempo;
+
+  /// Tonalidad a forzar (petición explícita del usuario vía el agente).
+  final Key? forceKey;
+
+  /// Compases totales a procurar (petición explícita vía el agente).
+  final int? forceBars;
+
   final bool? preferMinor;
 
   /// -1 sparse … +1 dense; later set by learned preferences.
@@ -159,7 +168,8 @@ CompositionPlan planComposition(
   final tempo = _decideTempo(intent, project, style, options);
 
   // ---- form ------------------------------------------------------------
-  final barsTarget = intent.barsHint ??
+  final barsTarget = options.forceBars ??
+      intent.barsHint ??
       (project.hasMaterial
           ? ((project.lastMaterialBeat / 4).ceil() * 2)
           : 0);
@@ -227,8 +237,9 @@ Key _decideKey(
   CompositionOptions options,
   Rng rng,
 ) {
-  // 1. Explicit in the prompt wins.
+  // 1. Explicit in the prompt wins, then structured overrides.
   if (intent.keyHint != null) return intent.keyHint!;
+  if (options.forceKey != null) return options.forceKey!;
   // 2. The project key is kept when material exists.
   if (project.key != null && project.hasMaterial) return project.key!;
   // 2b. A retrieved corpus entry sets the key for fresh compositions.
@@ -369,6 +380,15 @@ Map<InstrumentRole, ResolvedInstrument> _castInstruments(
     final resolved = pickInstrument(project.catalog, role, styleId: style.id,
         preferredGmProgram: style.fallbackGm[role]);
     if (resolved != null) casting[role] = resolved;
+  }
+  // Explicit instrument requests override the style default for their role
+  // ("con piano y flauta" must land on real sounds, not be ignored).
+  for (final name in intent.requestedInstruments) {
+    final resolved = resolveRequestedInstrument(project.catalog, name);
+    if (resolved == null) continue;
+    final role = resolved.profile.role;
+    if (role == InstrumentRole.other || role == InstrumentRole.drums) continue;
+    casting[role] = resolved;
   }
   return casting;
 }
