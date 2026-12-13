@@ -263,19 +263,6 @@
   "aiFailed": "生成できませんでした: {error}",
   "aiBusy": "生成がすでに実行中です",
   "aiApplied": "生成したクリップを適用しました",
-  "arrangerToolbarButton": "アレンジ",
-  "arrangerToolbarTooltip": "AIで複数トラックのアレンジを作成",
-  "arrangerTitle": "AI アレンジャー",
-  "arrangerSubtitle": "外部モデルで複数トラックを同時に作曲",
-  "arrangerBrief": "何を作りますか？",
-  "arrangerBriefHint": "例：16小節のオーガニックハウス。グルーヴのあるドラム、動くベース、温かいパッド、シンプルなリード",
-  "arrangerPrivacyHint": "送信されるのは要約されたコンテキスト（トラック、コード、MIDIの抜粋）のみです。音声はこのコンピューターから出ません。",
-  "arrangerBars": "小節",
-  "arrangerBarsCustom": "その他",
-  "arrangerBarsRange": "1〜64",
-  "arrangerBarsInvalid": "1〜64の数値を入力してください。",
-  "arrangerStartBeginning": "プロジェクトの先頭から",
-  "arrangerStartAtBar": "{bar}小節から",
   "@arrangerStartAtBar": {
     "placeholders": {
       "bar": {
@@ -283,20 +270,7 @@
       }
     }
   },
-  "arrangerNoKey": "AI設定でAPIキーを設定するか、ローカルサーバーを使用してください。",
-  "arrangerSettings": "AI設定",
-  "arrangerThinking": "モデルが作曲しています…",
-  "arrangerAnalyzing": "ブリーフを分析し、スタイルを調査しています…",
-  "arrangerThinkingHint": "ブリーフの分析とアレンジには数分かかることがあります。適用するまでプロジェクトは変更されません。",
-  "arrangerRefining": "提案を改善しています…",
-  "arrangerCancelRequest": "リクエストをキャンセル",
-  "arrangerCancelling": "キャンセル中…",
-  "arrangerClose": "閉じる",
-  "arrangerGenerate": "アレンジを作成",
   "arrangerCancel": "キャンセル",
-  "arrangerDiscard": "破棄",
-  "arrangerApply": "アレンジを適用",
-  "arrangerApplyFailed": "適用できませんでした：{error}",
   "@arrangerApplyFailed": {
     "placeholders": {
       "error": {
@@ -304,7 +278,6 @@
       }
     }
   },
-  "arrangerGenerationFailed": "生成できませんでした：{error}",
   "@arrangerGenerationFailed": {
     "placeholders": {
       "error": {
@@ -312,8 +285,6 @@
       }
     }
   },
-  "arrangerProposal": "提案",
-  "arrangerSummary": "新規 {newTracks} · 再利用 {reusedTracks} · {clips} クリップ · {notes} ノート",
   "@arrangerSummary": {
     "placeholders": {
       "newTracks": {
@@ -330,15 +301,6 @@
       }
     }
   },
-  "arrangerPreviewHint": "適用すると元に戻す操作は1回分になります。",
-  "arrangerRefineHint": "改善点（任意）",
-  "arrangerRefineDefault": "グルーヴ、声部進行、セクションの対比を改善してください。",
-  "arrangerRefine": "改善",
-  "arrangerRoleTrack": "トラック",
-  "arrangerInstrumentDefault": "プロジェクトの音源",
-  "arrangerExistingTrack": "既存",
-  "arrangerNewTrack": "新規",
-  "arrangerTrackStats": "{clips} クリップ · {notes} ノート",
   "@arrangerTrackStats": {
     "placeholders": {
       "clips": {
@@ -572,28 +534,12 @@
   "performanceGenericController": "汎用コントローラー",
   "performanceMiniLab": "MiniLab 3",
   "brainDialogTitle": "Studio Brain（ローカルAI）",
-  "brainLocalBadge": "LLMなし・オフライン",
-  "brainTaskCompose": "ゼロから作曲",
-  "brainTaskExtend": "拡張",
-  "brainTaskComplement": "補完",
-  "brainTaskFix": "修正",
-  "brainPromptHint": "やりたいことを書いてください：\"ダークなトラップ\"、\"明るいポップ\"、\"壮大なサントラ\"など",
-  "brainStyleLabel": "スタイル：",
-  "brainStyleAuto": "自動（プロンプトから）",
-  "brainSeedLabel": "シード：",
-  "brainPrivacyNote": "100%ローカル・外部送信なし",
-  "brainReplacesTrack": "内容を置き換え",
-  "brainFeedbackQuestion": "このプランは役に立ちましたか？",
-  "brainFeedbackUpTooltip": "良い — これから学ぶ",
-  "brainFeedbackDownTooltip": "今ひとつ — この方向を避ける",
-  "brainFeedbackNote": "フィードバックは今後の生成に反映されます（ローカルファイル）",
-  "brainClose": "閉じる",
-  "brainApplyButton": "プロジェクトに適用",
-  "brainGenerateButton": "生成",
   "brainToolbarButton": "Brain",
   "brainToolbarTooltip": "Studio Brain：作曲・拡張・補完・修正 — LLMなしのローカルAI",
   "brainMusicVaeButton": "🎵 メロディ（MusicVAE）",
   "agentWelcome": "こんにちは！プロダクション・コパイロットです。作曲・拡張・補完・修正を依頼できます。プロジェクトとプラグインを把握しています。",
   "agentInputHint": "プロジェクトについて何でも依頼…",
-  "agentToolbarTooltip": "Studio Brain：プロジェクトのライブAIコパイロット"
+  "agentToolbarTooltip": "Studio Brain：プロジェクトのライブAIコパイロット",
+  "agentSettingsTooltip": "AI設定：エンドポイント・モデル・APIキー",
+  "agentNewChat": "新しい会話"
 }

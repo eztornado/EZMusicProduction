@@ -645,14 +645,288 @@ InstrumentProfile profileFromName(String name) {
   return _plainTokenProfiles['keys']!;
 }
 
-/// Chooses the best installed token for a role/style, preferring the app's
-/// built-in sounds. Returns `null` when nothing fits (caller decides fallback).
+/// Per-style sound casting: ordered preferences per role, resolved against
+/// the INSTALLED catalog. This is what makes a trap beat sound like trap and
+/// a folk tune sound like folk instead of everything sharing one synth.
+///
+/// Hint formats (first that resolves wins; otherwise role defaults run):
+///   `ezsynth:<keyword>` – first preset whose name contains `<keyword>`
+///   `ezorq:<keyword>`   – first EZOrchestra program containing `<keyword>`
+///   `gm:<program>`      – fixed General MIDI program
+///   `sub`               – the engine's internal 808/sub bass
+/// The first hint that resolves wins; when none does, the role defaults run.
+const Map<String, Map<InstrumentRole, List<String>>> _styleSoundPrefs = {
+  'pop': {
+    InstrumentRole.bass: ['ezsynth:Rubber', 'ezsynth:Sub Zero'],
+    InstrumentRole.chords: ['ezsynth:Keys · Electric', 'ezsynth:Wurli'],
+    InstrumentRole.melody: ['ezsynth:Lead · Neon'],
+    InstrumentRole.pad: ['ezsynth:Warm Analog', 'ezsynth:Aurora'],
+    InstrumentRole.arp: ['ezsynth:Pluck · Crystal'],
+    InstrumentRole.texture: ['ezsynth:Noise Bed'],
+  },
+  'rock': {
+    InstrumentRole.bass: ['ezsynth:Growl', 'ezsynth:Rubber'],
+    InstrumentRole.melody: ['ezsynth:Screamer', 'ezsynth:Lead · Neon'],
+    InstrumentRole.texture: ['ezsynth:Noise Bed'],
+  },
+  'edm': {
+    InstrumentRole.bass: ['ezsynth:Wavetable', 'ezsynth:FM Punch'],
+    InstrumentRole.melody: ['ezsynth:Sync Cut', 'ezsynth:Detune'],
+    InstrumentRole.arp: ['ezsynth:Trance Gate', 'ezsynth:16th Pluck'],
+    InstrumentRole.pad: ['ezsynth:Evolving WT', 'ezsynth:Granular Air'],
+    InstrumentRole.texture: ['ezsynth:Riser'],
+  },
+  'trap': {
+    InstrumentRole.bass: ['sub', 'ezsynth:808 Long'],
+    InstrumentRole.chords: ['ezsynth:Keys · Bell', 'ezsynth:Keys · Electric'],
+    InstrumentRole.melody: ['ezsynth:Lead · Square Solo', 'ezsynth:Detune'],
+    InstrumentRole.arp: ['ezsynth:Pluck · Digital'],
+    InstrumentRole.pad: ['ezsynth:Dark Matter', 'ezsynth:Granular Air'],
+    InstrumentRole.texture: ['ezsynth:Granular Air'],
+  },
+  'hiphop': {
+    InstrumentRole.bass: ['sub', 'ezsynth:808 Long'],
+    InstrumentRole.chords: ['ezsynth:Keys · Bell', 'ezsynth:Wurli'],
+    InstrumentRole.melody: ['ezsynth:Lead · Square Solo', 'ezsynth:Detune'],
+    InstrumentRole.pad: ['ezsynth:Dark Matter'],
+  },
+  'reggaeton': {
+    InstrumentRole.bass: ['sub', 'ezsynth:Sub Zero'],
+    InstrumentRole.chords: ['ezsynth:Keys · Electric'],
+    InstrumentRole.melody: ['ezsynth:Lead · Neon'],
+    InstrumentRole.pad: ['ezsynth:Warm Analog'],
+  },
+  'lofi': {
+    InstrumentRole.bass: ['ezsynth:Rubber', 'ezsynth:Sub Zero Tape'],
+    InstrumentRole.chords: ['ezsynth:Wurli', 'ezsynth:Keys · Electric Tape'],
+    InstrumentRole.melody: ['ezsynth:FM Glass', 'ezsynth:Neon Tape'],
+    InstrumentRole.pad: ['ezsynth:Warm Analog', 'ezsynth:Granular Cloud'],
+    InstrumentRole.texture: ['ezsynth:Noise Bed'],
+  },
+  'rnb': {
+    InstrumentRole.bass: ['ezsynth:Rubber', 'ezsynth:FM Punch'],
+    InstrumentRole.chords: ['ezsynth:Wurli', 'ezsynth:Keys · Electric'],
+    InstrumentRole.melody: ['ezsynth:Ribbon', 'ezsynth:Lead · Neon'],
+    InstrumentRole.pad: ['ezsynth:Choir', 'ezsynth:Warm Analog'],
+    InstrumentRole.arp: ['ezsynth:Pluck · Grain'],
+  },
+  'folk': {
+    InstrumentRole.bass: ['ezsynth:Bass · Pluck', 'ezsynth:Rubber'],
+    InstrumentRole.melody: ['ezsynth:Lead · MPE Flute', 'ezsynth:Pluck · Nylon'],
+    InstrumentRole.pad: ['ezsynth:Granular Air'],
+  },
+  'cinematic': {
+    InstrumentRole.bass: ['ezorq:basses', 'gm:32'],
+    InstrumentRole.chords: ['ezorq:strings', 'ezorq:violin'],
+    InstrumentRole.melody: ['ezorq:violin', 'ezsynth:Lead · FM Glass'],
+    InstrumentRole.pad: ['ezsynth:Pad · Cinematic', 'ezsynth:Choir'],
+    InstrumentRole.strings: ['ezorq:strings', 'ezorq:cello'],
+    InstrumentRole.brass: ['ezorq:horn', 'ezorq:trumpet'],
+    InstrumentRole.woodwinds: ['ezorq:flute', 'ezorq:oboe'],
+    InstrumentRole.texture: ['ezsynth:Granular Cloud', 'ezsynth:Drone'],
+  },
+  'latin': {
+    InstrumentRole.bass: ['ezsynth:Sub Zero', 'ezsynth:Rubber'],
+    InstrumentRole.chords: ['ezsynth:Keys · Electric', 'gm:0'],
+    InstrumentRole.melody: ['ezsynth:Lead · Neon'],
+    InstrumentRole.brass: ['ezorq:trumpet', 'ezsynth:Brass · Analog'],
+    InstrumentRole.pad: ['ezsynth:Warm Analog'],
+  },
+  'funk': {
+    InstrumentRole.bass: ['ezsynth:Rubber', 'ezsynth:FM Punch'],
+    InstrumentRole.chords: ['ezsynth:Keys · Clav', 'ezsynth:Keys · Electric'],
+    InstrumentRole.melody: ['ezsynth:Ribbon', 'ezsynth:Screamer'],
+    InstrumentRole.brass: ['ezorq:trumpet', 'ezsynth:Horn · Warm'],
+  },
+  'synthwave': {
+    InstrumentRole.bass: ['ezsynth:FM Punch', 'ezsynth:Wavetable'],
+    InstrumentRole.melody: ['ezsynth:Detune', 'ezsynth:Lead · Neon'],
+    InstrumentRole.arp: ['ezsynth:Arp · Pulse', 'ezsynth:16th Pluck'],
+    InstrumentRole.pad: ['ezsynth:Aurora', 'ezsynth:Glass'],
+    InstrumentRole.texture: ['ezsynth:Riser'],
+  },
+};
+
+/// Resolves one style/role against the catalog using the preference table.
+ResolvedInstrument? _resolveSoundPrefs(
+  InstrumentCatalog catalog,
+  String styleId,
+  InstrumentRole role,
+) {
+  final hints = _styleSoundPrefs[styleId]?[role];
+  if (hints == null) return null;
+  for (final hint in hints) {
+    if (hint.startsWith('ezsynth:')) {
+      final keyword = hint.substring(8).toLowerCase();
+      for (final preset in catalog.ezsynthPresets) {
+        if (preset.toLowerCase().contains(keyword)) {
+          return ResolvedInstrument(
+            token: 'ezsynth:$preset',
+            profile: profileFromName(preset),
+            label: preset,
+          );
+        }
+      }
+    } else if (hint.startsWith('ezorq:')) {
+      final keyword = hint.substring(6).toLowerCase();
+      for (final program in catalog.ezorqPrograms) {
+        if (program.toLowerCase().contains(keyword)) {
+          final profile = ezorqProfile(program);
+          if (profile != null) {
+            return ResolvedInstrument(
+              token: 'ezorq:$program',
+              profile: profile,
+              label: program,
+            );
+          }
+        }
+      }
+    } else if (hint.startsWith('gm:')) {
+      final program = int.tryParse(hint.substring(3));
+      if (program != null) {
+        return ResolvedInstrument(
+          token: 'gm:$program',
+          profile: gmProfile(program),
+          label: gmProfile(program).display,
+        );
+      }
+    } else if (hint == 'sub') {
+      return const ResolvedInstrument(
+        token: 'sub',
+        profile: InstrumentProfile(
+            id: 'sub',
+            display: 'Sub bass',
+            role: InstrumentRole.bass,
+            lowMidi: 24,
+            highMidi: 48,
+            sweetLowMidi: 26,
+            sweetHighMidi: 40,
+            polyphonic: false,
+            freqLowHz: 28,
+            freqHighHz: 200,
+            gainDbBias: 0,
+            reverbWet: 0.02),
+        label: 'Sub bass',
+      );
+    }
+  }
+  return null;
+}
+
+/// Common Spanish → English instrument names so a request like "flauta" can
+/// resolve against catalogs and engine tokens that use English names.
+const Map<String, String> _instrumentNameSynonyms = {
+  'flauta': 'flute',
+  'flautas': 'flute',
+  'trompeta': 'trumpet',
+  'trompetas': 'trumpet',
+  'trombon': 'trombone',
+  'trombón': 'trombone',
+  'clarinete': 'clarinet',
+  'oboe': 'oboe',
+  'fagot': 'bassoon',
+  'sax': 'sax',
+  'saxofon': 'sax',
+  'saxofón': 'sax',
+  'violin': 'violin',
+  'violines': 'violin',
+  'viola': 'viola',
+  'cello': 'cello',
+  'chelo': 'cello',
+  'contrabajo': 'basses',
+  'arpa': 'harp',
+  'tuba': 'tuba',
+  'corneta': 'horn',
+  'corno': 'horn',
+  'piano': 'piano',
+  'guitarra': 'guitar',
+  'organo': 'organ',
+  'órgano': 'organ',
+  'campanas': 'bell',
+  'campana': 'bell',
+  'marimba': 'marimba',
+  'acordeon': 'accordion',
+  'acordeón': 'accordion',
+  'pads': 'pad',
+  'pad': 'pad',
+  'cuerdas': 'strings',
+  'metales': 'brass',
+  'vientos': 'woodwind',
+};
+
+/// Resolves a free-text instrument the user explicitly asked for
+/// ("con piano y flauta") into a concrete installed token. Order:
+/// EZSynth preset → EZOrchestra program → GM program → free engine token.
+/// Never returns a null profile: falls back to best-effort naming.
+ResolvedInstrument? resolveRequestedInstrument(
+  InstrumentCatalog catalog,
+  String name,
+) {
+  final query = name.toLowerCase().trim();
+  if (query.isEmpty) return null;
+  String resolvedQuery = query;
+  for (final entry in _instrumentNameSynonyms.entries) {
+    if (query.contains(entry.key)) {
+      resolvedQuery = entry.value;
+      break;
+    }
+  }
+  for (final preset in catalog.ezsynthPresets) {
+    if (preset.toLowerCase().contains(resolvedQuery) ||
+        preset.toLowerCase().contains(query)) {
+      return ResolvedInstrument(
+        token: 'ezsynth:$preset',
+        profile: profileFromName(preset),
+        label: preset,
+      );
+    }
+  }
+  for (final program in catalog.ezorqPrograms) {
+    if (program.toLowerCase().contains(resolvedQuery)) {
+      final profile = ezorqProfile(program);
+      if (profile != null) {
+        return ResolvedInstrument(
+          token: 'ezorq:$program',
+          profile: profile,
+          label: program,
+        );
+      }
+    }
+  }
+  for (var i = 0; i < catalog.gmPrograms.length; i++) {
+    final gmName = catalog.gmPrograms[i].toLowerCase();
+    if (gmName.contains(resolvedQuery) || gmName.contains(query)) {
+      return ResolvedInstrument(
+        token: 'gm:$i',
+        profile: gmProfile(i),
+        label: catalog.gmPrograms[i],
+      );
+    }
+  }
+  // Free name: the engine resolves short names ('flute', 'violin'…) and
+  // profileFromName gives a best-effort role for range/mix decisions.
+  return ResolvedInstrument(
+    token: resolvedQuery,
+    profile: profileFromName(resolvedQuery),
+    label: name,
+  );
+}
+
+/// Chooses the best installed token for a role/style. Order:
+/// 1. Style sound preferences ([_styleSoundPrefs]) — real per-style casting.
+/// 2. Role defaults (EZSynth category, EZOrchestra, GM fallback).
+///
+/// Returns `null` when nothing fits (caller decides fallback).
 ResolvedInstrument? pickInstrument(
   InstrumentCatalog catalog,
   InstrumentRole role, {
   String? styleId,
   int? preferredGmProgram,
 }) {
+  final viaStyle =
+      styleId == null ? null : _resolveSoundPrefs(catalog, styleId, role);
+  if (viaStyle != null) return viaStyle;
+
   switch (role) {
     case InstrumentRole.drums:
       return const ResolvedInstrument(

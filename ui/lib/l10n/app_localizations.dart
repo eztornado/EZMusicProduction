@@ -1615,239 +1615,11 @@ abstract class AppLocalizations {
   /// **'Clip generado aplicado'**
   String get aiApplied;
 
-  /// No description provided for @arrangerToolbarButton.
-  ///
-  /// In es, this message translates to:
-  /// **'Arreglo'**
-  String get arrangerToolbarButton;
-
-  /// No description provided for @arrangerToolbarTooltip.
-  ///
-  /// In es, this message translates to:
-  /// **'Crear un arreglo de varias pistas con IA'**
-  String get arrangerToolbarTooltip;
-
-  /// No description provided for @arrangerTitle.
-  ///
-  /// In es, this message translates to:
-  /// **'Arreglista IA'**
-  String get arrangerTitle;
-
-  /// No description provided for @arrangerSubtitle.
-  ///
-  /// In es, this message translates to:
-  /// **'Compón varias pistas a la vez con un modelo externo'**
-  String get arrangerSubtitle;
-
-  /// No description provided for @arrangerBrief.
-  ///
-  /// In es, this message translates to:
-  /// **'¿Qué quieres crear?'**
-  String get arrangerBrief;
-
-  /// No description provided for @arrangerBriefHint.
-  ///
-  /// In es, this message translates to:
-  /// **'p. ej. house orgánico de 16 compases: batería con groove, bajo con movimiento, pads cálidos y un lead sencillo'**
-  String get arrangerBriefHint;
-
-  /// No description provided for @arrangerPrivacyHint.
-  ///
-  /// In es, this message translates to:
-  /// **'Solo se envía el contexto resumido (pistas, acordes y fragmentos MIDI) al servidor que configures; el audio no sale del equipo.'**
-  String get arrangerPrivacyHint;
-
-  /// No description provided for @arrangerBars.
-  ///
-  /// In es, this message translates to:
-  /// **'Compases'**
-  String get arrangerBars;
-
-  /// No description provided for @arrangerBarsCustom.
-  ///
-  /// In es, this message translates to:
-  /// **'Otro'**
-  String get arrangerBarsCustom;
-
-  /// No description provided for @arrangerBarsRange.
-  ///
-  /// In es, this message translates to:
-  /// **'1–64'**
-  String get arrangerBarsRange;
-
-  /// No description provided for @arrangerBarsInvalid.
-  ///
-  /// In es, this message translates to:
-  /// **'Introduce un número entre 1 y 64.'**
-  String get arrangerBarsInvalid;
-
-  /// No description provided for @arrangerStartBeginning.
-  ///
-  /// In es, this message translates to:
-  /// **'Desde el inicio del proyecto'**
-  String get arrangerStartBeginning;
-
-  /// No description provided for @arrangerStartAtBar.
-  ///
-  /// In es, this message translates to:
-  /// **'Desde el compás {bar}'**
-  String arrangerStartAtBar(int bar);
-
-  /// No description provided for @arrangerNoKey.
-  ///
-  /// In es, this message translates to:
-  /// **'Configura una clave de API en Ajustes de IA, o usa un servidor local.'**
-  String get arrangerNoKey;
-
-  /// No description provided for @arrangerSettings.
-  ///
-  /// In es, this message translates to:
-  /// **'Ajustes de IA'**
-  String get arrangerSettings;
-
-  /// No description provided for @arrangerThinking.
-  ///
-  /// In es, this message translates to:
-  /// **'El modelo está componiendo…'**
-  String get arrangerThinking;
-
-  /// No description provided for @arrangerAnalyzing.
-  ///
-  /// In es, this message translates to:
-  /// **'Analizando el brief e investigando el estilo…'**
-  String get arrangerAnalyzing;
-
-  /// No description provided for @arrangerThinkingHint.
-  ///
-  /// In es, this message translates to:
-  /// **'El análisis del brief y el arreglo pueden tardar varios minutos. El proyecto no cambia hasta que apliques.'**
-  String get arrangerThinkingHint;
-
-  /// No description provided for @arrangerRefining.
-  ///
-  /// In es, this message translates to:
-  /// **'Refinando la propuesta…'**
-  String get arrangerRefining;
-
-  /// No description provided for @arrangerCancelRequest.
-  ///
-  /// In es, this message translates to:
-  /// **'Cancelar petición'**
-  String get arrangerCancelRequest;
-
-  /// No description provided for @arrangerCancelling.
-  ///
-  /// In es, this message translates to:
-  /// **'Cancelando…'**
-  String get arrangerCancelling;
-
-  /// No description provided for @arrangerClose.
-  ///
-  /// In es, this message translates to:
-  /// **'Cerrar'**
-  String get arrangerClose;
-
-  /// No description provided for @arrangerGenerate.
-  ///
-  /// In es, this message translates to:
-  /// **'Crear arreglo'**
-  String get arrangerGenerate;
-
   /// No description provided for @arrangerCancel.
   ///
   /// In es, this message translates to:
   /// **'Cancelar'**
   String get arrangerCancel;
-
-  /// No description provided for @arrangerDiscard.
-  ///
-  /// In es, this message translates to:
-  /// **'Descartar'**
-  String get arrangerDiscard;
-
-  /// No description provided for @arrangerApply.
-  ///
-  /// In es, this message translates to:
-  /// **'Aplicar arreglo'**
-  String get arrangerApply;
-
-  /// No description provided for @arrangerApplyFailed.
-  ///
-  /// In es, this message translates to:
-  /// **'No se pudo aplicar: {error}'**
-  String arrangerApplyFailed(String error);
-
-  /// No description provided for @arrangerGenerationFailed.
-  ///
-  /// In es, this message translates to:
-  /// **'No se pudo generar: {error}'**
-  String arrangerGenerationFailed(String error);
-
-  /// No description provided for @arrangerProposal.
-  ///
-  /// In es, this message translates to:
-  /// **'Propuesta'**
-  String get arrangerProposal;
-
-  /// No description provided for @arrangerSummary.
-  ///
-  /// In es, this message translates to:
-  /// **'{newTracks} nuevas · {reusedTracks} reutilizadas · {clips} clips · {notes} notas'**
-  String arrangerSummary(int newTracks, int reusedTracks, int clips, int notes);
-
-  /// No description provided for @arrangerPreviewHint.
-  ///
-  /// In es, this message translates to:
-  /// **'Al aplicarla se crea una sola entrada de deshacer.'**
-  String get arrangerPreviewHint;
-
-  /// No description provided for @arrangerRefineHint.
-  ///
-  /// In es, this message translates to:
-  /// **'Qué mejorar (opcional)'**
-  String get arrangerRefineHint;
-
-  /// No description provided for @arrangerRefineDefault.
-  ///
-  /// In es, this message translates to:
-  /// **'Mejora el groove, la conducción de voces y el contraste entre secciones.'**
-  String get arrangerRefineDefault;
-
-  /// No description provided for @arrangerRefine.
-  ///
-  /// In es, this message translates to:
-  /// **'Refinar'**
-  String get arrangerRefine;
-
-  /// No description provided for @arrangerRoleTrack.
-  ///
-  /// In es, this message translates to:
-  /// **'pista'**
-  String get arrangerRoleTrack;
-
-  /// No description provided for @arrangerInstrumentDefault.
-  ///
-  /// In es, this message translates to:
-  /// **'instrumento del proyecto'**
-  String get arrangerInstrumentDefault;
-
-  /// No description provided for @arrangerExistingTrack.
-  ///
-  /// In es, this message translates to:
-  /// **'Existente'**
-  String get arrangerExistingTrack;
-
-  /// No description provided for @arrangerNewTrack.
-  ///
-  /// In es, this message translates to:
-  /// **'Nueva'**
-  String get arrangerNewTrack;
-
-  /// No description provided for @arrangerTrackStats.
-  ///
-  /// In es, this message translates to:
-  /// **'{clips} clips · {notes} notas'**
-  String arrangerTrackStats(int clips, int notes);
 
   /// No description provided for @arrangerSettingsTitle.
   ///
@@ -2935,114 +2707,6 @@ abstract class AppLocalizations {
   /// **'Studio Brain (IA local)'**
   String get brainDialogTitle;
 
-  /// No description provided for @brainLocalBadge.
-  ///
-  /// In es, this message translates to:
-  /// **'Sin LLM · offline'**
-  String get brainLocalBadge;
-
-  /// No description provided for @brainTaskCompose.
-  ///
-  /// In es, this message translates to:
-  /// **'Componer desde cero'**
-  String get brainTaskCompose;
-
-  /// No description provided for @brainTaskExtend.
-  ///
-  /// In es, this message translates to:
-  /// **'Ampliar'**
-  String get brainTaskExtend;
-
-  /// No description provided for @brainTaskComplement.
-  ///
-  /// In es, this message translates to:
-  /// **'Completar'**
-  String get brainTaskComplement;
-
-  /// No description provided for @brainTaskFix.
-  ///
-  /// In es, this message translates to:
-  /// **'Corregir'**
-  String get brainTaskFix;
-
-  /// No description provided for @brainPromptHint.
-  ///
-  /// In es, this message translates to:
-  /// **'Describe lo que quieres: \"trap oscuro con 808\", \"pop alegre para radio\", \"banda sonora épica\"…'**
-  String get brainPromptHint;
-
-  /// No description provided for @brainStyleLabel.
-  ///
-  /// In es, this message translates to:
-  /// **'Estilo:'**
-  String get brainStyleLabel;
-
-  /// No description provided for @brainStyleAuto.
-  ///
-  /// In es, this message translates to:
-  /// **'Auto (del prompt)'**
-  String get brainStyleAuto;
-
-  /// No description provided for @brainSeedLabel.
-  ///
-  /// In es, this message translates to:
-  /// **'Semilla:'**
-  String get brainSeedLabel;
-
-  /// No description provided for @brainPrivacyNote.
-  ///
-  /// In es, this message translates to:
-  /// **'100% local · nada sale de tu equipo'**
-  String get brainPrivacyNote;
-
-  /// No description provided for @brainReplacesTrack.
-  ///
-  /// In es, this message translates to:
-  /// **'reemplaza contenido'**
-  String get brainReplacesTrack;
-
-  /// No description provided for @brainFeedbackQuestion.
-  ///
-  /// In es, this message translates to:
-  /// **'¿Te sirvió el plan?'**
-  String get brainFeedbackQuestion;
-
-  /// No description provided for @brainFeedbackUpTooltip.
-  ///
-  /// In es, this message translates to:
-  /// **'Bien — aprender de esto'**
-  String get brainFeedbackUpTooltip;
-
-  /// No description provided for @brainFeedbackDownTooltip.
-  ///
-  /// In es, this message translates to:
-  /// **'No — evitar esta dirección'**
-  String get brainFeedbackDownTooltip;
-
-  /// No description provided for @brainFeedbackNote.
-  ///
-  /// In es, this message translates to:
-  /// **'tu feedback ajusta las generaciones futuras (fichero local)'**
-  String get brainFeedbackNote;
-
-  /// No description provided for @brainClose.
-  ///
-  /// In es, this message translates to:
-  /// **'Cerrar'**
-  String get brainClose;
-
-  /// No description provided for @brainApplyButton.
-  ///
-  /// In es, this message translates to:
-  /// **'Aplicar al proyecto'**
-  String get brainApplyButton;
-
-  /// No description provided for @brainGenerateButton.
-  ///
-  /// In es, this message translates to:
-  /// **'Generar'**
-  String get brainGenerateButton;
-
   /// No description provided for @brainToolbarButton.
   ///
   /// In es, this message translates to:
@@ -3078,6 +2742,18 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'Studio Brain: copiloto IA vivo para tu proyecto'**
   String get agentToolbarTooltip;
+
+  /// No description provided for @agentSettingsTooltip.
+  ///
+  /// In es, this message translates to:
+  /// **'Ajustes de IA: endpoint, modelo y API key'**
+  String get agentSettingsTooltip;
+
+  /// No description provided for @agentNewChat.
+  ///
+  /// In es, this message translates to:
+  /// **'Nueva conversación'**
+  String get agentNewChat;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

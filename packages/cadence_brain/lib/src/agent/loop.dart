@@ -17,6 +17,11 @@ import 'package:cadence_brain/cadence_brain.dart';
 
 import 'tools.dart';
 
+/// Cap for a single tool result fed back to the model. Most providers accept
+/// this comfortably; compose results never get near it because plans travel
+/// by `plan_id` (see [PlanStore]).
+const int kMaxToolResultChars = 30000;
+
 class AgentConfig {
   const AgentConfig({
     required this.baseUrl,
@@ -25,6 +30,7 @@ class AgentConfig {
     this.temperature = 0.7,
     this.maxToolIterations = 8,
     this.timeoutSeconds = 180,
+    this.maxTokens = 0, // 0 = no enviar el campo
   });
 
   final String baseUrl; // p.ej. https://openrouter.ai/api/v1
@@ -33,6 +39,7 @@ class AgentConfig {
   final double temperature;
   final int maxToolIterations;
   final int timeoutSeconds;
+  final int maxTokens;
 }
 
 class AgentMessage {
@@ -145,9 +152,15 @@ class AgentLoop {
         final fn = (call['function'] as Map?)?.cast<String, dynamic>() ?? {};
         final name = fn['name']?.toString() ?? '';
         Map<String, dynamic> args = {};
+        final rawArgs = fn['arguments'];
         try {
-          args = (jsonDecode(fn['arguments']?.toString() ?? '{}') as Map)
-              .cast<String, dynamic>();
+          if (rawArgs is Map) {
+            // Ollama y algunos servidores locales devuelven un objeto.
+            args = rawArgs.cast<String, dynamic>();
+          } else {
+            args = (jsonDecode(rawArgs?.toString() ?? '{}') as Map)
+                .cast<String, dynamic>();
+          }
         } on FormatException {
           args = {};
         }
@@ -172,8 +185,8 @@ class AgentLoop {
         if (onToolEvent != null) onToolEvent!(call.name, _summarize(result));
         messages.add(AgentMessage(
           role: 'tool',
-          content: result.length > 12000
-              ? '${result.substring(0, 12000)}\n…(truncado)'
+          content: result.length > kMaxToolResultChars
+              ? '${result.substring(0, kMaxToolResultChars)}\n…(truncado)'
               : result,
           toolCallId: call.id,
           name: call.name,
@@ -183,16 +196,34 @@ class AgentLoop {
 
     return AgentTurnResult(
       finalText: 'He alcanzado el límite de iteraciones sin terminar. '
-          'Los resultados parciales están aplicados.',
+          'Revisa el estado del proyecto (project_state) y continúa donde '
+          ' quedara o pídeme el paso concreto que falta.',
       toolEvents: toolEvents,
       iterations: iterations,
     );
   }
 
+  /// Resumen para el log de la UI: si el resultado es JSON con "summary",
+  /// úsalo; si no, la primera línea recortada.
   String _summarize(String result) {
-    final firstLine = result.split('\n').first;
-    return firstLine.length > 120 ? firstLine.substring(0, 120) : firstLine;
+    if (result.startsWith('{') || result.startsWith('[\n')) {
+      try {
+        final decoded = jsonDecode(result);
+        if (decoded is Map) {
+          final summary = decoded['summary'] ?? decoded['report'];
+          if (summary is String && summary.isNotEmpty) {
+            return _clip(summary.replaceAll('\n', ' · '), 140);
+          }
+        }
+      } on FormatException {
+        // JSON truncado o inválido: cae al resumen por línea.
+      }
+    }
+    return _clip(result.split('\n').first, 120);
   }
+
+  String _clip(String text, int max) =>
+      text.length > max ? '${text.substring(0, max)}…' : text;
 
   Future<Map<String, dynamic>> _chatCompletion(List<AgentMessage> messages) async {
     final uri = Uri.parse('${config.baseUrl.replaceAll(RegExp(r'/$'), '')}/chat/completions');
@@ -207,6 +238,7 @@ class AgentLoop {
       'tools': toolsForRequest,
       'tool_choice': 'auto',
       'temperature': config.temperature,
+      if (config.maxTokens > 0) 'max_tokens': config.maxTokens,
     });
     request.add(utf8.encode(body));
 
@@ -245,13 +277,15 @@ del DAW y puede ver y modificar el proyecto en vivo usando herramientas.
 REGLA 1 — EL MENSAJE DEL USUARIO ES LA ESPECIFICACIÓN:
 Lo que el usuario pide tiene prioridad absoluta sobre tus preferencias.
 No sustituyas su idea; cúmplela con la mejor técnica musical posible.
+Si el prompt pide estilo, tonalidad, tempo, compases o instrumentos
+concretos, fórralos en los parámetros de compose/extend/complement/fix.
 
 REGLA 2 — CONSCIENCIA TOTAL:
-Antes de componer o arreglar, llama SIEMPRE a project_state para conocer:
-tempo, compás, tonalidad, acordes por compás, pistas existentes con su
-instrumento/plugin/VST, cadenas de FX y el catálogo real instalado
-(VSTs, presets EZSynth, kits EZDrums, programas EZOrchestra, efectos).
-NUNCA inventes instrumentos o plugins que no estén en el catálogo.
+Antes de componer o arreglar llama SIEMPRE a project_state (tempo, compás,
+tonalidad, acordes, pistas con su instrumento y plugin uid) y, si vas a
+elegir sonidos, a catalog (presets EZSynth, programas GM, EZOrchestra,
+kits EZDrums, VST instalados). NUNCA inventes instrumentos o plugins que
+no estén en el catálogo.
 
 REGLA 3 — TEORÍA Y PATRONES:
 Compones con fundamento: tonalidad y acordes del proyecto, progresiones
@@ -261,13 +295,17 @@ si el engine rechaza algo, corrige y reintenta.
 
 FLUJO:
 1. Lee el mensaje del usuario e interpreta la petición concreta.
-2. project_state (siempre, salvo preguntas de conocimiento puro).
+2. project_state (siempre, salvo preguntas de conocimiento puro) y, si
+   hace falta elegir sonidos, catalog.
 3. Decide: compose (desde cero) / extend (continuar) / complement
-   (completar roles ausentes) / fix (corregir) — o edición precisa con
-   engine_command.
+   (completar roles ausentes) / fix (corregir). Cada una devuelve un
+   plan_id — NUNCA reenvíes el plan JSON tú mismo.
 4. Si el usuario pidió aplicar directamente ("compón y aplícalo"), aplica
-   con apply_plan tras validar. Si no, muestra el plan y pregunta.
-5. Resume en el idioma del usuario qué hiciste y qué cambió en el proyecto.
+   con apply_plan {"plan_id": …}. Si no, resume y pregunta antes.
+5. Para regenerar la melodía con los modelos Magenta locales usa
+   musicvae_melody (si está disponible). Para mezcla: mix_analyze →
+   mix_state → mix_apply. Para edición puntual: engine_command.
+6. Resume en el idioma del usuario qué hiciste y qué cambió.
 
 ESTILO DE RESPUESTA:
 Conciso, en el idioma del usuario. Menciona tonalidad, tempo, instrumentos

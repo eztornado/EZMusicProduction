@@ -2,13 +2,21 @@
 // the live project. Tools are declared with JSON-schema parameters so the
 // LLM can call them via OpenAI-compatible tool-calling.
 //
-// The executor receives an [AgentBrain] facade — the same interface for the
-// in-app copilot (LocalAppController over the C ABI) and for the MCP server
+// Wire format note: chat/completions (OpenAI, OpenRouter, Ollama, LM Studio)
+// expects `tools: [{type: "function", function: {name, description,
+// parameters}}]` — `toSchema()` produces exactly that shape.
+//
+// Large payloads: compose results are stored in a [PlanStore] and referenced
+// by `plan_id`, so a 150 KB plan never travels back through the model.
+// Project context is summarized; the full sound catalog lives behind the
+// separate `catalog` tool.
+//
+// The executor receives closures — the same interface for the in-app
+// copilot (LocalAppController over the C ABI) and for the MCP server
 // (RemoteAppController over WebSocket).
 library;
 
 import 'dart:convert';
-
 
 import '../compose/intent.dart' show BrainTask;
 import '../world/plan.dart';
@@ -26,11 +34,80 @@ abstract class AgentBrain {
   /// Starts the offline mix analysis. Returns job state.
   Future<Map<String, dynamic>> mixAnalyze({String prompt, double targetLufs});
 
+  /// Polls the mix analysis; `report` present when ready.
+  Future<Map<String, dynamic>> mixState();
+
   /// Applies mix fixes (whole plan, an issue, or moves JSON).
   Future<Map<String, dynamic>> mixApply({String? issueId, String? movesJson});
 
-  /// Generic engine command escape hatch (clip.move, fx.setParam, …).
+  /// Generic engine command escape hatch (transport.tempo, track.add,
+  /// track.set_instrument, fx.add, mixer.set_track, clip.move, …).
   Future<Map<String, dynamic>> command(String cmd, Map<String, dynamic> params);
+}
+
+/// What the compose family returns: a human summary for the chat plus the
+/// full plan JSON (stored, never echoed to the model).
+class ComposeOutcome {
+  const ComposeOutcome({
+    required this.summary,
+    required this.planJson,
+    this.meta = const {},
+  });
+
+  final String summary;
+  final String planJson;
+
+  /// Small facts for the model: style, key, tempo, tracks, notes…
+  final Map<String, dynamic> meta;
+}
+
+/// A compose-family request: the verbatim prompt plus optional structured
+/// overrides the model may set from the user's spec.
+class AgentComposeRequest {
+  const AgentComposeRequest({
+    required this.prompt,
+    required this.task,
+    this.seed,
+    this.style,
+    this.key,
+    this.bpm,
+    this.bars,
+  });
+
+  final String prompt;
+  final String task; // compose | extend | complement | fix
+  final int? seed;
+  final String? style;
+  final String? key; // 'La menor', 'A minor', 're menor'…
+  final double? bpm;
+  final int? bars;
+}
+
+/// Stores composed plans by id so the model applies them without echoing
+/// megabytes of JSON. Keeps the most recent [maxEntries] plans.
+class PlanStore {
+  PlanStore({this.maxEntries = 8});
+
+  final int maxEntries;
+  final Map<String, String> _plans = <String, String>{};
+  final List<String> _order = <String>[];
+  int _counter = 0;
+
+  String put(String planJson) {
+    final id = 'plan-${_counter++}';
+    _plans[id] = planJson;
+    _order.add(id);
+    while (_order.length > maxEntries) {
+      _plans.remove(_order.removeAt(0));
+    }
+    return id;
+  }
+
+  String? get(String? id) => id == null ? null : _plans[id];
+
+  String? get lastId => _order.isEmpty ? null : _order.last;
+
+  int get length => _plans.length;
 }
 
 class AgentTool {
@@ -39,20 +116,26 @@ class AgentTool {
     required this.description,
     required this.parameters,
     required this.run,
+    this.requiredParameters = const [],
   });
 
   final String name;
   final String description;
   final Map<String, dynamic> parameters; // JSON schema "properties"
+  final List<String> requiredParameters;
   final Future<String> Function(Map<String, dynamic> args) run;
 
+  /// OpenAI chat/completions wire format.
   Map<String, dynamic> toSchema() => {
-        'name': name,
-        'description': description,
-        'inputSchema': {
-          'type': 'object',
-          'properties': parameters,
-          'required': const [],
+        'type': 'function',
+        'function': {
+          'name': name,
+          'description': description,
+          'parameters': {
+            'type': 'object',
+            'properties': parameters,
+            'required': requiredParameters,
+          },
         },
       };
 
@@ -65,107 +148,166 @@ class AgentTool {
   }
 }
 
-/// Builds the tool set against a brain facade. [composePlan] runs the local
-/// composer (brain 2.0) and returns a compact summary + the full plan JSON
-/// for subsequent apply_plan calls.
+/// Builds the tool set against closures. [compose] runs the local composer
+/// (brain 2.0) and returns a summary + the full plan JSON, which this
+/// registry stores in [planStore] under a short id.
 List<AgentTool> defaultTools({
   required Future<Map<String, dynamic>> Function() projectContext,
-  required Future<String> Function(String prompt, String task) composeWithTask,
+  required Future<ComposeOutcome> Function(AgentComposeRequest request) compose,
+  required PlanStore planStore,
   required Future<Map<String, dynamic>> Function(String planJson) applyPlan,
-  required Future<Map<String, dynamic>> Function({String prompt, double targetLufs}) mixAnalyze,
-  required Future<Map<String, dynamic>> Function({String? issueId, String? movesJson}) mixApply,
+  required Future<Map<String, dynamic>> Function({String prompt, double targetLufs})
+      mixAnalyze,
+  required Future<Map<String, dynamic>> Function() mixState,
+  required Future<Map<String, dynamic>> Function({String? issueId, String? movesJson})
+      mixApply,
   required Future<Map<String, dynamic>> Function(String cmd, Map<String, dynamic> params)
       engineCommand,
+  Future<Map<String, dynamic>> Function({int? trackId, int bars, int? seed})?
+      musicvaeMelody,
 }) {
+  final composeParams = <String, dynamic>{
+    'prompt': {
+      'type': 'string',
+      'description':
+          'La petición del usuario, VERBATIM (es la especificación prioritaria)',
+    },
+    'seed': {
+      'type': 'integer',
+      'description': 'semilla determinista opcional (misma seed = misma música)',
+    },
+    'style': {
+      'type': 'string',
+      'description':
+          'estilo a forzar si el prompt no lo dice claro: pop, rock, edm, trap, '
+              'reggaeton, lofi, rnb, folk, cinematic, latin, funk, synthwave',
+    },
+    'key': {
+      'type': 'string',
+      'description': 'tonalidad a forzar, p.ej. "La menor", "re menor", "A minor"',
+    },
+    'bpm': {'type': 'number', 'description': 'tempo a forzar'},
+    'bars': {'type': 'integer', 'description': 'compases totales a procurar'},
+  };
+
+  AgentTool composeTool(String task, String description) => AgentTool(
+        name: task,
+        description: description,
+        parameters: composeParams,
+        requiredParameters: const ['prompt'],
+        run: (args) async {
+          final outcome = await compose(AgentComposeRequest(
+            prompt: args['prompt'] as String? ?? '',
+            task: task,
+            seed: (args['seed'] as num?)?.toInt(),
+            style: args['style'] as String?,
+            key: args['key'] as String?,
+            bpm: (args['bpm'] as num?)?.toDouble(),
+            bars: (args['bars'] as num?)?.toInt(),
+          ));
+          final planId = planStore.put(outcome.planJson);
+          return jsonEncode({
+            'ok': true,
+            'summary': outcome.summary,
+            ...outcome.meta,
+            'plan_id': planId,
+            'siguiente_paso':
+                'Para aplicar: apply_plan con {"plan_id": "$planId"}. '
+                    'NO reenvíes el plan JSON.',
+          });
+        },
+      );
+
   return [
     AgentTool(
       name: 'project_state',
       description:
-          'Estado completo del proyecto abierto: tempo, compás, tonalidad, '
-          'acordes por compás, pistas (instrumento, VST/plugin uid, clips, '
-          'notas), cadenas de FX por pista y catálogo instalado (VSTs, '
-          'presets EZSynth, kits EZDrums, programas EZOrchestra, efectos). '
-          'LLÁMALO SIEMPRE antes de componer o arreglar.',
+          'Estado del proyecto abierto: tempo, compás, tonalidad, acordes por '
+          'compás y pistas (instrumento, plugin uid, volumen, paneo, clips con '
+          'extensión y densidad). LLÁMALO SIEMPRE antes de componer o arreglar. '
+          'El catálogo de sonidos instalados está en la herramienta `catalog`.',
       parameters: const {},
       run: (_) async {
         final context = await projectContext();
-        return const JsonEncoder.withIndent('  ').convert(context);
+        return const JsonEncoder.withIndent('  ')
+            .convert(summarizeProjectContext(context));
       },
     ),
     AgentTool(
-      name: 'compose',
+      name: 'catalog',
       description:
-          'Compone un arreglo completo desde cero con el cerebro musical '
-              'local (teoría + patrones + corpus). Devuelve el RESUMEN y el '
-              'plan JSON completo. NO lo apliques sin confirmar primero con '
-              'el usuario salvo que el usuario ya lo haya pedido explícitamente '
-              '("compón y aplícalo"); para aplicar usa apply_plan.',
-      parameters: {
-        'prompt': {
-          'type': 'string',
-          'description': 'La petición del usuario, VERBATIM (es la especificación prioritaria)',
-        },
-        'seed': {'type': 'integer', 'description': 'semilla determinista opcional'},
+          'Catálogo de sonidos INSTALADOS en este ordenador: presets EZSynth '
+          '(token ezsynth:<preset>), programas General MIDI de EZInstruments '
+          '(gm:<índice>), programas EZOrchestra (ezorq:<programa>), kits '
+          'EZDrums y VST/AU de instrumento (vst:<uid>). Úsalo para elegir '
+          'instrumentos reales. NUNCA inventes sonidos que no estén aquí.',
+      parameters: const {},
+      run: (_) async {
+        final context = await projectContext();
+        return jsonEncode(summarizeCatalog(context));
       },
-      run: (args) async => composeWithTask(
-          args['prompt'] as String? ?? '', BrainTask.compose.name),
     ),
-    AgentTool(
-      name: 'extend',
-      description:
-          'Amplía el material existente de la línea de tiempo: nuevas '
-          'secciones tras lo último que hay, conservando tonalidad y tempo.',
-      parameters: {
-        'prompt': {'type': 'string'},
-        'seed': {'type': 'integer'},
-      },
-      run: (args) async =>
-          composeWithTask(args['prompt'] as String? ?? '', BrainTask.extend.name),
+    composeTool(
+      BrainTask.compose.name,
+      'Compone un arreglo completo desde cero con el cerebro musical local '
+          '(teoría + patrones por estilo). Devuelve un RESUMEN y un plan_id. '
+          'NO lo apliques sin confirmación salvo que el usuario ya lo pida '
+          'explícitamente ("compón y aplícalo"); para aplicar usa apply_plan.',
     ),
-    AgentTool(
-      name: 'complement',
-      description:
-          'Añade SOLO los roles que faltan sobre el tramo existente '
-              '(p.ej. la app tiene batería y bajo: añade acordes, melodía, '
-              'pads) sin tocar lo que ya hay.',
-      parameters: {
-        'prompt': {'type': 'string'},
-        'seed': {'type': 'integer'},
-      },
-      run: (args) async =>
-          composeWithTask(args['prompt'] as String? ?? '', BrainTask.complement.name),
+    composeTool(
+      BrainTask.extend.name,
+      'Amplía el material existente: nuevas secciones tras lo último que hay, '
+          'conservando tonalidad y tempo del proyecto.',
     ),
-    AgentTool(
-      name: 'fix',
-      description:
-          'Corrige el material MIDI existente: pliega registros al rango de '
-          'cada instrumento, ajusta a la tonalidad, elimina notas rotas o '
-          'duplicadas. Devuelve el plan con clear_tracks; aplícalo con apply_plan.',
-      parameters: {
-        'prompt': {'type': 'string'},
-      },
-      run: (args) async =>
-          composeWithTask(args['prompt'] as String? ?? '', BrainTask.fix.name),
+    composeTool(
+      BrainTask.complement.name,
+      'Añade SOLO los roles que faltan sobre el tramo existente (p.ej. hay '
+          'batería y bajo: añade acordes, melodía, pads) sin tocar lo que ya hay.',
+    ),
+    composeTool(
+      BrainTask.fix.name,
+      'Corrige el material MIDI existente: pliega registros al rango de cada '
+          'instrumento, ajusta a la tonalidad, elimina notas rotas o duplicadas. '
+          'El plan incluye clear_tracks; aplícalo con apply_plan.',
     ),
     AgentTool(
       name: 'apply_plan',
       description:
-          'Aplica un plan de arreglo JSON al proyecto como UNA entrada de '
-          'undo. El engine valida TODO el plan antes de tocar nada: si es '
-          'inválido, el proyecto queda intacto y recibes el error.',
+          'Aplica un plan de arreglo al proyecto como UNA entrada de undo. El '
+          'engine valida TODO el plan antes de tocar nada: si es inválido, el '
+          'proyecto queda intacto y recibes el error. Usa el plan_id que '
+          'devolvieron compose/extend/complement/fix.',
       parameters: {
-        'plan': {'type': 'string', 'description': 'Plan JSON completo'},
+        'plan_id': {
+          'type': 'string',
+          'description': 'id devuelto por compose/extend/complement/fix',
+        },
+        'plan': {
+          'type': 'string',
+          'description':
+              'plan JSON completo (solo para planes pequeños que TÚ hayas '
+              'escrito, p.ej. reescrituras quirúrgicas)',
+        },
       },
       run: (args) async {
-        final result = await applyPlan(args['plan'] as String? ?? '');
+        final planId = args['plan_id'] as String?;
+        final inline = args['plan'] as String?;
+        final planJson = planStore.get(planId) ?? inline;
+        if (planJson == null || planJson.isEmpty) {
+          return 'ERROR: pasa "plan_id" (recomendado) o "plan" (JSON). '
+              'plan_id desconocido: los planes caducan tras varios turnos; '
+              'vuelve a llamar a compose.';
+        }
+        final result = await applyPlan(planJson);
         return const JsonEncoder.withIndent('  ').convert(result);
       },
     ),
     AgentTool(
       name: 'mix_analyze',
       description:
-          'Analiza la mezcla con el asistente determinista del engine '
-              '(LUFS, true-peak, enmascaramiento, balance por roles).',
+          'Analiza la mezcla con el asistente determinista del engine (LUFS, '
+          'true-peak, enmascaramiento, balance por roles). Es un job asíncrono: '
+          'después llama a mix_state hasta que devuelva el report.',
       parameters: {
         'prompt': {'type': 'string', 'description': 'p.ej. "-14 LUFS electrónico"'},
         'targetLufs': {'type': 'number'},
@@ -179,8 +321,18 @@ List<AgentTool> defaultTools({
       },
     ),
     AgentTool(
+      name: 'mix_state',
+      description:
+          'Estado del análisis de mezcla; cuando termina incluye el report '
+          'completo (issues con id, niveles, sugerencias).',
+      parameters: const {},
+      run: (_) async => jsonEncode(await mixState()),
+    ),
+    AgentTool(
       name: 'mix_apply',
-      description: 'Aplica las correcciones de mezcla como UNA entrada de undo.',
+      description:
+          'Aplica correcciones de mezcla como UNA entrada de undo: el plan '
+          'completo, un issue por id, o moves JSON del report.',
       parameters: {
         'issueId': {'type': 'string'},
         'moves': {'type': 'string', 'description': 'moves JSON del análisis'},
@@ -193,42 +345,43 @@ List<AgentTool> defaultTools({
         return jsonEncode(result);
       },
     ),
-    AgentTool(
-      name: 'set_tempo',
-      description: 'Cambia el tempo del proyecto (BPM).',
-      parameters: {
-        'bpm': {'type': 'number'},
-      },
-      run: (args) async {
-        final bpm = (args['bpm'] as num).toDouble();
-        final result = await engineCommand(
-          'transport.tempo',
-          {'bpm': bpm},
-        );
-        return jsonEncode(result);
-      },
-    ),
-    AgentTool(
-      name: 'add_track',
-      description: 'Añade una pista de instrumento al proyecto.',
-      parameters: {
-        'name': {'type': 'string'},
-      },
-      run: (args) async {
-        final result = await engineCommand(
-          'track.add',
-          {'name': args['name'] as String? ?? 'Track', 'type': 'instrument'},
-        );
-        return jsonEncode(result);
-      },
-    ),
+    if (musicvaeMelody != null)
+      AgentTool(
+        name: 'musicvae_melody',
+        description:
+            'Regenera la MELODÍA de una pista con el modelo Magenta MusicVAE '
+            'local (no es un LLM): inferencia real con los modelos instalados. '
+            'Aplica el clip resultante como UNA entrada de undo. Requiere los '
+            'modelos AI instalados; si no lo están devolverá un error claro.',
+        parameters: {
+          'track_id': {
+            'type': 'integer',
+            'description': 'pista destino; si se omite, la primera pista de '
+                'melodía MIDI con clips',
+          },
+          'bars': {'type': 'integer', 'description': 'compases a generar (def 8)'},
+          'seed': {'type': 'integer'},
+        },
+        run: (args) async {
+          final result = await musicvaeMelody(
+            trackId: (args['track_id'] as num?)?.toInt(),
+            bars: (args['bars'] as num?)?.toInt() ?? 8,
+            seed: (args['seed'] as num?)?.toInt(),
+          );
+          return jsonEncode(result);
+        },
+      ),
     AgentTool(
       name: 'engine_command',
       description:
-          'Comando de bajo nivel del protocolo del engine: clip.move, '
-              'clip.remove, fx.add, fx.setParam, fx.remove, automation.*, '
-              'transport.*, mixer.setTrack… Úsalo SOLO para edición precisa '
-              'que no cubran las otras herramientas.',
+          'Edición precisa de bajo nivel sobre el proyecto en vivo. Comandos: '
+          'transport.tempo {bpm} · track.add {name, type?: "instrument"|"audio"} '
+          '· track.set_instrument {track_id, instrument: "ezsynth:<preset>|'
+          'gm:<n>|ezorq:<programa>|vst:<uid>"} · mixer.set_track {track_id, '
+          'volume_db?, pan?, mute?, solo?} · fx.add {track_id, plugin} · '
+          'fx.remove {track_id, slot} · fx.bypass {track_id, slot, bypass} · '
+          'clip.move {clip_id, start_beat} · clip.remove {clip_id} · '
+          'project.undo {}. Devuelve {revision} o un error claro.',
       parameters: {
         'cmd': {'type': 'string'},
         'params': {'type': 'object'},
@@ -244,10 +397,96 @@ List<AgentTool> defaultTools({
   ];
 }
 
+// ---------------------------------------------------------------------------
+// Context summarization: the engine context is big (notes sampled, full
+// catalog). The model needs the musical state, not megabytes.
+// ---------------------------------------------------------------------------
+
+/// Compact view of the live project for the `project_state` tool: musical
+/// facts per track without note dumps or the catalog.
+Map<String, dynamic> summarizeProjectContext(Map<String, dynamic> context) {
+  final tracks = <Map<String, dynamic>>[];
+  var totalNotes = 0;
+  for (final t in (context['tracks'] as List? ?? const []).whereType<Map>()) {
+    final clips = <Map<String, dynamic>>[];
+    var trackNotes = 0;
+    for (final c in (t['clips'] as List? ?? const []).whereType<Map>()) {
+      final notes = (c['note_count'] as num?)?.toInt() ?? 0;
+      trackNotes += notes;
+      clips.add({
+        'clip_id': c['clip_id'],
+        'start_beat': c['start_beat'],
+        'length_beats': c['length_beats'],
+        'note_count': notes,
+        if (c['pitch_low'] != null) 'pitch_low': c['pitch_low'],
+        if (c['pitch_high'] != null) 'pitch_high': c['pitch_high'],
+        if (c['muted'] == true) 'muted': true,
+      });
+    }
+    totalNotes += trackNotes;
+    tracks.add({
+      'track_id': t['track_id'],
+      'name': t['name'],
+      'type': t['type'],
+      'role': t['role'],
+      'instrument': t['instrument'],
+      if (t['instrument_uid'] != null) 'instrument_uid': t['instrument_uid'],
+      'volume_db': t['volume_db'],
+      'pan': t['pan'],
+      if (t['muted'] == true) 'muted': true,
+      if (t['solo'] == true) 'solo': true,
+      'clips': clips,
+    });
+  }
+  final analysis = context['analysis'];
+  return {
+    'tempo_bpm': context['tempo_bpm'],
+    'beats_per_bar': context['beats_per_bar'],
+    'key': context['key'],
+    'has_material': context['has_material'],
+    'window_start_beat': context['window_start_beat'],
+    'window_end_beat': context['window_end_beat'],
+    if (context['chord_line'] is String && (context['chord_line'] as String).isNotEmpty)
+      'chord_line': context['chord_line'],
+    if (analysis is Map) ...{
+      'density_per_beat': analysis['density_per_beat'],
+      'median_pitch': analysis['median_pitch'],
+      if (analysis['heard'] != null) 'heard': analysis['heard'],
+    },
+    'track_count': tracks.length,
+    'notes_total': totalNotes,
+    'tracks': tracks,
+  };
+}
+
+/// Compact but complete view of the installed sound catalog for the
+/// `catalog` tool. GM program index = its `gm:` token number.
+Map<String, dynamic> summarizeCatalog(Map<String, dynamic> context) {
+  final available = context['available_instruments'];
+  if (available is! Map) return {'error': 'catálogo no disponible'};
+  final vst = <String>[];
+  for (final p in (available['vst_instruments'] as List? ?? const [])
+      .whereType<Map>()) {
+    vst.add('${p['name']} — ${p['token']}');
+  }
+  return {
+    'tokens': available['tokens'],
+    'ezsynth_presets': available['ezsynth_presets'],
+    'ezinst_programs': {
+      'nota': 'El índice de la lista es su número gm:',
+      'nombres': available['ezinst_programs'],
+    },
+    'ezorq_programs': available['ezorq_programs'],
+    'ezorq_hint': available['ezorq_hint'],
+    'ezdrums_kits': available['ezdrums_kits'],
+    'vst_instruments': vst,
+  };
+}
+
 /// Valida un plan JSON con las mismas reglas que el engine (sin red).
 String validatePlanJson(String planJson) {
-  final plan = ArrangementPlan.fromJson(
-      jsonDecode(planJson) as Map<String, dynamic>);
+  final plan =
+      ArrangementPlan.fromJson(jsonDecode(planJson) as Map<String, dynamic>);
   final errors = plan.validate();
   return errors.isEmpty ? 'OK' : errors.join('; ');
 }

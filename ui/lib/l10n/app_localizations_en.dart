@@ -846,131 +846,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aiApplied => 'Generated clip applied';
 
   @override
-  String get arrangerToolbarButton => 'Arrange';
-
-  @override
-  String get arrangerToolbarTooltip => 'Create a multi-track arrangement with AI';
-
-  @override
-  String get arrangerTitle => 'AI arranger';
-
-  @override
-  String get arrangerSubtitle => 'Compose several tracks at once with an external model';
-
-  @override
-  String get arrangerBrief => 'What do you want to create?';
-
-  @override
-  String get arrangerBriefHint => 'e.g. 16 bars of organic house: groovy drums, moving bass, warm pads and a simple lead';
-
-  @override
-  String get arrangerPrivacyHint => 'Only the compact context (tracks, chords and MIDI excerpts) is sent to the server you configure; audio never leaves this computer.';
-
-  @override
-  String get arrangerBars => 'Bars';
-
-  @override
-  String get arrangerBarsCustom => 'Custom';
-
-  @override
-  String get arrangerBarsRange => '1–64';
-
-  @override
-  String get arrangerBarsInvalid => 'Enter a number between 1 and 64.';
-
-  @override
-  String get arrangerStartBeginning => 'From the start of the project';
-
-  @override
-  String arrangerStartAtBar(int bar) {
-    return 'From bar $bar';
-  }
-
-  @override
-  String get arrangerNoKey => 'Set an API key in AI settings, or use a local server.';
-
-  @override
-  String get arrangerSettings => 'AI settings';
-
-  @override
-  String get arrangerThinking => 'The model is composing…';
-
-  @override
-  String get arrangerAnalyzing => 'Analyzing the brief and researching the style…';
-
-  @override
-  String get arrangerThinkingHint => 'The brief analysis and arrangement can take a few minutes. The project does not change until you apply it.';
-
-  @override
-  String get arrangerRefining => 'Refining the proposal…';
-
-  @override
-  String get arrangerCancelRequest => 'Cancel request';
-
-  @override
-  String get arrangerCancelling => 'Cancelling…';
-
-  @override
-  String get arrangerClose => 'Close';
-
-  @override
-  String get arrangerGenerate => 'Create arrangement';
-
-  @override
   String get arrangerCancel => 'Cancel';
-
-  @override
-  String get arrangerDiscard => 'Discard';
-
-  @override
-  String get arrangerApply => 'Apply arrangement';
-
-  @override
-  String arrangerApplyFailed(String error) {
-    return 'Could not apply: $error';
-  }
-
-  @override
-  String arrangerGenerationFailed(String error) {
-    return 'Could not generate: $error';
-  }
-
-  @override
-  String get arrangerProposal => 'Proposal';
-
-  @override
-  String arrangerSummary(int newTracks, int reusedTracks, int clips, int notes) {
-    return '$newTracks new · $reusedTracks reused · $clips clips · $notes notes';
-  }
-
-  @override
-  String get arrangerPreviewHint => 'Applying it creates a single undo entry.';
-
-  @override
-  String get arrangerRefineHint => 'What to improve (optional)';
-
-  @override
-  String get arrangerRefineDefault => 'Improve the groove, voice leading and contrast between sections.';
-
-  @override
-  String get arrangerRefine => 'Refine';
-
-  @override
-  String get arrangerRoleTrack => 'track';
-
-  @override
-  String get arrangerInstrumentDefault => 'project instrument';
-
-  @override
-  String get arrangerExistingTrack => 'Existing';
-
-  @override
-  String get arrangerNewTrack => 'New';
-
-  @override
-  String arrangerTrackStats(int clips, int notes) {
-    return '$clips clips · $notes notes';
-  }
 
   @override
   String get arrangerSettingsTitle => 'AI settings';
@@ -1532,60 +1408,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get brainDialogTitle => 'Studio Brain (local AI)';
 
   @override
-  String get brainLocalBadge => 'No LLM · offline';
-
-  @override
-  String get brainTaskCompose => 'Compose from scratch';
-
-  @override
-  String get brainTaskExtend => 'Extend';
-
-  @override
-  String get brainTaskComplement => 'Complement';
-
-  @override
-  String get brainTaskFix => 'Fix';
-
-  @override
-  String get brainPromptHint => 'Describe what you want: \"trap oscuro con 808\", \"pop alegre para radio\", \"banda sonora épica\"…';
-
-  @override
-  String get brainStyleLabel => 'Style:';
-
-  @override
-  String get brainStyleAuto => 'Auto (from prompt)';
-
-  @override
-  String get brainSeedLabel => 'Seed:';
-
-  @override
-  String get brainPrivacyNote => '100% local · nothing leaves your machine';
-
-  @override
-  String get brainReplacesTrack => 'replaces content';
-
-  @override
-  String get brainFeedbackQuestion => 'Did the plan work for you?';
-
-  @override
-  String get brainFeedbackUpTooltip => 'Good — learn from this';
-
-  @override
-  String get brainFeedbackDownTooltip => 'Not really — avoid this direction';
-
-  @override
-  String get brainFeedbackNote => 'your feedback tunes future generations (local file)';
-
-  @override
-  String get brainClose => 'Close';
-
-  @override
-  String get brainApplyButton => 'Apply to project';
-
-  @override
-  String get brainGenerateButton => 'Generate';
-
-  @override
   String get brainToolbarButton => 'Brain';
 
   @override
@@ -1602,4 +1424,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get agentToolbarTooltip => 'Studio Brain: live AI copilot for your project';
+
+  @override
+  String get agentSettingsTooltip => 'AI settings: endpoint, model and API key';
+
+  @override
+  String get agentNewChat => 'New conversation';
 }

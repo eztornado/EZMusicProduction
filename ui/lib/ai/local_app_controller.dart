@@ -3,6 +3,7 @@
 // uses — the same interface the MCP server exposes remotely, so both paths
 // have identical semantics (context → plan → one undo entry).
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:cadence_brain/cadence_brain.dart';
 
@@ -157,6 +158,137 @@ class LocalAppController implements CommandController {
   @override
   Future<Map<String, dynamic>> command(String cmd, Map<String, dynamic> params) async {
     switch (cmd) {
+      case 'transport.tempo':
+        final bpm = (params['bpm'] as num?)?.toDouble() ?? 0;
+        if (bpm <= 0 || !engine.setTempoBpm(bpm)) {
+          throw ControllerException('invalid_argument', 'tempo rejected');
+        }
+        return {'tempoBpm': bpm, 'revision': engine.projectRevision};
+      case 'track.add':
+        final name = params['name'] as String? ?? 'Track';
+        final type = params['type'] as String? ?? 'instrument';
+        final trackId = engine.addTrack(name, 0, type: type == 'audio' ? 0 : 1);
+        if (trackId <= 0) {
+          throw ControllerException('invalid_argument', 'track not added');
+        }
+        return {'trackId': trackId, 'revision': engine.projectRevision};
+      case 'track.set_instrument':
+        // Reuses the plan path: a minimal plan that only retunes the
+        // instrument of an existing track (same resolver as compose plans:
+        // ezsynth:<preset>, gm:<n>, ezorq:<programa>, vst:<uid>).
+        final trackId = (params['track_id'] as num?)?.toInt() ?? -1;
+        final instrument = params['instrument'] as String? ?? '';
+        if (trackId <= 0 || instrument.isEmpty) {
+          throw ControllerException('invalid_argument',
+              'track.set_instrument necesita track_id e instrument');
+        }
+        final plan = jsonEncode({
+          'tracks': [
+            {'track_id': trackId, 'instrument': instrument, 'clips': []},
+          ],
+        });
+        if (!engine.applyAiArrangement(plan)) {
+          throw ControllerException(
+              'invalid_argument', _lastError ?? 'instrument rejected');
+        }
+        return {
+          'trackId': trackId,
+          'instrument': instrument,
+          'revision': engine.projectRevision,
+        };
+      case 'mixer.set_track':
+        final trackId = (params['track_id'] as num?)?.toInt() ?? -1;
+        if (trackId <= 0) {
+          throw ControllerException('invalid_argument', 'track_id requerido');
+        }
+        final applied = <String>[];
+        final volumeDb = params['volume_db'];
+        if (volumeDb is num) {
+          final linear = _dbToLinear(volumeDb.toDouble());
+          if (engine.setTrackVolume(trackId, linear) != 0) {
+            throw ControllerException('invalid_argument', 'volume rejected');
+          }
+          applied.add('volume');
+        }
+        final pan = params['pan'];
+        if (pan is num) {
+          if (engine.setTrackPan(trackId, pan.toDouble().clamp(-1, 1)) != 0) {
+            throw ControllerException('invalid_argument', 'pan rejected');
+          }
+          applied.add('pan');
+        }
+        final mute = params['mute'];
+        if (mute is bool) {
+          engine.setTrackMute(trackId, mute);
+          applied.add('mute');
+        }
+        final solo = params['solo'];
+        if (solo is bool) {
+          engine.setTrackSolo(trackId, solo);
+          applied.add('solo');
+        }
+        if (applied.isEmpty) {
+          throw ControllerException(
+              'invalid_argument', 'nada que aplicar: volume_db, pan, mute o solo');
+        }
+        return {'trackId': trackId, 'applied': applied,
+            'revision': engine.projectRevision};
+      case 'fx.add':
+        final trackId = (params['track_id'] as num?)?.toInt() ?? -1;
+        final plugin = params['plugin'] as String? ?? '';
+        if (trackId <= 0 || plugin.isEmpty) {
+          throw ControllerException(
+              'invalid_argument', 'fx.add necesita track_id y plugin');
+        }
+        final index = _fxPluginIndex(plugin);
+        if (index < 0) {
+          throw ControllerException('not_found', 'no hay ningún efecto "$plugin"');
+        }
+        if (engine.trackAddFx(trackId, index) != 0) {
+          throw ControllerException(
+              'invalid_argument', _lastError ?? 'fx rejected');
+        }
+        return {'trackId': trackId, 'plugin': plugin,
+            'revision': engine.projectRevision};
+      case 'fx.remove':
+        final trackId = (params['track_id'] as num?)?.toInt() ?? -1;
+        final slot = (params['slot'] as num?)?.toInt() ?? -1;
+        if (trackId <= 0 || slot < 0) {
+          throw ControllerException(
+              'invalid_argument', 'fx.remove necesita track_id y slot');
+        }
+        if (engine.trackRemoveFx(trackId, slot) != 0) {
+          throw ControllerException(
+              'invalid_argument', _lastError ?? 'fx not removed');
+        }
+        return {'trackId': trackId, 'slot': slot,
+            'revision': engine.projectRevision};
+      case 'fx.bypass':
+        final trackId = (params['track_id'] as num?)?.toInt() ?? -1;
+        final slot = (params['slot'] as num?)?.toInt() ?? -1;
+        final bypass = params['bypass'] == true;
+        if (trackId <= 0 || slot < 0) {
+          throw ControllerException(
+              'invalid_argument', 'fx.bypass necesita track_id y slot');
+        }
+        if (engine.trackSetFxBypass(trackId, slot, bypass) != 0) {
+          throw ControllerException(
+              'invalid_argument', _lastError ?? 'bypass rejected');
+        }
+        return {'trackId': trackId, 'slot': slot, 'bypass': bypass,
+            'revision': engine.projectRevision};
+      case 'clip.move':
+        final clipId = (params['clip_id'] as num?)?.toInt() ?? -1;
+        final startBeat = (params['start_beat'] as num?)?.toDouble() ?? -1;
+        if (clipId <= 0 || startBeat < 0) {
+          throw ControllerException(
+              'invalid_argument', 'clip.move necesita clip_id y start_beat');
+        }
+        // Beats -> seconds at the CURRENT tempo (constant-tempo projects).
+        final seconds = startBeat * 60.0 / engine.tempoBpm;
+        engine.setClipStart(clipId, seconds);
+        return {'clipId': clipId, 'startBeat': startBeat,
+            'revision': engine.projectRevision};
       case 'clip.remove':
         final clipId = (params['clipId'] as num?)?.toInt() ?? -1;
         final removed = engine.removeClip(clipId);
@@ -165,8 +297,20 @@ class LocalAppController implements CommandController {
         engine.undo();
         return {'revision': engine.projectRevision};
       default:
-        throw ControllerException('unknown_command', 'local command: $cmd');
+        throw ControllerException('unknown_command',
+            'local command: $cmd (ver engine_command para la lista soportada)');
     }
+  }
+
+  double _dbToLinear(double db) => math.pow(10.0, db / 20.0).toDouble();
+
+  /// Index of an installed effect plugin by (case-insensitive) substring.
+  int _fxPluginIndex(String name) {
+    final query = name.toLowerCase();
+    for (var i = 0; i < engine.pluginCount; i++) {
+      if (engine.pluginNameAt(i).toLowerCase().contains(query)) return i;
+    }
+    return -1;
   }
 
   @override

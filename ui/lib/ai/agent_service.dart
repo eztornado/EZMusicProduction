@@ -6,12 +6,33 @@
 //   - EngineService (MusicVAE: modelos Magenta instalados)
 //
 // Expone las tools al LLM vía tool-calling (OpenAI-compatible) y mantiene
-// el historial de la conversación del panel de chat.
+// el historial del chat para que el panel sobreviva a abrirse y cerrarse.
 import 'package:cadence_brain/cadence_brain.dart';
 
 import '../engine/engine_service.dart';
 import 'brain_service.dart';
 import 'local_app_controller.dart';
+
+/// Una entrada del log del chat (user/assistant/tool/error).
+class AgentChatEntry {
+  const AgentChatEntry.assistant(this.text)
+      : kind = AgentChatKind.assistant,
+        tool = null;
+  const AgentChatEntry.user(this.text)
+      : kind = AgentChatKind.user,
+        tool = null;
+  const AgentChatEntry.tool(this.tool, this.text)
+      : kind = AgentChatKind.tool;
+  const AgentChatEntry.error(this.text)
+      : kind = AgentChatKind.error,
+        tool = null;
+
+  final String text;
+  final String? tool;
+  final AgentChatKind kind;
+}
+
+enum AgentChatKind { user, assistant, tool, error }
 
 class AgentService {
   AgentService._({
@@ -23,6 +44,10 @@ class AgentService {
   final EngineService engineService;
   final BrainService brainService;
   final LocalAppController controller;
+  final PlanStore _planStore = PlanStore();
+
+  /// Log visible del chat (sobrevive a cerrar y abrir el panel).
+  final List<AgentChatEntry> chat = [];
 
   final List<AgentMessage> _history = [
     AgentMessage(
@@ -61,7 +86,9 @@ class AgentService {
       baseUrl: settings.baseUrl,
       model: settings.model,
       apiKey: settings.apiKey,
-      temperature: 0.7,
+      temperature: settings.temperature,
+      maxTokens: settings.maxTokens,
+      timeoutSeconds: settings.timeoutSeconds,
     );
   }
 
@@ -70,45 +97,72 @@ class AgentService {
   List<AgentTool> buildTools() {
     final controller = this.controller;
     final brainService = this.brainService;
+    final engineService = this.engineService;
     return defaultTools(
       projectContext: controller.projectContext,
-      composeWithTask: (prompt, task) => brainService.runForAgent(prompt, task),
+      compose: (request) => brainService.runForAgent(request),
+      planStore: _planStore,
       applyPlan: controller.applyArrangementPlan,
       mixAnalyze: ({String prompt = '', double targetLufs = -14}) =>
           controller.mixAnalyze(prompt: prompt, targetLufs: targetLufs),
+      mixState: controller.mixState,
       mixApply: ({String? issueId, String? movesJson}) =>
           controller.mixApply(issueId: issueId, movesJson: movesJson),
       engineCommand: (cmd, params) => controller.command(cmd, params),
+      musicvaeMelody: ({int? trackId, int bars = 8, int? seed}) async {
+        final resolvedTrack = trackId ??
+            await _firstMelodyTrack(controller);
+        if (resolvedTrack == null) {
+          return {'error': 'no hay ninguna pista MIDI con clips para regenerar'};
+        }
+        final clipId = await regenerateMelodyMusicVAE(
+          trackId: resolvedTrack,
+          anchorSeconds: engineService.positionSeconds,
+          bars: bars,
+          seed: seed,
+        );
+        return clipId == null
+            ? {'error': 'MusicVAE no disponible o el job falló (¿modelos '
+                'AI instalados en ~/Music/EZMusicProduction/AI Models?)'}
+            : {'applied_clip': clipId, 'track_id': resolvedTrack, 'bars': bars};
+      },
     );
+  }
+
+  /// Primera pista MIDI con clips cuyo rol sea melodía (o la primera con
+  /// clips, a falta de esa). Sirve de destino por defecto de MusicVAE.
+  Future<int?> _firstMelodyTrack(LocalAppController controller) async {
+    final context = await controller.projectContext();
+    int? fallback;
+    for (final track
+        in (context['tracks'] as List? ?? const []).whereType<Map>()) {
+      final id = (track['track_id'] as num?)?.toInt() ?? -1;
+      if (id <= 0) continue;
+      final hasClips = ((track['clips'] as List?) ?? const []).isNotEmpty;
+      if (!hasClips) continue;
+      if ((track['role'] as String? ?? '') == 'melody') return id;
+      fallback ??= id;
+    }
+    return fallback;
   }
 
   /// Turno completo del agente: añade el mensaje del usuario, ejecuta el
   /// bucle tool-calling contra el endpoint configurado y devuelve la
   /// respuesta final para el chat. [onToolEvent] alimenta la UI en vivo.
-  Future<String> send(
-    String userText, {
-    void Function(String toolName, String summary)? onToolEvent,
-  }) async {
+  Future<String> send(String userText) async {
     if (busy) return '(el agente está ocupado)';
     busy = true;
+    chat.add(AgentChatEntry.user(userText));
     try {
-      final loop = AgentLoop(
-        config: _agentConfig(),
-        tools: buildTools(),
-        onToolEvent: onToolEvent,
-      );
+      final loop = AgentLoop(config: _agentConfig(), tools: buildTools());
       _history.add(AgentMessage.user(userText));
       final turn = await loop.run(List<AgentMessage>.of(_history));
       _history.add(AgentMessage.assistant(turn.finalText));
+      chat.add(AgentChatEntry.assistant(turn.finalText));
       return turn.finalText;
     } finally {
       busy = false;
     }
-  }
-
-  /// Limpia la conversación conservando el system prompt.
-  void clearConversation() {
-    _history.removeRange(1, _history.length);
   }
 
   /// MusicVAE: regenera la melodía de una pista con los modelos Magenta
@@ -143,6 +197,24 @@ class AgentService {
     }
     return null;
   }
+
+  // ---- chat log helpers -----------------------------------------------------
+
+  void logUser(String text) => chat.add(AgentChatEntry.user(text));
+
+  void logAssistant(String text) => chat.add(AgentChatEntry.assistant(text));
+
+  void logTool(String tool, String summary) =>
+      chat.add(AgentChatEntry.tool(tool, summary));
+
+  void logError(String text) => chat.add(AgentChatEntry.error(text));
+
+  /// Nueva conversación: borra el log visible y el historial del LLM
+  /// (conserva el system prompt).
+  void clearConversation() {
+    chat.clear();
+    _history.removeRange(1, _history.length);
+  }
 }
 
 /// Snapshot mínimo de AiSettings para no acoplar el agente al singleton.
@@ -151,8 +223,14 @@ class AiSettingsSnapshot {
     required this.baseUrl,
     required this.model,
     required this.apiKey,
+    this.temperature = 0.7,
+    this.maxTokens = 0,
+    this.timeoutSeconds = 180,
   });
   final String baseUrl;
   final String model;
   final String apiKey;
+  final double temperature;
+  final int maxTokens;
+  final int timeoutSeconds;
 }

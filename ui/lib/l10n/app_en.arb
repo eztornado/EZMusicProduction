@@ -263,19 +263,6 @@
   "aiFailed": "Could not generate: {error}",
   "aiBusy": "A generation is already running",
   "aiApplied": "Generated clip applied",
-  "arrangerToolbarButton": "Arrange",
-  "arrangerToolbarTooltip": "Create a multi-track arrangement with AI",
-  "arrangerTitle": "AI arranger",
-  "arrangerSubtitle": "Compose several tracks at once with an external model",
-  "arrangerBrief": "What do you want to create?",
-  "arrangerBriefHint": "e.g. 16 bars of organic house: groovy drums, moving bass, warm pads and a simple lead",
-  "arrangerPrivacyHint": "Only the compact context (tracks, chords and MIDI excerpts) is sent to the server you configure; audio never leaves this computer.",
-  "arrangerBars": "Bars",
-  "arrangerBarsCustom": "Custom",
-  "arrangerBarsRange": "1–64",
-  "arrangerBarsInvalid": "Enter a number between 1 and 64.",
-  "arrangerStartBeginning": "From the start of the project",
-  "arrangerStartAtBar": "From bar {bar}",
   "@arrangerStartAtBar": {
     "placeholders": {
       "bar": {
@@ -283,20 +270,7 @@
       }
     }
   },
-  "arrangerNoKey": "Set an API key in AI settings, or use a local server.",
-  "arrangerSettings": "AI settings",
-  "arrangerThinking": "The model is composing…",
-  "arrangerAnalyzing": "Analyzing the brief and researching the style…",
-  "arrangerThinkingHint": "The brief analysis and arrangement can take a few minutes. The project does not change until you apply it.",
-  "arrangerRefining": "Refining the proposal…",
-  "arrangerCancelRequest": "Cancel request",
-  "arrangerCancelling": "Cancelling…",
-  "arrangerClose": "Close",
-  "arrangerGenerate": "Create arrangement",
   "arrangerCancel": "Cancel",
-  "arrangerDiscard": "Discard",
-  "arrangerApply": "Apply arrangement",
-  "arrangerApplyFailed": "Could not apply: {error}",
   "@arrangerApplyFailed": {
     "placeholders": {
       "error": {
@@ -304,7 +278,6 @@
       }
     }
   },
-  "arrangerGenerationFailed": "Could not generate: {error}",
   "@arrangerGenerationFailed": {
     "placeholders": {
       "error": {
@@ -312,8 +285,6 @@
       }
     }
   },
-  "arrangerProposal": "Proposal",
-  "arrangerSummary": "{newTracks} new · {reusedTracks} reused · {clips} clips · {notes} notes",
   "@arrangerSummary": {
     "placeholders": {
       "newTracks": {
@@ -330,15 +301,6 @@
       }
     }
   },
-  "arrangerPreviewHint": "Applying it creates a single undo entry.",
-  "arrangerRefineHint": "What to improve (optional)",
-  "arrangerRefineDefault": "Improve the groove, voice leading and contrast between sections.",
-  "arrangerRefine": "Refine",
-  "arrangerRoleTrack": "track",
-  "arrangerInstrumentDefault": "project instrument",
-  "arrangerExistingTrack": "Existing",
-  "arrangerNewTrack": "New",
-  "arrangerTrackStats": "{clips} clips · {notes} notes",
   "@arrangerTrackStats": {
     "placeholders": {
       "clips": {
@@ -572,28 +534,12 @@
   "performanceGenericController": "Generic controller",
   "performanceMiniLab": "MiniLab 3",
   "brainDialogTitle": "Studio Brain (local AI)",
-  "brainLocalBadge": "No LLM · offline",
-  "brainTaskCompose": "Compose from scratch",
-  "brainTaskExtend": "Extend",
-  "brainTaskComplement": "Complement",
-  "brainTaskFix": "Fix",
-  "brainPromptHint": "Describe what you want: \"trap oscuro con 808\", \"pop alegre para radio\", \"banda sonora épica\"…",
-  "brainStyleLabel": "Style:",
-  "brainStyleAuto": "Auto (from prompt)",
-  "brainSeedLabel": "Seed:",
-  "brainPrivacyNote": "100% local · nothing leaves your machine",
-  "brainReplacesTrack": "replaces content",
-  "brainFeedbackQuestion": "Did the plan work for you?",
-  "brainFeedbackUpTooltip": "Good — learn from this",
-  "brainFeedbackDownTooltip": "Not really — avoid this direction",
-  "brainFeedbackNote": "your feedback tunes future generations (local file)",
-  "brainClose": "Close",
-  "brainApplyButton": "Apply to project",
-  "brainGenerateButton": "Generate",
   "brainToolbarButton": "Brain",
   "brainToolbarTooltip": "Studio Brain: compose, extend, complete or fix — local AI, no LLM",
   "brainMusicVaeButton": "🎵 Melody (MusicVAE)",
   "agentWelcome": "Hi! I'm your production copilot. Ask me to compose, extend, complete or fix — I can see your project and the installed plugins.",
   "agentInputHint": "Ask me anything about your project…",
-  "agentToolbarTooltip": "Studio Brain: live AI copilot for your project"
+  "agentToolbarTooltip": "Studio Brain: live AI copilot for your project",
+  "agentSettingsTooltip": "AI settings: endpoint, model and API key",
+  "agentNewChat": "New conversation"
 }
