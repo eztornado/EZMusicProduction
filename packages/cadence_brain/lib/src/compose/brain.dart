@@ -74,33 +74,66 @@ class MusicBrain {
 
   // -------------------------------------------------------------------------
 
-  BrainResult compose(String prompt, ProjectState project, {CompositionOptions? options}) {
+  BrainResult compose(
+    String prompt,
+    ProjectState project, {
+    CompositionOptions? options,
+  }) {
     final opts = _withCorpus(prompt, options ?? defaultOptions, project);
-    final intent = interpretIntent(prompt, projectHasMaterial: project.hasMaterial);
+    final intent = interpretIntent(
+      prompt,
+      projectHasMaterial: project.hasMaterial,
+    );
     final composition = planComposition(intent, project, opts);
     final corpusEntry = opts.corpusEntry;
-    return _finish(BrainTask.compose, intent, composition, opts, corpusEntry: corpusEntry);
+    return _finish(
+      BrainTask.compose,
+      intent,
+      composition,
+      opts,
+      corpusEntry: corpusEntry,
+    );
   }
 
   /// Merges corpus retrieval into the options: the top match for the
   /// prompt's style becomes the inspiration (form + progression + key).
-  CompositionOptions _withCorpus(String prompt, CompositionOptions opts, ProjectState project) {
+  CompositionOptions _withCorpus(
+    String prompt,
+    CompositionOptions opts,
+    ProjectState project,
+  ) {
     if (!useCorpus || opts.corpusEntry != null) return opts;
-    final intent = interpretIntent(prompt, projectHasMaterial: project.hasMaterial);
+    final intent = interpretIntent(
+      prompt,
+      projectHasMaterial: project.hasMaterial,
+    );
     final styleId = opts.forceStyleId ?? intent.style.id;
-    final matches = retrieveFromCorpus(CorpusQuery(
-      styleId: styleId,
-      tempoBpm: intent.tempoHint,
-      energy: intent.energyBias,
-      moodTags: intent.structureHints,
-    ));
+    final matches = retrieveFromCorpus(
+      CorpusQuery(
+        styleId: styleId,
+        tempoBpm: intent.tempoHint,
+        energy: intent.energyBias,
+        moodTags: intent.structureHints,
+      ),
+    );
     if (matches.isEmpty) return opts;
-    final entry = matches.first.entry;
+    // El corpus es INSPIRACIÓN, no plantilla: antes forzaba SIEMPRE el
+    // top-1 (misma forma + misma progresión en cada generación = todo
+    // salía igual). Ahora rota entre las candidatas y solo fuerza la
+    // mitad de las veces; el resto cae al pool del estilo (que rota por
+    // seed). Sin seed explícita el resultado es un tiro nuevo cada vez.
+    final rng = Rng(opts.seed ?? DateTime.now().microsecondsSinceEpoch);
+    final pool = matches.length.clamp(1, 4);
+    final entry = matches[rng.nextInt(pool)].entry;
+    if (rng.next() >= 0.5) {
+      return opts; // cae al pool del estilo con TODOS los overrides intactos
+    }
     return CompositionOptions(
       seed: opts.seed,
       forceStyleId: opts.forceStyleId,
       forceFormId: opts.forceFormId ?? entry.formId,
-      forceProgressionRoman: opts.forceProgressionRoman ?? entry.progressionRoman,
+      forceProgressionRoman:
+          opts.forceProgressionRoman ?? entry.progressionRoman,
       forceTempo: opts.forceTempo,
       preferMinor: opts.preferMinor,
       densityBias: opts.densityBias,
@@ -110,7 +143,11 @@ class MusicBrain {
     );
   }
 
-  BrainResult extend(String prompt, ProjectState project, {CompositionOptions? options}) {
+  BrainResult extend(
+    String prompt,
+    ProjectState project, {
+    CompositionOptions? options,
+  }) {
     final opts = options ?? defaultOptions;
     final intent = interpretIntent(prompt, projectHasMaterial: true);
     if (!project.hasMaterial) {
@@ -131,7 +168,11 @@ class MusicBrain {
     );
   }
 
-  BrainResult complement(String prompt, ProjectState project, {CompositionOptions? options}) {
+  BrainResult complement(
+    String prompt,
+    ProjectState project, {
+    CompositionOptions? options,
+  }) {
     final opts = options ?? defaultOptions;
     final intent = interpretIntent(prompt, projectHasMaterial: true);
     if (!project.hasMaterial) {
@@ -146,7 +187,11 @@ class MusicBrain {
   /// and clamps velocities. Drums are only sanity-checked. The result reuses
   /// the original track ids; the caller must clear those tracks first
   /// ([BrainResult.requiresClearTracks]).
-  BrainResult fix(String prompt, ProjectState project, {CompositionOptions? options}) {
+  BrainResult fix(
+    String prompt,
+    ProjectState project, {
+    CompositionOptions? options,
+  }) {
     final intent = interpretIntent(prompt, projectHasMaterial: true);
     final analyzed = analyzeProject(project);
     final key = analyzed.key.key;
@@ -167,7 +212,8 @@ class MusicBrain {
         track.instrument.isNotEmpty ? track.instrument : track.name,
       );
       final role = resolved?.profile.role;
-      final isDrums = role == InstrumentRole.drums || role == InstrumentRole.percussion;
+      final isDrums =
+          role == InstrumentRole.drums || role == InstrumentRole.percussion;
       final profile = resolved?.profile;
 
       final planTrack = PlanTrack(
@@ -185,15 +231,18 @@ class MusicBrain {
         // Transform with absolute positions, then re-relativize.
         final fixed = <PlannedNote>[];
         final seen = <String>{};
-        final absolute = clip.notes
-            .map((n) => PlannedNote(
-                  pitch: n.pitch,
-                  startBeat: clip.startBeat + n.startBeat,
-                  lengthBeats: n.lengthBeats,
-                  velocity: n.velocity,
-                ))
-            .toList()
-          ..sort((a, b) => a.startBeat.compareTo(b.startBeat));
+        final absolute =
+            clip.notes
+                .map(
+                  (n) => PlannedNote(
+                    pitch: n.pitch,
+                    startBeat: clip.startBeat + n.startBeat,
+                    lengthBeats: n.lengthBeats,
+                    velocity: n.velocity,
+                  ),
+                )
+                .toList()
+              ..sort((a, b) => a.startBeat.compareTo(b.startBeat));
 
         PlannedNote? previous;
         for (var i = 0; i < absolute.length; i++) {
@@ -228,7 +277,10 @@ class MusicBrain {
           if (previous != null &&
               previous.pitch == pitch &&
               note.startBeat < previous.endBeat) {
-            length = (previous.startBeat + previous.lengthBeats - note.startBeat).clamp(0.0, length);
+            length = (previous.startBeat +
+                    previous.lengthBeats -
+                    note.startBeat)
+                .clamp(0.0, length);
             if (length <= 0.01) {
               removedNotes++;
               continue;
@@ -249,12 +301,14 @@ class MusicBrain {
         }
         // Re-relativize into the clip.
         for (final note in fixed) {
-          planClip.notes.add(PlanNote(
-            pitch: note.pitch,
-            startBeat: (note.startBeat - clip.startBeat).clamp(0, kMaxBeat),
-            lengthBeats: note.lengthBeats,
-            velocity: note.velocity,
-          ));
+          planClip.notes.add(
+            PlanNote(
+              pitch: note.pitch,
+              startBeat: (note.startBeat - clip.startBeat).clamp(0, kMaxBeat),
+              lengthBeats: note.lengthBeats,
+              velocity: note.velocity,
+            ),
+          );
           final end = note.startBeat - clip.startBeat + note.lengthBeats;
           if (end > planClip.lengthBeats) planClip.lengthBeats = end;
         }
@@ -274,7 +328,8 @@ class MusicBrain {
     );
     final warnings = <String>[
       if (removedNotes > 0) '$removedNotes notas rotas eliminadas',
-      if (fixedNotes > 0) '$fixedNotes notas ajustadas (registro/tonalidad/velocity)',
+      if (fixedNotes > 0)
+        '$fixedNotes notas ajustadas (registro/tonalidad/velocity)',
       if (cleared.isNotEmpty)
         'Las pistas ${cleared.join(', ')} se reemplazan (misma entrada de undo)',
     ];
@@ -310,7 +365,10 @@ class MusicBrain {
     CompositionOptions opts, {
     CorpusEntry? corpusEntry,
   }) {
-    final seed = opts.seed ?? Rng.seedFromString(intent.prompt ?? composition.style.id);
+    // SIN seed explícita cada composición es un tiro nuevo (time-seed): el
+    // hash del prompt hacía que el mismo texto produjera SIEMPRE la misma
+    // música. La seed del usuario sigue siendo determinista.
+    final seed = opts.seed ?? DateTime.now().microsecondsSinceEpoch;
     final plan = buildArrangementPlan(composition, seed);
     final notes = <PlannedNote>[];
     final byRole = <String, List<PlannedNote>>{};

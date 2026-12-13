@@ -561,6 +561,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get servicePluginsLoaded => 'プラグインを読み込みました';
 
   @override
+  String servicePluginsPending(String count) {
+    return '一部のインストゥルメントは読み込み中です。プロジェクトはすでに開いています（残り$count）';
+  }
+
+  @override
   String serviceAddFailed(String path, String detail) {
     return '$path を追加できませんでした — `cadence-cli tone` でトーンを生成するか、CADENCE_ASSETS_DIR を確認してください。（$detail）';
   }

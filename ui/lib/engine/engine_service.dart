@@ -2498,18 +2498,32 @@ class EngineService extends ChangeNotifier {
 
       onProgress?.call(0.18);
       var lastDone = -1;
-      // The message thread drains one plugin per event-loop pass. Poll the
-      // atomic count instead of calling the blocking pump from Dart: the
-      // modal bar keeps animating even while a sampled instrument loads.
+      var lastProgressAt = DateTime.now();
+      final startedAt = DateTime.now();
+      // Watchdog: un plugin atascado (instalación rota, login de sample
+      // library…) NO debe congelar la app para nunca. Con 45 s sin progreso
+      // o 4 min en total se continúa con lo cargado — el documento YA está
+      // en el proyecto; solo quedarían instrumentos pendientes.
       while (true) {
         final remaining = _engine.pendingPluginJobCount;
         if (remaining <= 0) break;
         final done = (total - remaining).clamp(0, total).toInt();
         if (done != lastDone) {
           lastDone = done;
+          lastProgressAt = DateTime.now();
           onStatus?.call(
               L10n.current.progressLoadingInstruments(done, total));
           onProgress?.call(0.18 + 0.82 * done / total);
+        }
+        final stalled = DateTime.now().difference(lastProgressAt) >
+            const Duration(seconds: 45);
+        final tooLong = DateTime.now().difference(startedAt) >
+            const Duration(minutes: 4);
+        if (stalled || tooLong) {
+          statusMessage =
+              L10n.current.servicePluginsPending('$remaining');
+          onStatus?.call(statusMessage!);
+          break;
         }
         await Future<void>.delayed(const Duration(milliseconds: 16));
       }
