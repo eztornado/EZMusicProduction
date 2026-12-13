@@ -28,7 +28,7 @@ class AgentConfig {
     required this.model,
     required this.apiKey,
     this.temperature = 0.7,
-    this.maxToolIterations = 8,
+    this.maxToolIterations = 32,
     this.timeoutSeconds = 180,
     this.maxTokens = 0, // 0 = no enviar el campo
   });
