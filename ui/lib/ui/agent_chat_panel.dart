@@ -41,6 +41,8 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
     if (_agent.chat.isEmpty) {
       _agent.chat.add(AgentChatEntry.assistant(context.l10n.agentWelcome));
     }
+    // Al abrir el panel, muestra lo ÚLTIMO (el historial puede ser largo).
+    _scrollToEnd(force: true);
   }
 
   @override
@@ -73,19 +75,24 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
     if (text.isEmpty || _agent.busy) return;
     _input.clear();
     _syncSettings(); // el usuario pudo cambiar ajustes con el panel abierto
+    _scrollToEnd(force: true); // su mensaje, sea donde esté la vista
     try {
       // send() añade el mensaje del usuario y CADA tool al log; onEvent
-      // repinta en vivo mientras el modelo trabaja.
-      await _agent.send(text, onEvent: () {
-        if (mounted) setState(() {});
-        _scrollToEnd();
-      });
+      // repinta en vivo mientras el modelo trabaja (sin forzar el salto:
+      // el usuario puede estar releyendo más arriba).
+      await _agent.send(
+        text,
+        onEvent: () {
+          if (mounted) setState(() {});
+          _scrollToEnd();
+        },
+      );
     } catch (error) {
       _agent.logError('$error');
     }
     if (!mounted) return;
     setState(() {});
-    _scrollToEnd();
+    _scrollToEnd(force: true); // la respuesta final
   }
 
   /// MusicVAE: regenera la melodía de la pista principal con los modelos
@@ -93,20 +100,22 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
   Future<void> _regenerateMelody() async {
     if (_agent.busy) return;
     setState(() => _agent.logTool('musicvae_melody', '…'));
-    _scrollToEnd();
+    _scrollToEnd(force: true);
     try {
       // Usa la tool directamente: mismo camino que el LLM (un undo).
       final tools = _agent.buildTools();
       final tool = tools.firstWhere((t) => t.name == 'musicvae_melody');
       final result = await tool.call({});
-      _agent.logTool('musicvae_melody',
-          result.contains('error') ? result : 'melodía regenerada y aplicada');
+      _agent.logTool(
+        'musicvae_melody',
+        result.contains('error') ? result : 'melodía regenerada y aplicada',
+      );
     } catch (error) {
       _agent.logError('$error');
     }
     if (!mounted) return;
     setState(() {});
-    _scrollToEnd();
+    _scrollToEnd(force: true);
   }
 
   void _clearChat() {
@@ -116,10 +125,18 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
     }
   }
 
-  void _scrollToEnd() {
+  /// Salta al final SOLO si el usuario ya estaba viendo el final (±120 px).
+  /// El salto incondicional peleaba con el usuario: mientras el agente
+  /// trabaja, cada evento de tool te devolvía abajo y no podías releer lo
+  /// anterior. [force] solo para acciones iniciadas por el usuario (enviar
+  /// mensaje, regenerar melodía).
+  void _scrollToEnd({bool force = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) {
-        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      if (!_scroll.hasClients) return;
+      final position = _scroll.position;
+      final nearBottom = position.maxScrollExtent - position.pixels < 120;
+      if (force || nearBottom) {
+        _scroll.jumpTo(position.maxScrollExtent);
       }
     });
   }
@@ -139,24 +156,31 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
             _header(l10n),
             Divider(height: 1, color: AppColors.border),
             Expanded(
-              child: ListView.builder(
+              child: Scrollbar(
                 controller: _scroll,
-                padding: const EdgeInsets.all(10),
-                itemCount: _agent.chat.length,
-                itemBuilder: (context, index) => _entry(_agent.chat[index]),
+                thumbVisibility: true,
+                child: ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.all(10),
+                  itemCount: _agent.chat.length,
+                  itemBuilder: (context, index) => _entry(_agent.chat[index]),
+                ),
               ),
             ),
             if (_agent.busy)
               const Padding(
                 padding: EdgeInsets.all(6),
-                child: Row(children: [
-                  SizedBox(
+                child: Row(
+                  children: [
+                    SizedBox(
                       width: 14,
                       height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2)),
-                  SizedBox(width: 8),
-                  Text('…', style: TextStyle(fontSize: 11)),
-                ]),
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 8),
+                    Text('…', style: TextStyle(fontSize: 11)),
+                  ],
+                ),
               ),
             Divider(height: 1, color: AppColors.border),
             Padding(
@@ -205,10 +229,17 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
         children: [
           Icon(Icons.psychology_alt_rounded, color: AppColors.accent, size: 18),
           const SizedBox(width: 8),
-          Text(l10n.brainDialogTitle,
-              style:
-                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          const Spacer(),
+          // Expanded (no Spacer): si el título no absorbe el espacio sobrante,
+          // la Row desborda y el layout aborta rompiendo el viewport de la
+          // lista (sin scroll).
+          Expanded(
+            child: Text(
+              l10n.brainDialogTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
           IconButton(
             tooltip: l10n.agentSettingsTooltip,
             icon: const Icon(Icons.settings_outlined, size: 16),
@@ -251,7 +282,11 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(
             children: [
-              Icon(Icons.build_circle_outlined, size: 13, color: AppColors.textFaint),
+              Icon(
+                Icons.build_circle_outlined,
+                size: 13,
+                color: AppColors.textFaint,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -265,8 +300,10 @@ class _AgentChatPanelState extends State<AgentChatPanel> {
       case AgentChatKind.error:
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Text(entry.text,
-              style: TextStyle(fontSize: 12, color: AppColors.danger)),
+          child: Text(
+            entry.text,
+            style: TextStyle(fontSize: 12, color: AppColors.danger),
+          ),
         );
       case AgentChatKind.assistant:
         return Padding(
