@@ -182,6 +182,14 @@
   "soundLibDownload": "ダウンロード",
   "soundLibLicenseFile": "出典: {url}\nEZMusicProduction が {date} にダウンロード。\n商用利用の前に、リンク先の利用条件をご確認ください。",
   "servicePluginsLoaded": "プラグインを読み込みました",
+  "servicePluginsPending": "一部のインストゥルメントは読み込み中です。プロジェクトはすでに開いています（残り{count}）",
+  "@servicePluginsPending": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "serviceAddFailed": "{path} を追加できませんでした — `cadence-cli tone` でトーンを生成するか、CADENCE_ASSETS_DIR を確認してください。（{detail}）",
   "serviceAudioDeviceError": "オーディオデバイスを開けませんでした: {detail}",
   "servicePluginsLoadedCount": "{count} プラグインを読み込みました",

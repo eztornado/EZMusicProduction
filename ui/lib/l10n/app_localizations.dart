@@ -1129,6 +1129,12 @@ abstract class AppLocalizations {
   /// **'Plugins cargados'**
   String get servicePluginsLoaded;
 
+  /// No description provided for @servicePluginsPending.
+  ///
+  /// In es, this message translates to:
+  /// **'Algunos instrumentos siguen cargando; el proyecto ya está abierto ({count} pendientes)'**
+  String servicePluginsPending(String count);
+
   /// No description provided for @serviceAddFailed.
   ///
   /// In es, this message translates to:
@@ -1140,12 +1146,6 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'No se pudo abrir el dispositivo de audio: {detail}'**
   String serviceAudioDeviceError(String detail);
-
-  /// Some plugin jobs are still pending after the watchdog timeout.
-  ///
-  /// In es, this message translates to:
-  /// **'Algunos instrumentos siguen cargando; el proyecto ya está abierto ({count} pendientes)'**
-  String servicePluginsPending(String count);
 
   /// No description provided for @servicePluginsLoadedCount.
   ///
