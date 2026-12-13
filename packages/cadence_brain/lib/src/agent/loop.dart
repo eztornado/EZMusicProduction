@@ -28,7 +28,7 @@ class AgentConfig {
     required this.model,
     required this.apiKey,
     this.temperature = 0.7,
-    this.maxToolIterations = 32,
+    this.maxToolIterations = 0, // 0 = sin límite (guardia anti-bucle off)
     this.timeoutSeconds = 180,
     this.maxTokens = 0, // 0 = no enviar el campo
   });
@@ -124,7 +124,10 @@ class AgentLoop {
     final toolEvents = <(String, String)>[];
     var iterations = 0;
 
-    while (iterations < config.maxToolIterations) {
+    // maxToolIterations <= 0 → sin límite: el turno corre hasta que el
+    // modelo deje de llamar tools por sí mismo.
+    while (config.maxToolIterations <= 0 ||
+        iterations < config.maxToolIterations) {
       iterations++;
       final response = await _chatCompletion(messages);
       final choice = (response['choices'] as List?)?.firstOrNull;
