@@ -16,16 +16,13 @@ import 'local_app_controller.dart';
 /// Una entrada del log del chat (user/assistant/tool/error).
 class AgentChatEntry {
   const AgentChatEntry.assistant(this.text)
-      : kind = AgentChatKind.assistant,
-        tool = null;
-  const AgentChatEntry.user(this.text)
-      : kind = AgentChatKind.user,
-        tool = null;
-  const AgentChatEntry.tool(this.tool, this.text)
-      : kind = AgentChatKind.tool;
+    : kind = AgentChatKind.assistant,
+      tool = null;
+  const AgentChatEntry.user(this.text) : kind = AgentChatKind.user, tool = null;
+  const AgentChatEntry.tool(this.tool, this.text) : kind = AgentChatKind.tool;
   const AgentChatEntry.error(this.text)
-      : kind = AgentChatKind.error,
-        tool = null;
+    : kind = AgentChatKind.error,
+      tool = null;
 
   final String text;
   final String? tool;
@@ -102,18 +99,34 @@ class AgentService {
       projectContext: controller.projectContext,
       compose: (request) => brainService.runForAgent(request),
       planStore: _planStore,
-      applyPlan: controller.applyArrangementPlan,
-      mixAnalyze: ({String prompt = '', double targetLufs = -14}) =>
-          controller.mixAnalyze(prompt: prompt, targetLufs: targetLufs),
+      applyPlan: (planJson) async {
+        final result = await controller.applyArrangementPlan(planJson);
+        _syncUi();
+        return result;
+      },
+      mixAnalyze:
+          ({String prompt = '', double targetLufs = -14}) =>
+              controller.mixAnalyze(prompt: prompt, targetLufs: targetLufs),
       mixState: () => _waitMixState(controller),
-      mixApply: ({String? issueId, String? movesJson}) =>
-          controller.mixApply(issueId: issueId, movesJson: movesJson),
-      engineCommand: (cmd, params) => controller.command(cmd, params),
+      mixApply: ({String? issueId, String? movesJson}) async {
+        final result = await controller.mixApply(
+          issueId: issueId,
+          movesJson: movesJson,
+        );
+        _syncUi();
+        return result;
+      },
+      engineCommand: (cmd, params) async {
+        final result = await controller.command(cmd, params);
+        _syncUi();
+        return result;
+      },
       musicvaeMelody: ({int? trackId, int bars = 8, int? seed}) async {
-        final resolvedTrack = trackId ??
-            await _firstMelodyTrack(controller);
+        final resolvedTrack = trackId ?? await _firstMelodyTrack(controller);
         if (resolvedTrack == null) {
-          return {'error': 'no hay ninguna pista MIDI con clips para regenerar'};
+          return {
+            'error': 'no hay ninguna pista MIDI con clips para regenerar',
+          };
         }
         final clipId = await regenerateMelodyMusicVAE(
           trackId: resolvedTrack,
@@ -122,18 +135,31 @@ class AgentService {
           seed: seed,
         );
         return clipId == null
-            ? {'error': 'MusicVAE no disponible o el job falló (¿modelos '
-                'AI instalados en ~/Music/EZMusicProduction/AI Models?)'}
+            ? {
+              'error':
+                  'MusicVAE no disponible o el job falló (¿modelos '
+                  'AI instalados en ~/Music/EZMusicProduction/AI Models?)',
+            }
             : {'applied_clip': clipId, 'track_id': resolvedTrack, 'bars': bars};
       },
     );
+  }
+
+  /// El agente muta el proyecto por [LocalAppController] (bindings directos
+  /// al engine). El snapshot que pinta timeline/mixer/status vive en
+  /// [EngineService] y solo se refresca en SUS métodos: sin este sync, la
+  /// línea de tiempo queda vacía aunque el engine tenga el material (y suene).
+  /// [EngineService.refresh] re-pulla el snapshot y notifica a los listeners.
+  void _syncUi() {
+    engineService.refresh();
   }
 
   /// mix_state con espera acotada: el análisis es un job del engine que
   /// tarda unos segundos. Sin esto el modelo sondea en bucle y agota las
   /// iteraciones (visto con un LLM real).
   Future<Map<String, dynamic>> _waitMixState(
-      LocalAppController controller) async {
+    LocalAppController controller,
+  ) async {
     final deadline = DateTime.now().add(const Duration(seconds: 25));
     var state = await controller.mixState();
     while (state['running'] == true && DateTime.now().isBefore(deadline)) {
@@ -143,7 +169,8 @@ class AgentService {
     if (state['running'] == true) {
       return {
         ...state,
-        'nota': 'sigue analizando; pide el resultado en un momento '
+        'nota':
+            'sigue analizando; pide el resultado en un momento '
             '(vuelve a llamar a mix_state UNA vez)',
       };
     }
