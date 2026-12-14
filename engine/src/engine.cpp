@@ -9011,28 +9011,27 @@ const char* Engine::trackFxParams(TrackId trackId, int slotIndex)
 const char* Engine::trackFxParam(TrackId trackId, int slotIndex,
                                  const juce::String& paramId)
 {
-    runOnMessageThread([&] {
-        auto proc = transport_->fxProcessorFor(trackId, slotIndex);
-        auto* param = findFxParam(proc.get(), paramId);
-        if (param == nullptr)
-        {
-            fxParamStringOut_ = "{\"error\":\"parametro no encontrado: "
-                + paramId.toStdString() + "\"}";
-            return;
-        }
-        const float value = param->getValue();
-        juce::String json = "{\"nombre\":"
-            + fxJsonString(param->getName(32))
-            + ",\"valor\":" + juce::String(value, 3)
-            + ",\"defecto\":" + juce::String(param->getDefaultValue(), 3)
-            + ",\"min\":" + fxJsonString(param->getText(0.0f, 12))
-            + ",\"max\":" + fxJsonString(param->getText(1.0f, 12))
-            + ",\"texto\":" + fxJsonString(param->getText(value, 12));
-        if (param->getLabel().isNotEmpty())
-            json += ",\"unidad\":" + fxJsonString(param->getLabel());
-        json += "}";
-        fxParamStringOut_ = json.toStdString();
-    });
+    // Ver trackFxParams: sin message thread (deadlock desde Flutter).
+    auto proc = transport_->fxProcessorFor(trackId, slotIndex);
+    auto* param = findFxParam(proc.get(), paramId);
+    if (param == nullptr)
+    {
+        fxParamStringOut_ = "{\"error\":\"parametro no encontrado: "
+            + paramId.toStdString() + "\"}";
+        return fxParamStringOut_.c_str();
+    }
+    const float value = param->getValue();
+    juce::String json = "{\"nombre\":"
+        + fxJsonString(param->getName(32))
+        + ",\"valor\":" + juce::String(value, 3)
+        + ",\"defecto\":" + juce::String(param->getDefaultValue(), 3)
+        + ",\"min\":" + fxJsonString(param->getText(0.0f, 12))
+        + ",\"max\":" + fxJsonString(param->getText(1.0f, 12))
+        + ",\"texto\":" + fxJsonString(param->getText(value, 12));
+    if (param->getLabel().isNotEmpty())
+        json += ",\"unidad\":" + fxJsonString(param->getLabel());
+    json += "}";
+    fxParamStringOut_ = json.toStdString();
     return fxParamStringOut_.c_str();
 }
 
@@ -9042,19 +9041,14 @@ juce::Result Engine::setTrackFxParam(TrackId trackId, int slotIndex,
 {
     if (value01 < 0.0f || value01 > 1.0f)
         return fail("value debe estar normalizado 0-1");
-    juce::Result result = juce::Result::ok();
-    runOnMessageThread([&] {
-        auto proc = transport_->fxProcessorFor(trackId, slotIndex);
-        auto* param = findFxParam(proc.get(), paramId);
-        if (param == nullptr)
-        {
-            result = fail("parametro no encontrado: " + paramId);
-            return;
-        }
-        param->setValueNotifyingHost(
-            juce::jlimit(0.0f, 1.0f, value01));
-    });
-    return result;
+    // setValueNotifyingHost es thread-safe (encola hacia el host); el
+    // automation del engine ya cambia parámetros desde el hilo de audio.
+    auto proc = transport_->fxProcessorFor(trackId, slotIndex);
+    auto* param = findFxParam(proc.get(), paramId);
+    if (param == nullptr)
+        return fail("parametro no encontrado: " + paramId);
+    param->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, value01));
+    return juce::Result::ok();
 }
 
 const char* Engine::trackInstrumentName(TrackId trackId) const
