@@ -1054,6 +1054,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String get prefDebugModeHelp => '上部バーにデバッグボタンを表示し、AIアレンジのプロンプトを含むアプリの活動を記録します。';
 
   @override
+  String get prefClearLogsButton => '削除';
+
+  @override
+  String prefClearLogs(Object kb) {
+    return 'ローカルログ: $kb KB';
+  }
+
+  @override
   String get debugConsoleTitle => 'デバッグコンソール';
 
   @override

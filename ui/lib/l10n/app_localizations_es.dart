@@ -1054,6 +1054,14 @@ class AppLocalizationsEs extends AppLocalizations {
   String get prefDebugModeHelp => 'Muestra el botón Debug en la barra superior y registra la actividad de la app, incluidos los prompts de Arreglo IA.';
 
   @override
+  String get prefClearLogsButton => 'Borrar';
+
+  @override
+  String prefClearLogs(Object kb) {
+    return 'Logs locales: $kb KB';
+  }
+
+  @override
   String get debugConsoleTitle => 'Consola de depuración';
 
   @override

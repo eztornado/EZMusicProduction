@@ -392,6 +392,8 @@
   "prefSectionDebug": "Debugging",
   "prefDebugMode": "Debug mode",
   "prefDebugModeHelp": "Shows the Debug button in the top bar and records app activity, including AI Arrangement prompts.",
+  "prefClearLogsButton": "Clear",
+  "prefClearLogs": "Local logs: {kb} KB",
   "debugConsoleTitle": "Debug console",
   "debugConsoleLive": "Live",
   "debugConsolePaused": "Paused",

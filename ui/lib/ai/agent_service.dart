@@ -12,6 +12,8 @@ import 'package:cadence_brain/cadence_brain.dart';
 import '../engine/engine_service.dart';
 import 'brain_service.dart';
 import 'local_app_controller.dart';
+import 'agent_chat_logger.dart';
+import '../debug/debug_settings.dart';
 import 'plugin_knowledge_service.dart';
 
 /// Una entrada del log del chat (user/assistant/tool/error).
@@ -225,20 +227,38 @@ class AgentService {
     busy = true;
     chat.add(AgentChatEntry.user(userText));
     onEvent?.call();
+    final config = _agentConfig();
+    if (DebugSettings.enabled) {
+      AgentChatLogger.logTurnStart(
+        userText: userText,
+        model: config.model,
+        baseUrl: config.baseUrl,
+        maxTokens: config.maxTokens,
+      );
+    }
     try {
       final loop = AgentLoop(
-        config: _agentConfig(),
+        config: config,
         tools: buildTools(),
         onToolEvent: (tool, summary) {
           chat.add(AgentChatEntry.tool(tool, summary));
           onEvent?.call();
         },
+        // Registro persistente del turno en modo debug (JSONL en brain/).
+        onDebugEvent: DebugSettings.enabled
+            ? (event) => AgentChatLogger.log(event)
+            : null,
       );
       _history.add(AgentMessage.user(userText));
       final turn = await loop.run(List<AgentMessage>.of(_history));
       _history.add(AgentMessage.assistant(turn.finalText));
       chat.add(AgentChatEntry.assistant(turn.finalText));
       return turn.finalText;
+    } catch (error) {
+      if (DebugSettings.enabled) {
+        AgentChatLogger.logError('send', error);
+      }
+      rethrow;
     } finally {
       busy = false;
       onEvent?.call();

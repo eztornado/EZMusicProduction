@@ -392,6 +392,8 @@
   "prefSectionDebug": "デバッグ",
   "prefDebugMode": "デバッグモード",
   "prefDebugModeHelp": "上部バーにデバッグボタンを表示し、AIアレンジのプロンプトを含むアプリの活動を記録します。",
+  "prefClearLogsButton": "削除",
+  "prefClearLogs": "ローカルログ: {kb} KB",
   "debugConsoleTitle": "デバッグコンソール",
   "debugConsoleLive": "ライブ",
   "debugConsolePaused": "一時停止",

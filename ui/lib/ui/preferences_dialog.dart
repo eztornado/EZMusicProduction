@@ -12,6 +12,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_paths.dart';
+
+import '../ai/agent_chat_logger.dart';
 import '../debug/debug_log.dart';
 import '../debug/debug_settings.dart';
 import '../engine/engine_service.dart';
@@ -1561,24 +1563,59 @@ class _InterfaceSection extends StatelessWidget {
         const SizedBox(height: 14),
         _SettingsCard(
           title: l10n.prefSectionDebug,
-          child: SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            value: DebugSettings.enabled,
-            onChanged: (value) {
-              DebugSettings.save(enabled: value);
-              DebugLog.configure();
-              onChanged();
-            },
-            title: Text(
-              l10n.prefDebugMode,
-              style: TextStyle(fontSize: 12, color: _text),
+          child: Column(children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: DebugSettings.enabled,
+              onChanged: (value) {
+                DebugSettings.save(enabled: value);
+                DebugLog.configure();
+                onChanged();
+              },
+              title: Text(
+                l10n.prefDebugMode,
+                style: TextStyle(fontSize: 12, color: _text),
+              ),
+              subtitle: Text(
+                l10n.prefDebugModeHelp,
+                style: TextStyle(fontSize: 10, color: _muted),
+              ),
             ),
-            subtitle: Text(
-              l10n.prefDebugModeHelp,
-              style: TextStyle(fontSize: 10, color: _muted),
-            ),
-          ),
+            // Logs locales: debug.log + chat/tools del agente + eventos del
+            // corpus. El botón borra los tres y muestra el espacio liberado.
+            StatefulBuilder(builder: (context, setLocalState) {
+              final totalKb =
+                  ((DebugLog.size + AgentChatLogger.size) / 1024).round();
+              return Row(children: [
+                Expanded(
+                  child: Text(
+                    l10n.prefClearLogs(totalKb),
+                    style: TextStyle(fontSize: 10, color: _muted),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    DebugLog.clear();
+                    AgentChatLogger.clear();
+                    final events = File(
+                        '${cadenceConfigDirectory().path}/brain/events.jsonl');
+                    if (events.existsSync()) {
+                      events.writeAsStringSync('', flush: true);
+                    }
+                    setLocalState(() {});
+                    onChanged();
+                  },
+                  child: Text(
+                    l10n.prefClearLogsButton,
+                    style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.danger),
+                  ),
+                ),
+              ]);
+            }),
+          ]),
         ),
       ],
     );
