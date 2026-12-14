@@ -15,6 +15,7 @@ import 'local_app_controller.dart';
 import 'agent_chat_logger.dart';
 import '../debug/debug_settings.dart';
 import 'plugin_knowledge_service.dart';
+import 'web_search_service.dart';
 
 /// Una entrada del log del chat (user/assistant/tool/error).
 class AgentChatEntry {
@@ -144,6 +145,7 @@ class AgentService {
         return result;
       },
       pluginInfo: (name, trackId, slot) => knowledge.info(name, trackId, slot),
+      webSearch: (query) => WebSearchService.search(query),
       musicvaeMelody: ({int? trackId, int bars = 8, int? seed}) async {
         final resolvedTrack = trackId ?? await _firstMelodyTrack(controller);
         if (resolvedTrack == null) {

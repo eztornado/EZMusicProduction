@@ -276,8 +276,10 @@ CompositionPlan planComposition(
     sections: sections,
     harmonicBars: harmonicBars,
     casting: casting,
-    swing: style.swing,
-    humanize: style.humanize,
+    // Swing/humanize con leve variación por seed: cada pieza "se siente"
+    // interpretada de forma distinta.
+    swing: (style.swing + (rng.next() - 0.5) * 0.12).clamp(0.0, 0.35),
+    humanize: (style.humanize + rng.next() * 0.06).clamp(0.0, 0.3),
     bars: bar,
     learned: options.preferences?.forStyle(style.id),
     corpusEntryId: options.corpusEntry?.id,
@@ -670,8 +672,10 @@ CompositionPlan planContinuation(
     sections: sections,
     harmonicBars: harmonicBars,
     casting: casting,
-    swing: style.swing,
-    humanize: style.humanize,
+    // Swing/humanize con leve variación por seed: cada pieza "se siente"
+    // interpretada de forma distinta.
+    swing: (style.swing + (rng.next() - 0.5) * 0.12).clamp(0.0, 0.35),
+    humanize: (style.humanize + rng.next() * 0.06).clamp(0.0, 0.3),
     bars: bar,
     learned: options.preferences?.forStyle(style.id),
     corpusEntryId: options.corpusEntry?.id,
@@ -770,8 +774,10 @@ CompositionPlan planComplement(
     sections: [section],
     harmonicBars: harmonicBars,
     casting: casting,
-    swing: style.swing,
-    humanize: style.humanize,
+    // Swing/humanize con leve variación por seed: cada pieza "se siente"
+    // interpretada de forma distinta.
+    swing: (style.swing + (rng.next() - 0.5) * 0.12).clamp(0.0, 0.35),
+    humanize: (style.humanize + rng.next() * 0.06).clamp(0.0, 0.3),
     bars: startBar + bars,
     learned: options.preferences?.forStyle(style.id),
     corpusEntryId: options.corpusEntry?.id,
