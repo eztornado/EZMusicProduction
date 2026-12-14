@@ -251,9 +251,18 @@ class AgentService {
       );
       _history.add(AgentMessage.user(userText));
       final turn = await loop.run(List<AgentMessage>.of(_history));
-      _history.add(AgentMessage.assistant(turn.finalText));
-      chat.add(AgentChatEntry.assistant(turn.finalText));
-      return turn.finalText;
+      // El modelo a veces responde VACÍO tras tool errors (p.ej. un plan
+      // rechazado dos veces): nunca dejar al usuario sin explicación.
+      var finalText = turn.finalText.trim();
+      if (finalText.isEmpty && turn.toolEvents.isNotEmpty) {
+        final last = turn.toolEvents.last.$2;
+        finalText = 'No pude completar la edición. Último resultado: '
+            '${last.isEmpty ? '(sin detalle)' : last}\n'
+            '¿Pruebo con un alcance menor (una pista o un parámetro)?';
+      }
+      _history.add(AgentMessage.assistant(finalText));
+      chat.add(AgentChatEntry.assistant(finalText));
+      return finalText;
     } catch (error) {
       if (DebugSettings.enabled) {
         AgentChatLogger.logError('send', error);

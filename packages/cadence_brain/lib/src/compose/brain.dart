@@ -206,24 +206,54 @@ class MusicBrain {
     var fixedNotes = 0;
     var removedNotes = 0;
 
+    // FIX DIRIGIDO: si el usuario/LLM pide instrumentos concretos («mejora
+    // la línea de piano»), solo se corrigen esas pistas. En proyectos con
+    // muchas pistas el plan entero supera el límite del engine (16) y el
+    // fix entero era imposible.
+    final wanted =
+        (options?.extraInstruments ?? const [])
+            .map((e) => e.trim().toLowerCase())
+            .where((e) => e.isNotEmpty)
+            .toList();
+    const kMaxPlanTracks = 14; // el engine corta en 16; margen para adds
+
+    var includedTracks = 0;
+    var filteredOut = 0;
     for (final track in project.tracks) {
       // Tracks without a real id can never be applied: skip them before
       // counting so fixedNotes/removedNotes reflect only what is applied.
       if (!track.isMidi || track.clips.isEmpty || track.trackId <= 0) continue;
-      final resolved = resolveInstrumentToken(
+      final resolvedToken = resolveInstrumentToken(
         track.instrument.isNotEmpty ? track.instrument : track.name,
       );
-      final role = resolved?.profile.role;
+      final role = resolvedToken?.profile.role;
       final isDrums =
           role == InstrumentRole.drums || role == InstrumentRole.percussion;
-      final profile = resolved?.profile;
+      final profile = resolvedToken?.profile;
+
+      // Filtro por instrumentos pedidos (nombre, token o rol).
+      if (wanted.isNotEmpty) {
+        final hay =
+            '${track.name} ${track.instrument} ${resolvedToken?.label ?? ''}'
+                .toLowerCase();
+        final nameOk = wanted.any(hay.contains);
+        if (!nameOk) {
+          filteredOut++;
+          continue;
+        }
+      }
+      if (includedTracks >= kMaxPlanTracks) {
+        filteredOut++;
+        continue;
+      }
+      includedTracks++;
 
       final planTrack = PlanTrack(
         trackId: track.trackId > 0 ? track.trackId : -1,
         name: track.name,
         role: track.role,
         instrument: track.instrument,
-        instrumentName: resolved?.label ?? '',
+        instrumentName: resolvedToken?.label ?? '',
       );
       for (final clip in track.clips) {
         final planClip = PlanClip(
@@ -334,6 +364,12 @@ class MusicBrain {
         '$fixedNotes notas ajustadas (registro/tonalidad/velocity)',
       if (cleared.isNotEmpty)
         'Las pistas ${cleared.join(', ')} se reemplazan (misma entrada de undo)',
+      if (wanted.isNotEmpty && cleared.isEmpty)
+        'Ninguna pista MIDI coincide con ${wanted.join(', ')}: no hay nada '
+            'que corregir con ese filtro',
+      if (filteredOut > 0)
+        '$filteredOut pistas fuera del alcance del fix (filtro o límite de '
+            '$kMaxPlanTracks pistas)',
     ];
     return BrainResult(
       task: BrainTask.fix,
