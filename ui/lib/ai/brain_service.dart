@@ -108,6 +108,27 @@ class BrainService {
     return result;
   }
 
+  /// Modo musical pedido por el LLM; si no lo dijo, lo deducimos del ánimo.
+  /// null = decidir por estilo/energía.
+  bool? _modeFromRequest(AgentComposeRequest request) {
+    switch (request.mode) {
+      case 'menor':
+        return true;
+      case 'mayor':
+        return false;
+    }
+    final mood = '${request.mood ?? ''} ${request.prompt}'.toLowerCase();
+    final dark = RegExp(
+        r'triste|oscuro|sombr|melancol|nostalg|intimo|íntimo|emotiv|calmad|'
+        r'relajant|delicad|suave|nostálgico');
+    final bright = RegExp(
+        r'epico|épico|triunf|brillante|alegre|feliz|festivo|energic|'
+        r'victorios|celeste|hype');
+    if (dark.hasMatch(mood)) return true;
+    if (bright.hasMatch(mood)) return false;
+    return null;
+  }
+
   /// Applies a result through the engine. Fix mode travels inside the plan
   /// itself (`clear_tracks`), so the engine erases the replaced clips in the
   /// SAME undo entry — one undo restores everything.
@@ -178,6 +199,11 @@ class BrainService {
       forceKey: _parseSpanishKey(request.key),
       forceTempo: request.bpm,
       forceBars: request.bars,
+      preferMinor: _modeFromRequest(request),
+      extraInstruments: request.instruments,
+      energyOverride: request.energy == null
+          ? null
+          : (request.energy! * 2 - 1).clamp(-1.0, 1.0),
       preferences: preferences,
     );
     final result = switch (request.task) {

@@ -72,6 +72,10 @@ class AgentComposeRequest {
     this.key,
     this.bpm,
     this.bars,
+    this.mood,
+    this.mode,
+    this.instruments = const [],
+    this.energy,
   });
 
   final String prompt;
@@ -81,6 +85,21 @@ class AgentComposeRequest {
   final String? key; // 'La menor', 'A minor', 're menor'…
   final double? bpm;
   final int? bars;
+
+  /// Ánimo/textura en palabras del LLM ('íntimo y emotivo', 'épico
+  /// sombrío'…) traducido de referencias culturales del usuario.
+  final String? mood;
+
+  /// 'mayor' | 'menor' — modo musical que el LLM deduce de la referencia.
+  final String? mode;
+
+  /// Instrumentos concretos que la pieza debe llevar (traducidos de la
+  /// referencia o pedidos por el usuario). Se resuelven contra el catálogo
+  /// real instalado.
+  final List<String> instruments;
+
+  /// Energía 0..1 (0 muy calmado, 1 máxima energía) traducida del ánimo.
+  final double? energy;
 }
 
 /// Stores composed plans by id so the model applies them without echoing
@@ -203,6 +222,36 @@ List<AgentTool> defaultTools({
     },
     'bpm': {'type': 'number', 'description': 'tempo a forzar'},
     'bars': {'type': 'integer', 'description': 'compases totales a procurar'},
+    'mood': {
+      'type': 'string',
+      'description':
+          'ánimo/textura en 2-4 palabras. TRADUCE aquí referencias culturales '
+          'del usuario (artistas, bandas sonoras, subgéneros): p.ej. '
+          '"Made in Abyss / Kevin Penkin" → "íntimo, emotivo, orquestal '
+          'delicado con piano y cuerdas suaves"',
+    },
+    'modo': {
+      'type': 'string',
+      'enum': ['mayor', 'menor'],
+      'description':
+          'modo musical que deduces de la referencia o del ánimo (menor para '
+          'triste/oscuro/íntimo/nostálgico; mayor para brillante/épico '
+          'triunfal). Omítelo si ya es ambiguo',
+    },
+    'instrumentos': {
+      'type': 'array',
+      'items': {'type': 'string'},
+      'description':
+          'instrumentos CONCRETOS que la pieza debe llevar, traducidos de la '
+          'referencia o pedidos por el usuario (p.ej. ["piano", "clarinete", '
+          '"cuerdas suaves"]). Se resuelven contra el catálogo instalado',
+    },
+    'energia': {
+      'type': 'number',
+      'description':
+          '0..1 — 0 muy calmado/ambiental, 0.5 medio, 1 máxima energía. '
+          'Traduce el ánimo de la referencia',
+    },
   };
 
   AgentTool composeTool(String task, String description) => AgentTool(

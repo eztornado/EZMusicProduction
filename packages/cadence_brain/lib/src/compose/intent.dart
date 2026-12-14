@@ -58,6 +58,27 @@ class Intent {
   /// Raw hints about form ("con puente", "solo el intro", "beat de 8 compases").
   final List<String> structureHints;
 
+  /// Copia el intent con overrides del LLM (ánimo/instrumentos/energía que
+  /// el modelo traduce de referencias culturales que el parser local no
+  /// conoce: artistas, bandas sonoras, subgéneros…).
+  Intent copyWith({double? energyBias, List<String>? requestedInstruments}) =>
+      Intent(
+        task: task,
+        style: style,
+        styleConfidence: styleConfidence,
+        styleAlternatives: styleAlternatives,
+        styleEvidence: styleEvidence,
+        tempoHint: tempoHint,
+        keyHint: keyHint,
+        energyBias: energyBias ?? this.energyBias,
+        barsHint: barsHint,
+        requestedRoles: requestedRoles,
+        excludedRoles: excludedRoles,
+        requestedInstruments: requestedInstruments ?? this.requestedInstruments,
+        structureHints: structureHints,
+        prompt: prompt,
+      );
+
   final String? prompt;
 
   /// Short human-readable digest (also surfaces in the UI and the plan).
@@ -74,28 +95,30 @@ class Intent {
       if (tempoHint != null) '${tempoHint!.round()} bpm',
       if (keyHint != null) 'en ${keyHint!.name(spanish: true)}',
       if (barsHint != null) '$barsHint compases',
-      if (requestedRoles.isNotEmpty) 'roles: ${requestedRoles.map(roleNameEs).join(', ')}',
-      if (excludedRoles.isNotEmpty) 'sin ${excludedRoles.map(roleNameEs).join(', ')}',
+      if (requestedRoles.isNotEmpty)
+        'roles: ${requestedRoles.map(roleNameEs).join(', ')}',
+      if (excludedRoles.isNotEmpty)
+        'sin ${excludedRoles.map(roleNameEs).join(', ')}',
     ];
     return parts.join(' · ');
   }
 }
 
 String roleNameEs(InstrumentRole role) => switch (role) {
-      InstrumentRole.drums => 'batería',
-      InstrumentRole.percussion => 'percusión',
-      InstrumentRole.bass => 'bajo',
-      InstrumentRole.chords => 'acordes',
-      InstrumentRole.pad => 'pad',
-      InstrumentRole.melody => 'melodía',
-      InstrumentRole.arp => 'arpegio',
-      InstrumentRole.texture => 'textura',
-      InstrumentRole.fx => 'FX',
-      InstrumentRole.strings => 'cuerdas',
-      InstrumentRole.brass => 'metales',
-      InstrumentRole.woodwinds => 'vientos',
-      InstrumentRole.other => 'otros',
-    };
+  InstrumentRole.drums => 'batería',
+  InstrumentRole.percussion => 'percusión',
+  InstrumentRole.bass => 'bajo',
+  InstrumentRole.chords => 'acordes',
+  InstrumentRole.pad => 'pad',
+  InstrumentRole.melody => 'melodía',
+  InstrumentRole.arp => 'arpegio',
+  InstrumentRole.texture => 'textura',
+  InstrumentRole.fx => 'FX',
+  InstrumentRole.strings => 'cuerdas',
+  InstrumentRole.brass => 'metales',
+  InstrumentRole.woodwinds => 'vientos',
+  InstrumentRole.other => 'otros',
+};
 
 /// Interprets a prompt. The [projectHasMaterial] flag switches the default
 /// task: a prompt over an empty project composes; over material it extends
@@ -106,14 +129,36 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
 
   // ---- task ------------------------------------------------------------
   var task = projectHasMaterial ? BrainTask.extend : BrainTask.compose;
-  if (_hasAny(text, ['compón', 'compon', 'crea', 'hazme', 'genera', 'escribe',
-      'compose', 'create', 'make', 'generate', 'write', 'nueva cancion',
-      'new song', 'nuevo tema', 'desde cero', 'from scratch'])) {
+  if (_hasAny(text, [
+    'compón',
+    'compon',
+    'crea',
+    'hazme',
+    'genera',
+    'escribe',
+    'compose',
+    'create',
+    'make',
+    'generate',
+    'write',
+    'nueva cancion',
+    'new song',
+    'nuevo tema',
+    'desde cero',
+    'from scratch',
+  ])) {
     task = BrainTask.compose;
     evidence.add('task:compose');
   }
-  if (_hasAny(text, ['corrige', 'arregla', 'fix', 'repair', 'fuera de tonalidad',
-      'desafina', 'no cuadra'])) {
+  if (_hasAny(text, [
+    'corrige',
+    'arregla',
+    'fix',
+    'repair',
+    'fuera de tonalidad',
+    'desafina',
+    'no cuadra',
+  ])) {
     task = BrainTask.fix;
     evidence.add('task:fix');
   }
@@ -121,13 +166,29 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
     task = BrainTask.mix;
     evidence.add('task:mix');
   }
-  if (_hasAny(text, ['completa', 'añade', 'agrega', 'falta', 'complete', 'add',
-      'complementa'])) {
+  if (_hasAny(text, [
+    'completa',
+    'añade',
+    'agrega',
+    'falta',
+    'complete',
+    'add',
+    'complementa',
+  ])) {
     task = projectHasMaterial ? BrainTask.complement : BrainTask.compose;
     evidence.add('task:complement');
   }
-  if (_hasAny(text, ['continua', 'sigue', 'amplia', 'alarga', 'extend',
-      'continue', 'mas compases', 'otra seccion', 'seguir'])) {
+  if (_hasAny(text, [
+    'continua',
+    'sigue',
+    'amplia',
+    'alarga',
+    'extend',
+    'continue',
+    'mas compases',
+    'otra seccion',
+    'seguir',
+  ])) {
     task = BrainTask.extend;
     evidence.add('task:extend');
   }
@@ -154,8 +215,9 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
 
   // ---- key -------------------------------------------------------------
   Key? key;
-  final keyMatch = RegExp(r'(?:en |in )?(do|re|mi|fa|sol|la|si|[a-g])\s*([#b])?\s*(mayor|major|menor|minor)\b')
-      .firstMatch(text);
+  final keyMatch = RegExp(
+    r'(?:en |in )?(do|re|mi|fa|sol|la|si|[a-g])\s*([#b])?\s*(mayor|major|menor|minor)\b',
+  ).firstMatch(text);
   if (keyMatch != null) {
     final letter = keyMatch.group(1)!;
     final accidental = keyMatch.group(2) ?? '';
@@ -168,22 +230,49 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
 
   // ---- energy ----------------------------------------------------------
   var energy = 0.0;
-  if (_hasAny(text, ['alegre', 'feliz', 'happy', 'energico', 'energético',
-      'fiesta', 'positivo', 'brillante', 'upbeat', 'epico', 'épico',
-      'epica', 'épica', 'grandiosa'])) {
+  if (_hasAny(text, [
+    'alegre',
+    'feliz',
+    'happy',
+    'energico',
+    'energético',
+    'fiesta',
+    'positivo',
+    'brillante',
+    'upbeat',
+    'epico',
+    'épico',
+    'epica',
+    'épica',
+    'grandiosa',
+  ])) {
     energy += 0.5;
     evidence.add('energy:+');
   }
-  if (_hasAny(text, ['triste', 'sad', 'oscuro', 'dark', 'melancolico',
-      'melancólico', 'calmo', 'chill', 'relajado', 'nostalgico', 'nostálgico',
-      'intimo', 'íntimo'])) {
+  if (_hasAny(text, [
+    'triste',
+    'sad',
+    'oscuro',
+    'dark',
+    'melancolico',
+    'melancólico',
+    'calmo',
+    'chill',
+    'relajado',
+    'nostalgico',
+    'nostálgico',
+    'intimo',
+    'íntimo',
+  ])) {
     energy -= 0.5;
     evidence.add('energy:-');
   }
 
   // ---- bars ------------------------------------------------------------
   int? bars;
-  final barsMatch = RegExp(r'(\d{1,3})\s*(compases|bars|compas)').firstMatch(text);
+  final barsMatch = RegExp(
+    r'(\d{1,3})\s*(compases|bars|compas)',
+  ).firstMatch(text);
   if (barsMatch != null) {
     bars = int.tryParse(barsMatch.group(1)!)?.clamp(4, 128);
     evidence.add('bars:$bars');
@@ -193,25 +282,64 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
   final requested = <InstrumentRole>[];
   final excluded = <InstrumentRole>[];
 
-  for (final entry in const {
-    InstrumentRole.drums: ['bateria', 'batería', 'drums', 'beat ', 'percusion'],
-    InstrumentRole.bass: ['bajo', 'bass', '808', 'sub'],
-    InstrumentRole.chords: ['acordes', 'acorde', 'piano', 'guitarra', 'keys', 'teclado', 'guitar'],
-    InstrumentRole.melody: ['melodia', 'melodía', 'melody', 'lead ', 'tema principal'],
-    InstrumentRole.pad: ['pad', 'pads', 'colchon', 'ambient'],
-    InstrumentRole.arp: ['arpegio', 'arp ', 'arpegios'],
-    InstrumentRole.strings: ['cuerdas', 'strings', 'violin', 'violines', 'orquesta'],
-    InstrumentRole.brass: ['metales', 'brass', 'trompeta', 'trompetas', 'vientos metal'],
-    InstrumentRole.woodwinds: ['vientos', 'woodwind', 'flauta', 'flute', 'clarinete'],
-    InstrumentRole.fx: ['efectos', 'fx ', 'riser', 'sweep'],
-  }.entries) {
+  for (final entry
+      in const {
+        InstrumentRole.drums: [
+          'bateria',
+          'batería',
+          'drums',
+          'beat ',
+          'percusion',
+        ],
+        InstrumentRole.bass: ['bajo', 'bass', '808', 'sub'],
+        InstrumentRole.chords: [
+          'acordes',
+          'acorde',
+          'piano',
+          'guitarra',
+          'keys',
+          'teclado',
+          'guitar',
+        ],
+        InstrumentRole.melody: [
+          'melodia',
+          'melodía',
+          'melody',
+          'lead ',
+          'tema principal',
+        ],
+        InstrumentRole.pad: ['pad', 'pads', 'colchon', 'ambient'],
+        InstrumentRole.arp: ['arpegio', 'arp ', 'arpegios'],
+        InstrumentRole.strings: [
+          'cuerdas',
+          'strings',
+          'violin',
+          'violines',
+          'orquesta',
+        ],
+        InstrumentRole.brass: [
+          'metales',
+          'brass',
+          'trompeta',
+          'trompetas',
+          'vientos metal',
+        ],
+        InstrumentRole.woodwinds: [
+          'vientos',
+          'woodwind',
+          'flauta',
+          'flute',
+          'clarinete',
+        ],
+        InstrumentRole.fx: ['efectos', 'fx ', 'riser', 'sweep'],
+      }.entries) {
     for (final token in entry.value) {
       final hit = RegExp(' $token[a-z]* ').hasMatch(text);
       if (!hit) continue;
       // Exclusion windows: "sin batería", "no drums", "without piano".
       final excluded_ = RegExp(
-              '(sin |no |without |nada de )$token')
-          .hasMatch(text);
+        '(sin |no |without |nada de )$token',
+      ).hasMatch(text);
       if (excluded_) {
         if (!excluded.contains(entry.key)) excluded.add(entry.key);
       } else if (!requested.contains(entry.key)) {
@@ -222,9 +350,10 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
   }
 
   final instruments = <String>[];
-  for (final m in RegExp(' (piano|rhodes|organo|guitarra|flauta|violines?|cellos?|'
-          'trompetas?|sax|sintetizador|synth|campanas|marimba)[a-z]* ')
-      .allMatches(text)) {
+  for (final m in RegExp(
+    ' (piano|rhodes|organo|guitarra|flauta|violines?|cellos?|'
+    'trompetas?|sax|sintetizador|synth|campanas|marimba)[a-z]* ',
+  ).allMatches(text)) {
     instruments.add(m.group(1)!.trim());
   }
 
@@ -235,7 +364,9 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
   if (_hasAny(text, ['outro', 'final ', 'coda'])) structure.add('outro');
   if (_hasAny(text, ['drop'])) structure.add('drop');
   if (_hasAny(text, ['climax', 'clímax'])) structure.add('climax');
-  if (_hasAny(text, ['solo instrumental', 'instrumental'])) structure.add('instrumental');
+  if (_hasAny(text, ['solo instrumental', 'instrumental'])) {
+    structure.add('instrumental');
+  }
 
   return Intent(
     task: task,
@@ -257,7 +388,8 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
 
 bool _hasAny(String text, List<String> words) {
   for (final word in words) {
-    if (text.contains(' ${foldAccents(word)}') || RegExp(' ${RegExp.escape(foldAccents(word))}[a-z]* ').hasMatch(text)) {
+    if (text.contains(' ${foldAccents(word)}') ||
+        RegExp(' ${RegExp.escape(foldAccents(word))}[a-z]* ').hasMatch(text)) {
       return true;
     }
   }
