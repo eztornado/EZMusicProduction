@@ -424,6 +424,9 @@ FLUJO:
 5. Para regenerar la melodía con los modelos Magenta locales usa
    musicvae_melody (si está disponible). Para mezcla: mix_analyze →
    mix_state → mix_apply. Para edición puntual: engine_command.
+5b. Si el usuario menciona artistas, bandas sonoras o referencias que no
+   conoces con seguridad, usa web_search ANTES de compose para traducir
+   la referencia a ánimo, instrumentos, modo y energía.
 6. Resume en el idioma del usuario qué hiciste y qué cambió.
 
 VARIEDAD (importante):

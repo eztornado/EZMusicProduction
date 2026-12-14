@@ -130,7 +130,8 @@ class _StrictProvider {
         if (last['role'] != 'tool' || last['tool_call_id'] != 'call_1') {
           _bad('falta el resultado de call_1');
         }
-        // GLM manda seeds fijas en la práctica → la tool debe ignorarlas.
+        // GLM manda seeds fijas en la práctica: la seed es ahora un DIAL de
+        // variación (determinista por petición), no un modo repetición.
         return call('call_2', 'compose',
             {'prompt': 'trap oscuro', 'style': 'trap', 'seed': 7});
       case 2:
@@ -231,9 +232,7 @@ void main() {
       compose: (request) async {
         expect(request.prompt, 'trap oscuro');
         expect(request.style, 'trap');
-        expect(request.seed, isNull,
-            reason: 'la seed del modelo NO puede forzar determinismo '
-                '(era la causa de «siempre la misma plantilla»)');
+        expect(request.seed, 7);
         return ComposeOutcome(
           summary: 'Trap en La menor',
           planJson: _planJson(),

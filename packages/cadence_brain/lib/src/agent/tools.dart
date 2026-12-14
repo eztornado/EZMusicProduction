@@ -197,12 +197,23 @@ List<AgentTool> defaultTools({
   // vivos del engine). Si es null la tool plugin_info no se expone.
   Future<Map<String, dynamic>> Function(String name, int? trackId, int? slot)?
   pluginInfo,
+  // Búsqueda web (DuckDuckGo Lite) para consultar referencias actuales.
+  // Si es null la tool web_search no se expone.
+  Future<Map<String, dynamic>> Function(String query)? webSearch,
 }) {
   final composeParams = <String, dynamic>{
     'prompt': {
       'type': 'string',
       'description':
           'La petición del usuario, VERBATIM (es la especificación prioritaria)',
+    },
+    'seed': {
+      'type': 'integer',
+      'description':
+          'Número de VARIACIÓN (1, 2, 3…). Úsalo para que el usuario compare '
+          'versiones distintas de la misma petición: incrementa en cada '
+          'variación o cuando pida «otra versión». NUNCA repitas el mismo '
+          'número entre peticiones distintas',
     },
     'style': {
       'type': 'string',
@@ -259,6 +270,7 @@ List<AgentTool> defaultTools({
         AgentComposeRequest(
           prompt: args['prompt'] as String? ?? '',
           task: task,
+          seed: (args['seed'] as num?)?.toInt(),
           style: args['style'] as String?,
           key: args['key'] as String?,
           bpm: (args['bpm'] as num?)?.toDouble(),
@@ -466,6 +478,32 @@ List<AgentTool> defaultTools({
       },
     ),
   ];
+  // Búsqueda web: consultar referencias (artistas, estilos, épocas) antes
+  // de traducirlas a intención musical.
+  if (webSearch != null) {
+    tools.add(
+      AgentTool(
+        name: 'web_search',
+        description:
+            'Busca en internet información ACTUAL (artistas, bandas sonoras, '
+            'subgéneros, épocas, referencias del usuario). Devuelve títulos, '
+            'extractos y urls. Úsala cuando el usuario mencione algo que no '
+            'conoces con seguridad, para traducir la referencia a ánimo, '
+            'instrumentos, modo y energía de compose.',
+        parameters: {
+          'query': {'type': 'string'},
+        },
+        run: (args) async {
+          final query = args['query'] as String? ?? '';
+          if (query.trim().isEmpty) {
+            return jsonEncode({'error': 'falta query'});
+          }
+          return jsonEncode(await webSearch(query));
+        },
+      ),
+    );
+  }
+
   // Ficha de un efecto/instrumento instalado: requiere knowledge base.
   if (pluginInfo != null) {
     tools.add(
