@@ -204,11 +204,6 @@ List<AgentTool> defaultTools({
       'description':
           'La petición del usuario, VERBATIM (es la especificación prioritaria)',
     },
-    'seed': {
-      'type': 'integer',
-      'description':
-          'semilla determinista opcional (misma seed = misma música)',
-    },
     'style': {
       'type': 'string',
       'description':
@@ -264,7 +259,6 @@ List<AgentTool> defaultTools({
         AgentComposeRequest(
           prompt: args['prompt'] as String? ?? '',
           task: task,
-          seed: (args['seed'] as num?)?.toInt(),
           style: args['style'] as String?,
           key: args['key'] as String?,
           bpm: (args['bpm'] as num?)?.toDouble(),
@@ -442,7 +436,6 @@ List<AgentTool> defaultTools({
           final result = await musicvaeMelody(
             trackId: (args['track_id'] as num?)?.toInt(),
             bars: (args['bars'] as num?)?.toInt() ?? 8,
-            seed: (args['seed'] as num?)?.toInt(),
           );
           return jsonEncode(result);
         },
