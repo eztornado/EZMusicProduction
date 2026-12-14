@@ -246,6 +246,7 @@ void main() {
       engineCommand: brain.command,
     );
 
+    final debugEvents = <Map<String, dynamic>>[];
     final loop = AgentLoop(
       config: AgentConfig(
         baseUrl: 'http://127.0.0.1:${provider.port}/v1',
@@ -254,6 +255,7 @@ void main() {
         maxTokens: 512,
       ),
       tools: tools,
+      onDebugEvent: debugEvents.add,
     );
 
     final turn = await loop.run([AgentMessage.user('trap oscuro y aplícalo')]);
@@ -266,5 +268,20 @@ void main() {
     expect(brain.applied, hasLength(1));
     expect(jsonDecode(brain.applied.single), contains('tracks'));
     expect(provider.requests, hasLength(4));
+
+    // Eventos de depuración: reconstruyen el turno completo.
+    final types = debugEvents.map((e) => e['type']).toList();
+    expect(types.where((t) => t == 'llm_response'), hasLength(4));
+    expect(types.where((t) => t == 'tool_calls'), hasLength(3));
+    expect(types.where((t) => t == 'tool_result'), hasLength(3));
+    expect(debugEvents.last['type'], 'turn_end');
+    final toolResults = debugEvents
+        .where((e) => e['type'] == 'tool_result')
+        .map((e) => e['name'])
+        .toList();
+    expect(toolResults, ['project_state', 'compose', 'apply_plan']);
+    final composeResult = debugEvents
+        .firstWhere((e) => e['type'] == 'tool_result' && e['name'] == 'compose');
+    expect((composeResult['result'] as String), contains('plan_id'));
   });
 }

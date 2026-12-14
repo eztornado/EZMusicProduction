@@ -43,7 +43,13 @@ class AgentConfig {
 }
 
 class AgentMessage {
-  const AgentMessage({required this.role, this.content = '', this.toolCalls, this.toolCallId, this.name});
+  const AgentMessage({
+    required this.role,
+    this.content = '',
+    this.toolCalls,
+    this.toolCallId,
+    this.name,
+  });
 
   final String role; // system | user | assistant | tool
   final String content;
@@ -52,16 +58,18 @@ class AgentMessage {
   final String? name;
 
   Map<String, dynamic> toJson() => {
-        'role': role,
-        if (content.isNotEmpty) 'content': content,
-        if (toolCalls != null)
-          'tool_calls': toolCalls!.map((c) => c.toJson()).toList(),
-        if (role == 'tool') 'tool_call_id': toolCallId,
-        if (role == 'tool' && name != null) 'name': name,
-      };
+    'role': role,
+    if (content.isNotEmpty) 'content': content,
+    if (toolCalls != null)
+      'tool_calls': toolCalls!.map((c) => c.toJson()).toList(),
+    if (role == 'tool') 'tool_call_id': toolCallId,
+    if (role == 'tool' && name != null) 'name': name,
+  };
 
-  static AgentMessage user(String text) => AgentMessage(role: 'user', content: text);
-  static AgentMessage assistant(String text) => AgentMessage(role: 'assistant', content: text);
+  static AgentMessage user(String text) =>
+      AgentMessage(role: 'user', content: text);
+  static AgentMessage assistant(String text) =>
+      AgentMessage(role: 'assistant', content: text);
 }
 
 class AgentToolCall {
@@ -71,10 +79,10 @@ class AgentToolCall {
   final Map<String, dynamic> arguments;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': 'function',
-        'function': {'name': name, 'arguments': jsonEncode(arguments)},
-      };
+    'id': id,
+    'type': 'function',
+    'function': {'name': name, 'arguments': jsonEncode(arguments)},
+  };
 }
 
 class AgentTurnResult {
@@ -104,13 +112,17 @@ class AgentLoop {
     required this.config,
     required this.tools,
     this.onToolEvent,
+    // Eventos estructurados para el registro de depuración (ver
+    // AgentChatLogger en la UI): llm_response, tool_result, turn_end.
+    this.onDebugEvent,
     HttpClient? client,
-  })  : _client = client ?? HttpClient(),
-        _ownsClient = client == null;
+  }) : _client = client ?? HttpClient(),
+       _ownsClient = client == null;
 
   final AgentConfig config;
   final List<AgentTool> tools;
   final void Function(String toolName, String summary)? onToolEvent;
+  final void Function(Map<String, dynamic> event)? onDebugEvent;
   final HttpClient _client;
   final bool _ownsClient;
 
@@ -134,15 +146,26 @@ class AgentLoop {
       if (choice == null) {
         throw AgentException('la respuesta no contiene choices');
       }
-      final message = (choice['message'] as Map?)?.cast<String, dynamic>() ?? {};
+      final message =
+          (choice['message'] as Map?)?.cast<String, dynamic>() ?? {};
       final content = message['content']?.toString() ?? '';
       final rawCalls = message['tool_calls'] as List?;
+      onDebugEvent?.call({
+        'type': 'llm_response',
+        'iteration': iterations,
+        'content': content,
+        'finish_reason': choice['finish_reason']?.toString(),
+      });
 
       if (rawCalls == null || rawCalls.isEmpty) {
+        final turnEnd = {
+          'type': 'turn_end',
+          'iterations': iterations,
+          'final_text': content,
+        };
+        onDebugEvent?.call(turnEnd);
         return AgentTurnResult(
-          finalText: content.isEmpty
-              ? '(sin respuesta del modelo)'
-              : content,
+          finalText: content.isEmpty ? '(sin respuesta del modelo)' : content,
           toolEvents: toolEvents,
           iterations: iterations,
         );
@@ -161,19 +184,31 @@ class AgentLoop {
             // Ollama y algunos servidores locales devuelven un objeto.
             args = rawArgs.cast<String, dynamic>();
           } else {
-            args = (jsonDecode(rawArgs?.toString() ?? '{}') as Map)
-                .cast<String, dynamic>();
+            args =
+                (jsonDecode(rawArgs?.toString() ?? '{}') as Map)
+                    .cast<String, dynamic>();
           }
         } on FormatException {
           args = {};
         }
-        parsedCalls.add(AgentToolCall(call['id']?.toString() ?? '', name, args));
+        parsedCalls.add(
+          AgentToolCall(call['id']?.toString() ?? '', name, args),
+        );
       }
-      messages.add(AgentMessage(
-        role: 'assistant',
-        content: content,
-        toolCalls: parsedCalls,
-      ));
+      onDebugEvent?.call({
+        'type': 'tool_calls',
+        'iteration': iterations,
+        'calls': [
+          for (final c in parsedCalls) {'name': c.name, 'args': c.arguments},
+        ],
+      });
+      messages.add(
+        AgentMessage(
+          role: 'assistant',
+          content: content,
+          toolCalls: parsedCalls,
+        ),
+      );
 
       // Ejecutar cada tool call y adjuntar su resultado.
       for (final call in parsedCalls) {
@@ -186,19 +221,32 @@ class AgentLoop {
         }
         toolEvents.add((call.name, _summarize(result)));
         if (onToolEvent != null) onToolEvent!(call.name, _summarize(result));
-        messages.add(AgentMessage(
-          role: 'tool',
-          content: result.length > kMaxToolResultChars
-              ? '${result.substring(0, kMaxToolResultChars)}\n…(truncado)'
-              : result,
-          toolCallId: call.id,
-          name: call.name,
-        ));
+        onDebugEvent?.call({
+          'type': 'tool_result',
+          'name': call.name,
+          'args': call.arguments,
+          'result':
+              result.length > 12000
+                  ? '${result.substring(0, 12000)}…(truncado)'
+                  : result,
+        });
+        messages.add(
+          AgentMessage(
+            role: 'tool',
+            content:
+                result.length > kMaxToolResultChars
+                    ? '${result.substring(0, kMaxToolResultChars)}\n…(truncado)'
+                    : result,
+            toolCallId: call.id,
+            name: call.name,
+          ),
+        );
       }
     }
 
     return AgentTurnResult(
-      finalText: 'He alcanzado el límite de iteraciones sin terminar. '
+      finalText:
+          'He alcanzado el límite de iteraciones sin terminar. '
           'Revisa el estado del proyecto (project_state) y continúa donde '
           ' quedara o pídeme el paso concreto que falta.',
       toolEvents: toolEvents,
@@ -228,8 +276,12 @@ class AgentLoop {
   String _clip(String text, int max) =>
       text.length > max ? '${text.substring(0, max)}…' : text;
 
-  Future<Map<String, dynamic>> _chatCompletion(List<AgentMessage> messages) async {
-    final uri = Uri.parse('${config.baseUrl.replaceAll(RegExp(r'/$'), '')}/chat/completions');
+  Future<Map<String, dynamic>> _chatCompletion(
+    List<AgentMessage> messages,
+  ) async {
+    final uri = Uri.parse(
+      '${config.baseUrl.replaceAll(RegExp(r'/$'), '')}/chat/completions',
+    );
     final request = await _client.postUrl(uri);
     request.headers.set('Content-Type', 'application/json');
     if (config.apiKey.isNotEmpty) {
@@ -246,14 +298,19 @@ class AgentLoop {
     request.add(utf8.encode(body));
 
     final response = await request.close().timeout(
-          Duration(seconds: config.timeoutSeconds),
-          onTimeout: () => throw AgentException(
-              'el endpoint no respondió en ${config.timeoutSeconds}s'),
-        );
+      Duration(seconds: config.timeoutSeconds),
+      onTimeout:
+          () =>
+              throw AgentException(
+                'el endpoint no respondió en ${config.timeoutSeconds}s',
+              ),
+    );
     final text = await response.transform(utf8.decoder).join();
     if (response.statusCode != 200) {
-      throw AgentException('HTTP ${response.statusCode}: '
-          '${text.length > 300 ? text.substring(0, 300) : text}');
+      throw AgentException(
+        'HTTP ${response.statusCode}: '
+        '${text.length > 300 ? text.substring(0, 300) : text}',
+      );
     }
     return jsonDecode(text) as Map<String, dynamic>;
   }
@@ -275,7 +332,8 @@ Future<String> completeText({
   final http = client ?? HttpClient();
   try {
     final uri = Uri.parse(
-        '${config.baseUrl.replaceAll(RegExp(r'/$'), '')}/chat/completions');
+      '${config.baseUrl.replaceAll(RegExp(r'/$'), '')}/chat/completions',
+    );
     final request = await http.postUrl(uri);
     request.headers.set('Content-Type', 'application/json');
     if (config.apiKey.isNotEmpty) {
@@ -289,14 +347,19 @@ Future<String> completeText({
     });
     request.add(utf8.encode(body));
     final response = await request.close().timeout(
-          Duration(seconds: config.timeoutSeconds),
-          onTimeout: () => throw AgentException(
-              'el endpoint no respondió en ${config.timeoutSeconds}s'),
-        );
+      Duration(seconds: config.timeoutSeconds),
+      onTimeout:
+          () =>
+              throw AgentException(
+                'el endpoint no respondió en ${config.timeoutSeconds}s',
+              ),
+    );
     final text = await response.transform(utf8.decoder).join();
     if (response.statusCode != 200) {
-      throw AgentException('HTTP ${response.statusCode}: '
-          '${text.length > 300 ? text.substring(0, 300) : text}');
+      throw AgentException(
+        'HTTP ${response.statusCode}: '
+        '${text.length > 300 ? text.substring(0, 300) : text}',
+      );
     }
     final decoded = jsonDecode(text) as Map<String, dynamic>;
     final choices = decoded['choices'] as List?;
@@ -376,12 +439,14 @@ Conciso, en el idioma del usuario. Menciona tonalidad, tempo, instrumentos
 del catálogo real usados y qué cambió. Si el prompt es ambiguo, elige la
 interpretación más probable y dilo explícitamente.
 ''';
-  final manual = (programManualText == null || programManualText.isEmpty)
-      ? ''
-      : '\n$programManualText\n';
-  final plugins = pluginLines.isEmpty
-      ? ''
-      : '\nEFECTOS INSTALADOS (resumen; ficha completa con '
-          'plugin_info(nombre)):\n${pluginLines.join('\n')}\n';
+  final manual =
+      (programManualText == null || programManualText.isEmpty)
+          ? ''
+          : '\n$programManualText\n';
+  final plugins =
+      pluginLines.isEmpty
+          ? ''
+          : '\nEFECTOS INSTALADOS (resumen; ficha completa con '
+              'plugin_info(nombre)):\n${pluginLines.join('\n')}\n';
   return '$es$manual$plugins';
 }

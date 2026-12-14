@@ -672,6 +672,8 @@
   "prefSectionDebug": "Depuración",
   "prefDebugMode": "Modo debug",
   "prefDebugModeHelp": "Muestra el botón Debug en la barra superior y registra la actividad de la app, incluidos los prompts de Arreglo IA.",
+  "prefClearLogsButton": "Borrar",
+  "prefClearLogs": "Logs locales: {kb} KB",
   "debugConsoleTitle": "Consola de depuración",
   "debugConsoleLive": "En vivo",
   "debugConsolePaused": "Pausada",

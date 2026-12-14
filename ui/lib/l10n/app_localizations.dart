@@ -2023,6 +2023,18 @@ abstract class AppLocalizations {
   /// **'Muestra el botón Debug en la barra superior y registra la actividad de la app, incluidos los prompts de Arreglo IA.'**
   String get prefDebugModeHelp;
 
+  /// No description provided for @prefClearLogsButton.
+  ///
+  /// In es, this message translates to:
+  /// **'Borrar'**
+  String get prefClearLogsButton;
+
+  /// No description provided for @prefClearLogs.
+  ///
+  /// In es, this message translates to:
+  /// **'Logs locales: {kb} KB'**
+  String prefClearLogs(Object kb);
+
   /// No description provided for @debugConsoleTitle.
   ///
   /// In es, this message translates to:
