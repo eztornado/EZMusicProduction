@@ -29,6 +29,10 @@ class CompositionOptions {
     this.allowedStyles,
     this.corpusEntry,
     this.preferences,
+    // Overrides del LLM para referencias que el parser local no conoce
+    // (artistas, bandas sonoras): instrumentos concretos y energía.
+    this.extraInstruments = const [],
+    this.energyOverride,
   });
 
   /// Deterministic seed; null derives one from the prompt.
@@ -55,6 +59,15 @@ class CompositionOptions {
 
   /// A retrieved corpus entry used as inspiration (form/progression/key).
   final CorpusEntry? corpusEntry;
+
+  /// Instrumentos que el LLM traduce de la referencia del usuario y que se
+  /// mezclan con los extraídos del texto. Coinciden con el catálogo real
+  /// vía resolveRequestedInstrument.
+  final List<String> extraInstruments;
+
+  /// Energía -1..1 que sustituye a la inferida del texto cuando el modelo
+  /// aporta una traducción explícita del ánimo.
+  final double? energyOverride;
 
   /// Learned preferences that bias progression and groove choices.
   final PreferenceModel? preferences;
@@ -160,8 +173,26 @@ CompositionPlan planComposition(
       options.forceStyleId != null
           ? (styleById(options.forceStyleId!) ?? intent.style)
           : intent.style;
+  // Overrides del LLM (traducción de referencias culturales: artistas,
+  // bandas sonoras… que el parser local no conoce).
+  final effectiveIntent =
+      (options.extraInstruments.isNotEmpty || options.energyOverride != null)
+          ? intent.copyWith(
+            energyBias: options.energyOverride,
+            requestedInstruments:
+                options.extraInstruments.isNotEmpty
+                    ? [
+                      ...intent.requestedInstruments,
+                      ...options.extraInstruments,
+                    ]
+                    : null,
+          )
+          : intent;
+  intent = effectiveIntent;
   final rng = Rng(
-    options.seed ?? Rng.seedFromString(intent.prompt ?? style.id),
+    // Sin seed explícita, cada generación es un tiro nuevo (el hash del
+    // prompt reproducía SIEMPRE la misma armonía para el mismo texto).
+    options.seed ?? DateTime.now().microsecondsSinceEpoch,
   );
 
   // ---- key -------------------------------------------------------------
@@ -268,11 +299,23 @@ Key _decideKey(
   // 1. Explicit in the prompt wins, then structured overrides.
   if (intent.keyHint != null) return intent.keyHint!;
   if (options.forceKey != null) return options.forceKey!;
-  // 2. The project key is kept when material exists.
+  // 2. Modo pedido por el LLM/ánimo (preferMinor) antes del key del
+  // proyecto: un proyecto sin análisis real reporta un key por defecto
+  // (Do mayor) y pisaba peticiones tipo "triste/íntimo en menor".
+  if (options.preferMinor != null) {
+    final key = _keyWithMode(
+      style,
+      options.preferMinor!,
+      intent.energyBias,
+      rng,
+    );
+    if (key != null) return key;
+  }
+  // 3. The project key is kept when material exists.
   if (project.key != null && project.hasMaterial) return project.key!;
-  // 2b. A retrieved corpus entry sets the key for fresh compositions.
+  // 3b. A retrieved corpus entry sets the key for fresh compositions.
   if (options.corpusEntry != null) return options.corpusEntry!.key;
-  // 3. Style preference with energy bias: happy bias -> major, sad -> minor.
+  // 4. Style preference with energy bias: happy bias -> major, sad -> minor.
   final preferMinor =
       options.preferMinor ??
       (intent.energyBias < -0.2
@@ -306,16 +349,26 @@ double _decideTempo(
   CompositionOptions options,
   Rng rng,
 ) {
-  // 1. Project tempo is authoritative when there is material.
-  if (project.hasMaterial) return project.tempoBpm;
-  // 2. Explicit request.
+  // 1. Petición EXPLÍCITA del usuario manda, incluso con material abierto
+  // (antes el tempo del proyecto pisaba "haz una intro relajante").
   if (intent.tempoHint != null) {
     return intent.tempoHint!.clamp(style.tempo.min, style.tempo.max);
   }
   if (options.forceTempo != null) {
     return options.forceTempo!.clamp(style.tempo.min, style.tempo.max);
   }
-  // 3. Energy nudges inside the style range + jitter con seed (±4 BPM):
+  // 2. Energía traducida por el LLM desde la referencia del usuario.
+  if (options.energyOverride != null) {
+    final range = style.tempo.max - style.tempo.min;
+    final bias = options.energyOverride!.clamp(-1, 1) * 0.5;
+    return (style.tempo.preferred + range * bias).clamp(
+      style.tempo.min,
+      style.tempo.max,
+    );
+  }
+  // 3. El tempo del proyecto es la base cuando hay material.
+  if (project.hasMaterial) return project.tempoBpm;
+  // 4. Energy nudges inside the style range + jitter con seed (±4 BPM):
   // sin él el tempo preferido del estilo se repetía exacto en cada
   // generación. Nunca toca hints/fuerzas (esos son del usuario).
   final range = style.tempo.max - style.tempo.min;
@@ -407,6 +460,24 @@ ProgressionChoice _decideProgression(
 
 /// Segunda progresión del pool del estilo (≠ primaria) para secciones de
 /// contraste. null si el pool solo tiene una opción o no parsea.
+/// Key del estilo en el modo pedido (menor/mayor). Usa la misma tónica
+/// rotada por seed que el camino por defecto.
+Key? _keyWithMode(
+  StyleDef style,
+  bool preferMinor,
+  double energyBias,
+  Rng rng,
+) {
+  final minorModes = style.modes.where(_isMinorMode).toList();
+  final majorModes = style.modes.where((m) => !_isMinorMode(m)).toList();
+  final mode =
+      preferMinor
+          ? (minorModes.isNotEmpty ? minorModes.first : ScaleMode.naturalMinor)
+          : (majorModes.isNotEmpty ? majorModes.first : ScaleMode.major);
+  const tonics = [9, 2, 4, 7, 0];
+  return Key(tonics[rng.nextInt(tonics.length)], mode);
+}
+
 ProgressionChoice? _pickSecondaryProgression(
   StyleDef style,
   String primaryRoman,
@@ -515,6 +586,22 @@ CompositionPlan planContinuation(
       options.forceStyleId != null
           ? (styleById(options.forceStyleId!) ?? intent.style)
           : intent.style;
+  // Overrides del LLM (traducción de referencias culturales: artistas,
+  // bandas sonoras… que el parser local no conoce).
+  final effectiveIntent =
+      (options.extraInstruments.isNotEmpty || options.energyOverride != null)
+          ? intent.copyWith(
+            energyBias: options.energyOverride,
+            requestedInstruments:
+                options.extraInstruments.isNotEmpty
+                    ? [
+                      ...intent.requestedInstruments,
+                      ...options.extraInstruments,
+                    ]
+                    : null,
+          )
+          : intent;
+  intent = effectiveIntent;
   final rng = Rng(options.seed ?? DateTime.now().microsecondsSinceEpoch);
   final key = project.key ?? _decideKey(intent, project, style, options, rng);
   final tempo = project.tempoBpm;
@@ -603,6 +690,22 @@ CompositionPlan planComplement(
       options.forceStyleId != null
           ? (styleById(options.forceStyleId!) ?? intent.style)
           : intent.style;
+  // Overrides del LLM (traducción de referencias culturales: artistas,
+  // bandas sonoras… que el parser local no conoce).
+  final effectiveIntent =
+      (options.extraInstruments.isNotEmpty || options.energyOverride != null)
+          ? intent.copyWith(
+            energyBias: options.energyOverride,
+            requestedInstruments:
+                options.extraInstruments.isNotEmpty
+                    ? [
+                      ...intent.requestedInstruments,
+                      ...options.extraInstruments,
+                    ]
+                    : null,
+          )
+          : intent;
+  intent = effectiveIntent;
   final rng = Rng(options.seed ?? DateTime.now().microsecondsSinceEpoch);
   final key = project.key ?? _decideKey(intent, project, style, options, rng);
 

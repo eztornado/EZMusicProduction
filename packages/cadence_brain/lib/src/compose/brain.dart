@@ -138,6 +138,8 @@ class MusicBrain {
       preferMinor: opts.preferMinor,
       densityBias: opts.densityBias,
       allowedStyles: opts.allowedStyles,
+      extraInstruments: opts.extraInstruments,
+      energyOverride: opts.energyOverride,
       preferences: opts.preferences,
       corpusEntry: entry,
     );
