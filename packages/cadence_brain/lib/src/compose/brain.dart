@@ -128,19 +128,10 @@ class MusicBrain {
     if (rng.next() >= 0.5) {
       return opts; // cae al pool del estilo con TODOS los overrides intactos
     }
-    return CompositionOptions(
-      seed: opts.seed,
-      forceStyleId: opts.forceStyleId,
+    // Inspiración de forma/clave SIN perder nada de lo que el prompt ya
+    // traía (estructura, acordes, motivo melódico, tonalidad forzada…).
+    return opts.copyWith(
       forceFormId: opts.forceFormId ?? entry.formId,
-      forceProgressionRoman:
-          opts.forceProgressionRoman ?? entry.progressionRoman,
-      forceTempo: opts.forceTempo,
-      preferMinor: opts.preferMinor,
-      densityBias: opts.densityBias,
-      allowedStyles: opts.allowedStyles,
-      extraInstruments: opts.extraInstruments,
-      energyOverride: opts.energyOverride,
-      preferences: opts.preferences,
       corpusEntry: entry,
     );
   }

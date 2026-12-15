@@ -146,6 +146,9 @@ class AgentService {
       },
       pluginInfo: (name, trackId, slot) => knowledge.info(name, trackId, slot),
       webSearch: (query) => WebSearchService.search(query),
+      webFetch: (url) => WebSearchService.fetchPage(url),
+      researchReference: (reference) =>
+          WebSearchService.researchReference(reference),
       musicvaeMelody: ({int? trackId, int bars = 8, int? seed}) async {
         final resolvedTrack = trackId ?? await _firstMelodyTrack(controller);
         if (resolvedTrack == null) {

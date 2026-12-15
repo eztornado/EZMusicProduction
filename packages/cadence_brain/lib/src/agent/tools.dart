@@ -16,6 +16,7 @@
 // (RemoteAppController over WebSocket).
 library;
 
+import '../compose/melody_idea.dart';
 import 'dart:convert';
 
 import '../compose/intent.dart' show BrainTask;
@@ -76,6 +77,9 @@ class AgentComposeRequest {
     this.mode,
     this.instruments = const [],
     this.energy,
+    this.chords = const [],
+    this.structure = const [],
+    this.melody,
   });
 
   final String prompt;
@@ -100,6 +104,15 @@ class AgentComposeRequest {
 
   /// Energía 0..1 (0 muy calmado, 1 máxima energía) traducida del ánimo.
   final double? energy;
+
+  /// Acordes exactos cuando el usuario los pide (símbolos o romanos).
+  final List<String> chords;
+
+  /// Estructura investigada: [{tipo: 'intro', compases: 4}, …].
+  final List<Map<String, dynamic>> structure;
+
+  /// Motivo melódico investigado/diseñado por el modelo.
+  final MelodyIdea? melody;
 }
 
 /// Stores composed plans by id so the model applies them without echoing
@@ -200,6 +213,10 @@ List<AgentTool> defaultTools({
   // Búsqueda web (DuckDuckGo Lite) para consultar referencias actuales.
   // Si es null la tool web_search no se expone.
   Future<Map<String, dynamic>> Function(String query)? webSearch,
+  // Lectura de una página (texto limpio) para investigar partituras/análisis.
+  Future<Map<String, dynamic>> Function(String url)? webFetch,
+  // Investigación multi-fuente de una referencia (autor/obra/BSO).
+  Future<Map<String, dynamic>> Function(String reference)? researchReference,
 }) {
   final composeParams = <String, dynamic>{
     'prompt': {
@@ -213,7 +230,8 @@ List<AgentTool> defaultTools({
           'Número de VARIACIÓN (1, 2, 3…). Úsalo para que el usuario compare '
           'versiones distintas de la misma petición: incrementa en cada '
           'variación o cuando pida «otra versión». NUNCA repitas el mismo '
-          'número entre peticiones distintas',
+          'número entre peticiones distintas. La armonía SIEMPRE se genera '
+          'nueva, así que no esperes plantillas idénticas',
     },
     'style': {
       'type': 'string',
@@ -258,6 +276,62 @@ List<AgentTool> defaultTools({
           '0..1 — 0 muy calmado/ambiental, 0.5 medio, 1 máxima energía. '
           'Traduce el ánimo de la referencia',
     },
+    'chords': {
+      'type': 'array',
+      'items': {'type': 'string'},
+      'description':
+          'Acordes EXACTOS cuando el usuario o la referencia los pide (p.ej. '
+          '["Em","Am","D","G"] o ["i","VI","III","VII"]). Si no los pide, '
+          'OMÍTELO: el compositor genera una armonía nueva cada vez',
+    },
+    'estructura': {
+      'type': 'array',
+      'items': {
+        'type': 'object',
+        'properties': {
+          'tipo': {
+            'type': 'string',
+            'description':
+                'intro|verse|preChorus|chorus|bridge|hook|drop|climax|outro',
+          },
+          'compases': {'type': 'integer'},
+        },
+        'required': ['tipo', 'compases'],
+      },
+      'description':
+          'Estructura INVESTIGADA de la referencia (intro 4, verse 8, chorus '
+          '8…). Úsala cuando hayas averiguado la forma real de la obra',
+    },
+    'melody': {
+      'type': 'object',
+      'properties': {
+        'motivo': {
+          'type': 'array',
+          'items': {'type': 'integer'},
+          'description':
+              'GRADOS de escala relativos a la tónica del motivo principal '
+              '(0=tónica, 2=tercera, 4=quinta, -1=séptima inferior). 4–16 '
+              'valores. Es el ADN melódico investigado de la referencia',
+        },
+        'ritmo': {
+          'type': 'array',
+          'items': {'type': 'number'},
+          'description':
+              'Duración en tiempos de cada nota del motivo (opcional; se '
+              'normaliza a frases de 2 compases)',
+        },
+        'registro': {
+          'type': 'string',
+          'enum': ['grave', 'medio', 'agudo'],
+        },
+        'densidad': {'type': 'number', 'description': '0..1'},
+        'caracter': {
+          'type': 'string',
+          'description': 'p.ej. "nostálgico, caja de música, respiración"',
+        },
+      },
+      'required': ['motivo'],
+    },
   };
 
   AgentTool composeTool(String task, String description) => AgentTool(
@@ -275,6 +349,31 @@ List<AgentTool> defaultTools({
           key: args['key'] as String?,
           bpm: (args['bpm'] as num?)?.toDouble(),
           bars: (args['bars'] as num?)?.toInt(),
+          // BUG histórico: el schema declaraba estos campos pero no se
+          // reenviaban al cerebro, así que el ánimo/instrumentos/energía
+          // del prompt se perdían por el camino.
+          mood: args['mood'] as String?,
+          mode: args['modo'] as String?,
+          instruments:
+              (args['instrumentos'] as List?)
+                  ?.map((e) => e.toString())
+                  .where((e) => e.trim().isNotEmpty)
+                  .toList() ??
+              const [],
+          energy: (args['energia'] as num?)?.toDouble(),
+          chords:
+              (args['chords'] as List?)
+                  ?.map((e) => e.toString())
+                  .where((e) => e.trim().isNotEmpty)
+                  .toList() ??
+              const [],
+          structure:
+              (args['estructura'] as List?)
+                  ?.whereType<Map>()
+                  .map(Map<String, dynamic>.from)
+                  .toList() ??
+              const [],
+          melody: MelodyIdea.fromJson(args['melody']),
         ),
       );
       final planId = planStore.put(outcome.planJson);
@@ -504,6 +603,60 @@ List<AgentTool> defaultTools({
     );
   }
 
+  // Investigación profunda de una referencia musical.
+  if (researchReference != null) {
+    tools.add(
+      AgentTool(
+        name: 'research_reference',
+        description:
+            'Investiga a fondo una referencia musical (artista, obra, BSO, '
+            'proyecto): busca su estructura, instrumentación, partituras y '
+            'armonía, y LEE las fuentes (Wikipedia/IMSLP/MuseScore/analysis). '
+            'Devuelve resultados con extractos y textos de páginas. Úsala '
+            'SIEMPRE que el usuario mencione un autor u obra antes de componer, '
+            'y traduce los hallazgos a los parámetros de compose: modo, bpm, '
+            'estructura, instrumentos, chords y melody.',
+        parameters: {
+          'reference': {
+            'type': 'string',
+            'description':
+                'autor — obra (p.ej. "Kevin Penkin — Made in Abyss")',
+          },
+        },
+        requiredParameters: const ['reference'],
+        run: (args) async {
+          final reference = (args['reference'] as String? ?? '').trim();
+          if (reference.isEmpty) {
+            return jsonEncode({'error': 'falta la referencia'});
+          }
+          return jsonEncode(await researchReference(reference));
+        },
+      ),
+    );
+  }
+  // Lectura de una página concreta (tras una búsqueda o investigación).
+  if (webFetch != null) {
+    tools.add(
+      AgentTool(
+        name: 'web_fetch',
+        description:
+            'Lee una página web y devuelve su texto limpio (máx ~7k chars). '
+            'Úsala para leer la fuente más relevante de research_reference / '
+            'web_search: Wikipedia, IMSLP, MuseScore, análisis, entrevistas… '
+            'Extrae hechos concretos (estructura, instrumentos, tonalidad, '
+            'motivos melódicos), no impresiones.',
+        parameters: {
+          'url': {'type': 'string'},
+        },
+        requiredParameters: const ['url'],
+        run: (args) async {
+          final url = (args['url'] as String? ?? '').trim();
+          if (url.isEmpty) return jsonEncode({'error': 'falta url'});
+          return jsonEncode(await webFetch(url));
+        },
+      ),
+    );
+  }
   // Ficha de un efecto/instrumento instalado: requiere knowledge base.
   if (pluginInfo != null) {
     tools.add(

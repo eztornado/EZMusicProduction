@@ -48,9 +48,9 @@ void main() {
 
   group('corpus influence on composition', () {
     test('compose can draw inspiration from the corpus (probabilistic)', () {
-      // El corpus ya no es plantilla: rota entradas y solo fuerza la mitad
-      // de las veces (el resto cae al pool del estilo). En 16 seeds debe
-      // aparecer inspiración y, cuando aparece, el plan sigue su ADN.
+      // El corpus inspira FORMA y clave, pero la armonía siempre se genera
+      // nueva (antes forzaba una de las pocas progresiones del corpus y todo
+      // salía con la misma armonía). En 16 seeds debe aparecer inspiración.
       var withInspiration = 0;
       for (var seed = 1; seed <= 16; seed++) {
         final result = brain.compose('un beat de trap oscuro',
@@ -60,9 +60,8 @@ void main() {
         if (inspiration == null) continue;
         withInspiration++;
         expect(inspiration.styleId, 'trap');
-        expect(result.composition.progressionRoman,
-            inspiration.progressionRoman);
         expect(result.composition.form.id, inspiration.formId);
+        expect(result.composition.progressionRoman, isNotEmpty);
       }
       expect(withInspiration, greaterThanOrEqualTo(1),
           reason: 'el corpus influye en alguna de las 16 seeds');
@@ -113,25 +112,26 @@ void main() {
   group('learning loop (demonstrated)', () {
     test('accepted generations shift progression choice', () {
       const styleId = 'trap';
-      // Baseline: distribution without learning.
+      // Baseline: la gramática generativa produce armonías distintas.
       var baselineChosen = 0;
+      final baselineDistinct = <String>{};
       for (var seed = 1; seed <= 200; seed++) {
         final result = brainNoCorpus.compose('trap', ProjectState.empty(),
             options: CompositionOptions(
               seed: seed,
               forceStyleId: styleId,
             ));
+        baselineDistinct.add(result.composition.progressionRoman);
         if (result.composition.progressionRoman == 'i-VI') baselineChosen++;
       }
-      // Baseline: 'i-VI' has weight 0.3 of 1.0 total → roughly 30%.
-      expect(baselineChosen, inInclusiveRange(30, 120));
+      expect(baselineDistinct.length, greaterThan(120),
+          reason: 'la armonía debe variar de verdad entre generaciones');
 
-      // Learn: user accepts 'i-VI' ten times.
+      // Learn: user accepts 'i-VI' ten times → ancla con probabilidad tope 45%.
       final model = PreferenceModel();
       for (var i = 0; i < 10; i++) {
         model.reinforce(styleId: styleId, progressionRoman: 'i-VI');
       }
-      // After 10 reinforces: weight 1 + 10*0.6 = 7 vs others 1 → dominant.
       var learnedChosen = 0;
       for (var seed = 1; seed <= 200; seed++) {
         final result = brainNoCorpus.compose('trap', ProjectState.empty(),
@@ -142,9 +142,12 @@ void main() {
             ));
         if (result.composition.progressionRoman == 'i-VI') learnedChosen++;
       }
-      expect(learnedChosen, greaterThan(baselineChosen * 2),
-          reason: 'learning must visibly shift the generator ($baselineChosen → $learnedChosen)');
-      expect(learnedChosen, greaterThan(140));
+      expect(learnedChosen, greaterThan(baselineChosen + 40),
+          reason: 'el ancla aprendida debe notarse sin dominar '
+              '($baselineChosen → $learnedChosen)');
+      expect(learnedChosen, lessThan(140),
+          reason: 'el aprendizaje no puede volver a convertir la salida '
+              'en una plantilla');
     });
 
     test('rejected generations suppress a progression', () {
