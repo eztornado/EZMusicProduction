@@ -614,6 +614,12 @@ List<InstrumentRole> _rolesForSection(
   Intent intent,
   double intensity,
 ) {
+  // "Una sola pista / piano solo": exactamente una pista protagonista.
+  if (intent.soloMode) {
+    return intent.excludedRoles.contains(InstrumentRole.melody)
+        ? const []
+        : const [InstrumentRole.melody];
+  }
   final roles = <InstrumentRole>[];
   for (final range in style.rolePlan) {
     if (intensity < range.minIntensity || intensity > range.maxIntensity) {
@@ -661,6 +667,18 @@ Map<InstrumentRole, ResolvedInstrument> _castInstruments(
     final role = resolved.profile.role;
     if (role == InstrumentRole.other || role == InstrumentRole.drums) continue;
     casting[role] = resolved;
+  }
+  // Modo solo: el instrumento pedido (p. ej. piano) es la única pista y
+  // canta la melodía.
+  if (intent.soloMode) {
+    for (final name in intent.requestedInstruments) {
+      final resolved = resolveRequestedInstrument(project.catalog, name);
+      if (resolved == null || resolved.profile.role == InstrumentRole.drums) {
+        continue;
+      }
+      casting[InstrumentRole.melody] = resolved;
+      break;
+    }
   }
   // El instrumento que el usuario pide para la línea melódica canta el
   // motivo investigado (p. ej. «línea de piano» → la melodía suena en el

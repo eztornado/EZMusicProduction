@@ -26,6 +26,7 @@ class Intent {
     this.requestedInstruments = const [],
     this.structureHints = const [],
     this.prompt,
+    this.soloMode = false,
   });
 
   final BrainTask task;
@@ -58,6 +59,10 @@ class Intent {
   /// Raw hints about form ("con puente", "solo el intro", "beat de 8 compases").
   final List<String> structureHints;
 
+  /// "una sola pista", "piano solo", "solo piano": el plan debe tener
+  /// exactamente una pista (la línea instrumental protagonista).
+  final bool soloMode;
+
   /// Copia el intent con overrides del LLM (ánimo/instrumentos/energía que
   /// el modelo traduce de referencias culturales que el parser local no
   /// conoce: artistas, bandas sonoras, subgéneros…).
@@ -77,6 +82,7 @@ class Intent {
         requestedInstruments: requestedInstruments ?? this.requestedInstruments,
         structureHints: structureHints,
         prompt: prompt,
+        soloMode: soloMode,
       );
 
   final String? prompt;
@@ -368,6 +374,7 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
     structure.add('instrumental');
   }
 
+  final soloMode = _detectSoloMode(text);
   return Intent(
     task: task,
     style: style ?? styleById('pop')!,
@@ -383,7 +390,24 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
     requestedInstruments: instruments,
     structureHints: structure,
     prompt: prompt,
+    soloMode: soloMode,
   );
+}
+
+/// "una sola pista", "piano solo", "only piano"… (instrumento protagonista
+/// único). No confunde "solo" temporal ("solo el intro") porque exige
+/// instrumento o «pista».
+bool _detectSoloMode(String text) {
+  final solo = RegExp(
+    r'una sola pista|una unica pista|single track|only one track|'
+    r'\b(?:solo|only|just)\s+(?:de\s+|a\s+)?(?:piano|guitarra|guitar|'
+    r'violin|violín|viola|voz|voice|arpa|harp|flauta|flute|chelo|cello|'
+    r'saxo|sax|sintetizador|synth)\b|'
+    r'\b(?:piano|guitarra|guitar|violin|violín|voz|voice|arpa|harp|flauta|'
+    r'flute|chelo|cello|saxo|sax)\s+(?:solo|only)\b',
+    caseSensitive: false,
+  );
+  return solo.hasMatch(foldAccents(text).toLowerCase());
 }
 
 bool _hasAny(String text, List<String> words) {

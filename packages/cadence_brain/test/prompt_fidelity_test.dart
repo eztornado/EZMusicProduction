@@ -111,6 +111,24 @@ void main() {
     });
   });
 
+  group('«una sola pista»', () {
+    const brain = MusicBrain();
+    test('piano solo produce exactamente una pista melódica', () {
+      final result = brain.compose(
+        'una sola pista de piano solo, melodía nostálgica',
+        ProjectState.empty(),
+        options: const CompositionOptions(seed: 7, forceStyleId: 'pop'),
+      );
+      expect(result.plan.tracks, hasLength(1));
+      expect(result.plan.tracks.single.role, 'melody');
+      expect(
+        '${result.plan.tracks.single.instrument} '
+        '${result.plan.tracks.single.instrumentName}',
+        contains('piano'),
+      );
+    });
+  });
+
   group('estructura y acordes investigados', () {
     const brain = MusicBrain();
     final empty = ProjectState.empty();
