@@ -194,11 +194,22 @@ class BrainService {
     final context = await controller.projectContext();
     final project = contextToProjectState(context);
     final options = CompositionOptions(
-      seed: request.seed,
+      // La seed del modelo NO debe congelar la pieza: los logs mostraban la
+      // misma armonía una y otra vez con seed 7. Se mezcla con el tiempo para
+      // que cada petición sea una versión nueva.
+      seed: _variationSeed(request.seed),
       forceStyleId: request.style,
       forceKey: _parseSpanishKey(request.key),
       forceTempo: request.bpm,
       forceBars: request.bars,
+      // Armonía dictada por el usuario/referencia (acordes exactos).
+      forceProgressionRoman:
+          request.chords.isEmpty ? null : request.chords.join('-'),
+      // Estructura investigada de la referencia.
+      forceSections: _sectionsFromRequest(request.structure),
+      // Motivo melódico investigado: el motor compone la melodía a partir
+      // de él (no elige una celda genérica del estilo).
+      melodyIdea: request.melody,
       preferMinor: _modeFromRequest(request),
       extraInstruments: request.instruments,
       energyOverride: request.energy == null
@@ -234,6 +245,14 @@ class BrainService {
         'tonalidad': result.analysis.key.key.name(spanish: true),
         'tempo': result.composition.tempoBpm.round(),
         'progresion': result.composition.progressionRoman,
+        'estructura': result.composition.sections
+            .map((s) => '${s.section.kind} ${s.bars}')
+            .join(' · '),
+        'melodia': result.composition.melodyIdea == null
+            ? 'generada por estilo'
+            : 'motivo del prompt '
+                '(${result.composition.melodyIdea!.degrees.length} notas, '
+                '${result.composition.melodyIdea!.register})',
         'pistas': result.plan.tracks.length,
         'notas': result.plan.totalNotes,
         if (result.warnings.isNotEmpty) 'avisos': result.warnings.join(' '),
@@ -272,4 +291,74 @@ class BrainService {
   /// Dumps the learned weights as compact JSON (settings panel).
   String preferencesJson() =>
       const JsonEncoder.withIndent('  ').convert(preferences.toJson());
+}
+
+/// Mezcla la seed del modelo con el tiempo: mantiene el gesto de "variación"
+/// pero nunca reproduce la misma pieza/armonía entre peticiones.
+int? _variationSeed(int? seed) {
+  if (seed == null) return null;
+  return (seed * 1000003) ^ DateTime.now().microsecondsSinceEpoch;
+}
+
+/// Estructura investigada {tipo, compases} → secciones del plan.
+List<SectionPlan>? _sectionsFromRequest(List<Map<String, dynamic>> raw) {
+  if (raw.isEmpty) return null;
+  const intensities = <String, double>{
+    'intro': 0.3,
+    'verse': 0.5,
+    'preChorus': 0.62,
+    'chorus': 0.82,
+    'bridge': 0.5,
+    'hook': 0.86,
+    'drop': 0.92,
+    'climax': 0.95,
+    'outro': 0.3,
+    'breakdown': 0.35,
+    'build': 0.65,
+    'solo': 0.72,
+    'theme': 0.6,
+    'development': 0.7,
+    'coda': 0.3,
+  };
+  final sections = <SectionPlan>[];
+  for (final item in raw.take(24)) {
+    final kind = _normalizeSectionKind(
+      (item['tipo'] ?? item['kind'] ?? '').toString(),
+    );
+    if (kind == null) continue;
+    final rawBars = item['compases'] ?? item['bars'];
+    final bars = rawBars is num
+        ? rawBars.toInt()
+        : int.tryParse('${rawBars ?? ''}') ?? 0;
+    if (bars < 1) continue;
+    sections.add(
+      SectionPlan(kind, bars.clamp(1, 64), intensities[kind] ?? 0.6),
+    );
+  }
+  return sections.isEmpty ? null : sections;
+}
+
+String? _normalizeSectionKind(String raw) {
+  final text = raw
+      .toLowerCase()
+      .replaceAll(' ', '')
+      .replaceAll('-', '')
+      .replaceAll('_', '');
+  return switch (text) {
+    'intro' || 'introduccion' || 'introduction' => 'intro',
+    'verse' || 'estrofa' || 'verso' => 'verse',
+    'prechorus' || 'pre' || 'preestribillo' => 'preChorus',
+    'chorus' || 'estribillo' || 'refrain' => 'chorus',
+    'bridge' || 'puente' => 'bridge',
+    'hook' || 'gancho' => 'hook',
+    'drop' || 'caida' => 'drop',
+    'climax' || 'climaxfinal' => 'climax',
+    'outro' || 'final' || 'coda' => text == 'coda' ? 'coda' : 'outro',
+    'breakdown' || 'break' => 'breakdown',
+    'build' || 'subida' => 'build',
+    'solo' => 'solo',
+    'theme' || 'tema' => 'theme',
+    'development' || 'desarrollo' => 'development',
+    _ => null,
+  };
 }

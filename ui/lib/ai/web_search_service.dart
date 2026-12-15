@@ -18,6 +18,10 @@ class WebSearchService {
   static const _endpoint = 'https://lite.duckduckgo.com/lite/';
   static const int _maxResults = 5;
   static const int _maxChars = 20000;
+  static const int _maxPageChars = 7000;
+  static const String _userAgent =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+      'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
 
   /// Busca y devuelve {query, results: [{title, snippet, url}], nota?}.
   static Future<Map<String, dynamic>> search(
@@ -33,9 +37,7 @@ class WebSearchService {
       final uri = Uri.parse(
           '$endpoint?q=${Uri.encodeQueryComponent(q)}');
       final request = await http.getUrl(uri);
-      request.headers.set('User-Agent',
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
-          'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36');
+      request.headers.set('User-Agent', _userAgent);
       final response = await request.close().timeout(
             const Duration(seconds: 15),
             onTimeout: () => throw Exception('búsqueda sin respuesta (15s)'),
@@ -61,6 +63,167 @@ class WebSearchService {
     } finally {
       if (owns) http.close(force: true);
     }
+  }
+
+  /// Lee una URL y devuelve su texto limpio (para leer partituras,
+  /// análisis, Wikipedia, IMSLP… tras una búsqueda).
+  static Future<Map<String, dynamic>> fetchPage(
+    String url, {
+    HttpClient? client,
+  }) async {
+    final target = url.trim();
+    if (!target.startsWith('http://') && !target.startsWith('https://')) {
+      return {'url': target, 'error': 'url no válida (usa http/https)'};
+    }
+    final owns = client == null;
+    final http = client ?? HttpClient();
+    try {
+      final request = await http.getUrl(Uri.parse(target));
+      request.headers.set('User-Agent', _userAgent);
+      request.headers.set('Accept', 'text/html,text/plain,*/*');
+      final response = await request.close().timeout(
+            const Duration(seconds: 20),
+            onTimeout: () => throw Exception('página sin respuesta (20s)'),
+          );
+      final body = await response
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join();
+      if (response.statusCode != 200) {
+        return {
+          'url': target,
+          'error': 'HTTP ${response.statusCode}',
+        };
+      }
+      final titleMatch = RegExp(
+        r'<title[^>]*>([^<]*)</title>',
+        caseSensitive: false,
+      ).firstMatch(body);
+      var text = htmlToText(body);
+      if (text.length > _maxPageChars) {
+        text = text.substring(0, _maxPageChars);
+      }
+      return {
+        'url': target,
+        'title': _htmlUnescape(titleMatch?.group(1) ?? ''),
+        'text': text,
+      };
+    } catch (error) {
+      return {'url': target, 'error': 'no se pudo leer: $error'};
+    } finally {
+      if (owns) http.close(force: true);
+    }
+  }
+
+  /// Investigación de una referencia musical (autor, obra, BSO, proyecto):
+  /// lanza búsquedas dirigidas (estructura, instrumentación, partituras,
+  /// armonía) y LEE las fuentes más relevantes. Devuelve hechos listos para
+  /// traducir a modo, estructura, acordes y motivo melódico.
+  static Future<Map<String, dynamic>> researchReference(
+    String reference, {
+    HttpClient? client,
+  }) async {
+    final ref = reference.trim();
+    if (ref.isEmpty) return {'error': 'falta la referencia a investigar'};
+    final owns = client == null;
+    final http = client ?? HttpClient();
+    final queries = [
+      '$ref structure form sections analysis',
+      '$ref instrumentation orchestration instruments',
+      // Bases de partituras/melodías públicas: consultas dirigidas.
+      '$ref main theme sheet music site:musescore.com',
+      '$ref chords harmony site:hooktheory.com',
+      '$ref theme analysis imslp',
+      '$ref partitura análisis musical',
+    ];
+    try {
+      final searches = await Future.wait(
+        queries.map((q) => search(q, client: http)),
+      );
+      final results = <Map<String, String>>[];
+      final seen = <String>{};
+      for (final search in searches) {
+        for (final raw in (search['results'] as List? ?? const [])) {
+          if (raw is! Map) continue;
+          final url = raw['url']?.toString() ?? '';
+          if (url.isEmpty || !seen.add(url)) continue;
+          results.add({
+            'title': raw['title']?.toString() ?? '',
+            'url': url,
+            'snippet': raw['snippet']?.toString() ?? '',
+          });
+        }
+      }
+      int score(Map<String, String> result) {
+        final url = result['url']!.toLowerCase();
+        var value = 0;
+        if (url.contains('musescore')) value += 5;
+        if (url.contains('hooktheory')) value += 5;
+        if (url.contains('imslp')) value += 4;
+        if (url.contains('wikipedia')) value += 3;
+        if (url.contains('midi')) value += 2;
+        if (url.contains('youtube')) value -= 2;
+        return value;
+      }
+
+      results.sort((a, b) => score(b).compareTo(score(a)));
+      final top = results.take(8).toList();
+      final pages = <Map<String, String>>[];
+      for (final result in top.take(3)) {
+        final page = await fetchPage(result['url']!, client: http);
+        var text = page['text']?.toString() ?? '';
+        if (text.length < 200) continue;
+        // Recorta para no inflar el contexto del modelo (3 fuentes).
+        if (text.length > 4500) text = text.substring(0, 4500);
+        pages.add({
+          'url': result['url']!,
+          'title': page['title']?.toString() ?? result['title']!,
+          'text': text,
+        });
+      }
+      return {
+        'reference': ref,
+        'queries': queries,
+        'results': top,
+        'pages': pages,
+        if (pages.isEmpty && results.isEmpty)
+          'nota': 'sin resultados de red; usa tu conocimiento interno y dilo',
+      };
+    } catch (error) {
+      return {
+        'reference': ref,
+        'results': const [],
+        'pages': const [],
+        'nota': 'investigación no disponible: $error',
+      };
+    } finally {
+      if (owns) http.close(force: true);
+    }
+  }
+
+  /// HTML → texto legible: quita scripts/estilos/etiquetas y normaliza.
+  /// Función pura (testeable sin red).
+  static String htmlToText(String html) {
+    var text = html
+        .replaceAll(
+          RegExp(
+            r'<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?</\1>',
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(
+          RegExp(
+            r'</?(p|div|br|li|tr|h[1-6]|section|article|header|footer|table|ul|ol|td|th)[^>]*>',
+            caseSensitive: false,
+          ),
+          '\n',
+        )
+        .replaceAll(RegExp(r'<[^>]+>'), ' ');
+    text = _htmlUnescape(text)
+        .replaceAll(RegExp(r'[ \t]+'), ' ')
+        .replaceAll(RegExp(r'\n\s*\n+'), '\n')
+        .trim();
+    return text;
   }
 
   /// Parse del HTML de DuckDuckGo Lite: enlaces de resultado + snippets.

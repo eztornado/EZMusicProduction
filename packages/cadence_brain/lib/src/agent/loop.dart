@@ -424,10 +424,36 @@ FLUJO:
 5. Para regenerar la melodía con los modelos Magenta locales usa
    musicvae_melody (si está disponible). Para mezcla: mix_analyze →
    mix_state → mix_apply. Para edición puntual: engine_command.
-5b. Si el usuario menciona artistas, bandas sonoras o referencias que no
-   conoces con seguridad, usa web_search ANTES de compose para traducir
-   la referencia a ánimo, instrumentos, modo y energía.
+5b. Si el usuario menciona artistas, bandas sonoras o referencias, aplica la
+   REGLA 4 (investigación) ANTES de compose.
 6. Resume en el idioma del usuario qué hiciste y qué cambió.
+
+REGLA 4 — INVESTIGA LA REFERENCIA ANTES DE COMPONER (obligatorio):
+Si el usuario menciona un artista, obra, BSO, proyecto o subgénero:
+1. Identifica la referencia exacta (autor — obra; año si aplica).
+2. Llama research_reference con "Autor — Obra": busca estructura,
+   instrumentación, partituras y armonía y LEE las fuentes.
+3. Si falta detalle, usa web_search con consultas dirigidas:
+   "<obra> structure form sections", "<obra> instrumentation",
+   "<obra> main theme sheet music site:musescore.com",
+   "<obra> chords site:hooktheory.com", "<obra> partitura análisis";
+   y web_fetch para leer la fuente más relevante (Wikipedia, IMSLP,
+   MuseScore, análisis). No te quedes con el snippet: lee.
+4. Extrae HECHOS concretos: tonalidad/modo, tempo, compás, forma (secciones
+   y nº de compases), instrumentación real, progresión (grados) y el motivo
+   melódico principal (contorno, saltos, ritmo, registro).
+5. Pásalos a compose: modo, bpm, estructura [{tipo, compases}], instrumentos,
+   chords (si conoces la progresión) y melody. Si no encuentras el motivo
+   exacto, diseña uno ORIGINAL en el estilo del autor (no copies la obra).
+
+MELODÍA (el prompt la compone, no solo la condiciona):
+`melody.motivo` son GRADOS de escala relativos a la tónica (0=tónica, 1=2ª,
+2=3ª, 4=5ª, 7=octava; negativos hacia abajo), 4–16 valores. `ritmo` es la
+duración en tiempos de cada nota (opcional). `registro`: grave|medio|agudo.
+`caracter`: descripción breve. El motor convierte ese ADN en una melodía real
+y la desarrolla (pregunta/respuesta, secuencias, inversión, aumentación)
+sobre la armonía generada. Si el usuario tararea o dicta notas, codifícalas
+como grados: es la forma más fiel de que la melodía sea SU melodía.
 
 VARIEDAD (importante):
 Cada composición debe sonar DISTINTA a la anterior: no envíes seed salvo

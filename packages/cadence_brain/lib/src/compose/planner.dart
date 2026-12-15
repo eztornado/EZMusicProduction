@@ -10,7 +10,9 @@ import '../knowledge/styles.dart';
 import '../knowledge/theory.dart';
 import '../learn/preferences.dart';
 import '../world/project_state.dart';
+import 'harmony.dart';
 import 'intent.dart';
+import 'melody_idea.dart';
 import 'rng.dart';
 
 /// Knobs the caller (UI, corpus retrieval, learning) can set before
@@ -33,6 +35,8 @@ class CompositionOptions {
     // (artistas, bandas sonoras): instrumentos concretos y energía.
     this.extraInstruments = const [],
     this.energyOverride,
+    this.melodyIdea,
+    this.forceSections,
   });
 
   /// Deterministic seed; null derives one from the prompt.
@@ -69,8 +73,55 @@ class CompositionOptions {
   /// aporta una traducción explícita del ánimo.
   final double? energyOverride;
 
+  /// Motivo melódico investigado/diseñado por el LLM para esta petición.
+  /// El generador lo convierte en una melodía real y lo desarrolla.
+  final MelodyIdea? melodyIdea;
+
+  /// Estructura investigada de la referencia (intro 4, verse 8…). Cuando
+  /// viene, sustituye a la forma por defecto del estilo.
+  final List<SectionPlan>? forceSections;
+
   /// Learned preferences that bias progression and groove choices.
   final PreferenceModel? preferences;
+
+  /// Copia conservando TODOS los campos. El corpus la usa para añadir su
+  /// inspiración sin perder investigación del prompt (estructura, acordes,
+  /// motivo melódico, tonalidad…).
+  CompositionOptions copyWith({
+    int? seed,
+    String? forceStyleId,
+    String? forceFormId,
+    String? forceProgressionRoman,
+    double? forceTempo,
+    Key? forceKey,
+    int? forceBars,
+    bool? preferMinor,
+    double? densityBias,
+    List<String>? allowedStyles,
+    CorpusEntry? corpusEntry,
+    PreferenceModel? preferences,
+    List<String>? extraInstruments,
+    double? energyOverride,
+    MelodyIdea? melodyIdea,
+    List<SectionPlan>? forceSections,
+  }) => CompositionOptions(
+    seed: seed ?? this.seed,
+    forceStyleId: forceStyleId ?? this.forceStyleId,
+    forceFormId: forceFormId ?? this.forceFormId,
+    forceProgressionRoman: forceProgressionRoman ?? this.forceProgressionRoman,
+    forceTempo: forceTempo ?? this.forceTempo,
+    forceKey: forceKey ?? this.forceKey,
+    forceBars: forceBars ?? this.forceBars,
+    preferMinor: preferMinor ?? this.preferMinor,
+    densityBias: densityBias ?? this.densityBias,
+    allowedStyles: allowedStyles ?? this.allowedStyles,
+    corpusEntry: corpusEntry ?? this.corpusEntry,
+    preferences: preferences ?? this.preferences,
+    extraInstruments: extraInstruments ?? this.extraInstruments,
+    energyOverride: energyOverride ?? this.energyOverride,
+    melodyIdea: melodyIdea ?? this.melodyIdea,
+    forceSections: forceSections ?? this.forceSections,
+  );
 }
 
 /// The chosen progression plus its Roman numeral label (for events, tests
@@ -126,6 +177,7 @@ class CompositionPlan {
     this.learned,
     this.corpusEntryId,
     this.progressionRoman = '',
+    this.melodyIdea,
   });
 
   final Intent intent;
@@ -137,6 +189,9 @@ class CompositionPlan {
 
   /// Roman-numeral label of the chosen progression (events + learning).
   final String progressionRoman;
+
+  /// Motivo melódico del prompt (null → melodía generada por estilo).
+  final MelodyIdea? melodyIdea;
   final Key key;
   final double tempoBpm;
   final FormTemplate form;
@@ -218,13 +273,14 @@ CompositionPlan planComposition(
   );
   final progression = progressionChoice.chords;
   // Armonía por SECCIÓN: estribillo/puente/hook/drop usan una progresión
-  // secundaria del pool del estilo (antes la MISMA progresión rotaba en
+  // secundaria generada aparte (antes la MISMA progresión rotaba en
   // todas las secciones y todo sonaba a plantilla).
   final secondary = _pickSecondaryProgression(
     style,
     progressionChoice.roman,
     key,
     rng,
+    _energy01(intent),
   );
 
   // ---- sections --------------------------------------------------------
@@ -238,6 +294,16 @@ CompositionPlan planComposition(
       1.0,
     );
     final roles = _rolesForSection(style, intent, intensity);
+    // Si el prompt trae un motivo melódico, la melodía suena también en las
+    // secciones donde el estilo no la pondría (menos intro/outro).
+    if (options.melodyIdea != null &&
+        options.melodyIdea!.isValid &&
+        section.kind != 'intro' &&
+        section.kind != 'outro' &&
+        !intent.excludedRoles.contains(InstrumentRole.melody) &&
+        !roles.contains(InstrumentRole.melody)) {
+      roles.add(InstrumentRole.melody);
+    }
     const contrastKinds = {'chorus', 'bridge', 'hook', 'drop', 'preChorus'};
     final sectionProgression =
         (secondary != null && contrastKinds.contains(section.kind))
@@ -265,7 +331,14 @@ CompositionPlan planComposition(
   }
 
   // ---- casting ---------------------------------------------------------
-  final casting = _castInstruments(style, project, intent, sections, rng);
+  final casting = _castInstruments(
+    style,
+    project,
+    intent,
+    sections,
+    rng,
+    options,
+  );
 
   return CompositionPlan(
     intent: intent,
@@ -284,6 +357,7 @@ CompositionPlan planComposition(
     learned: options.preferences?.forStyle(style.id),
     corpusEntryId: options.corpusEntry?.id,
     progressionRoman: progressionChoice.roman,
+    melodyIdea: options.melodyIdea,
   );
 }
 
@@ -389,6 +463,11 @@ FormTemplate _decideForm(
   int barsTarget,
   Rng rng,
 ) {
+  // Estructura investigada del prompt/referencia: manda sobre la del estilo.
+  final forcedSections = options.forceSections;
+  if (forcedSections != null && forcedSections.isNotEmpty) {
+    return FormTemplate('prompt_structure', forcedSections);
+  }
   var forms = style.forms;
   if (options.forceFormId != null) {
     final forced = forms.where((f) => f.id == options.forceFormId).toList();
@@ -431,33 +510,58 @@ ProgressionChoice _decideProgression(
   Key key,
   Rng rng,
 ) {
-  // 1. Explicit override.
+  // 1. Override explícito: el LLM (o el usuario) dicta la armonía.
   if (options.forceProgressionRoman != null) {
     final chords = parseProgression(options.forceProgressionRoman!, key);
     if (chords.isNotEmpty) {
       return ProgressionChoice(chords, options.forceProgressionRoman!);
     }
   }
-  // 2. Corpus inspiration.
-  if (options.corpusEntry != null) {
-    final chords = parseProgression(options.corpusEntry!.progressionRoman, key);
-    if (chords.isNotEmpty) {
-      return ProgressionChoice(chords, options.corpusEntry!.progressionRoman);
-    }
-  }
-  // 3. Style weights × learned preferences.
-  final optionsList = List<ProgressionOption>.of(style.progressions);
+  // 2. Preferencias aprendidas: una progresión muy reforzada por el usuario
+  // se usa como "ancla" con probabilidad limitada (tope 45 %), para que el
+  // aprendizaje nunca vuelva a convertir la salida en una plantilla.
   final learned = options.preferences?.forStyle(style.id);
-  final chosen =
-      rng.pickWeighted(
-        optionsList,
-        (p) => p.weight * (learned?.progressionWeight(p.roman) ?? 1.0),
-      ) ??
-      style.progressions.first;
-  final chords = parseProgression(chosen.roman, key);
-  if (chords.isNotEmpty) return ProgressionChoice(chords, chosen.roman);
+  final anchor = _learnedAnchor(style, learned, rng);
+  if (anchor != null) {
+    final chords = parseProgression(anchor, key);
+    if (chords.isNotEmpty) return ProgressionChoice(chords, anchor);
+  }
+  // 4. Gramática generativa: se CONSTRUYE una armonía nueva cada vez.
+  final generator = HarmonyGenerator(rng);
+  final generated = generator.generate(
+    style: style,
+    minor: key.isMinorish,
+    energy: _energy01(intent),
+    // Generación libre (sin seed explícita): evita repetir armonías
+    // recientes. Con seed explícita se mantiene la reproducibilidad.
+    avoidRecent: options.seed == null,
+  );
+  final chords = parseProgression(generated.roman, key);
+  if (chords.isNotEmpty) return ProgressionChoice(chords, generated.roman);
+  // 5. Último recurso: pool curado del estilo.
   final fallback = parseProgression(style.progressions.first.roman, key);
   return ProgressionChoice(fallback, style.progressions.first.roman);
+}
+
+/// Energía del intent normalizada a 0..1.
+double _energy01(Intent intent) =>
+    ((intent.energyBias + 1) / 2).clamp(0.0, 1.0);
+
+/// Progresión reforzada por el usuario, si la hay. La probabilidad crece
+/// con el refuerzo aprendido pero se limita al 45 %.
+String? _learnedAnchor(StyleDef style, StylePreferences? learned, Rng rng) {
+  if (learned == null) return null;
+  final candidates = <(String, double)>[];
+  for (final option in style.progressions) {
+    final weight = learned.progressionWeight(option.roman);
+    if (weight > 1.2) candidates.add((option.roman, weight));
+  }
+  if (candidates.isEmpty) return null;
+  final total = candidates.fold<double>(0, (sum, c) => sum + (c.$2 - 1));
+  if (total <= 0) return null;
+  final probability = (0.06 * total).clamp(0.0, 0.45);
+  if (!rng.chance(probability)) return null;
+  return candidates[rng.nextInt(candidates.length)].$1;
 }
 
 /// Segunda progresión del pool del estilo (≠ primaria) para secciones de
@@ -485,14 +589,24 @@ ProgressionChoice? _pickSecondaryProgression(
   String primaryRoman,
   Key key,
   Rng rng,
+  double energy,
 ) {
-  final options =
-      style.progressions.where((p) => p.roman != primaryRoman).toList();
-  if (options.isEmpty) return null;
-  final chosen = rng.pickWeighted(options, (p) => p.weight) ?? options.first;
-  final chords = parseProgression(chosen.roman, key);
-  if (chords.isEmpty) return null;
-  return ProgressionChoice(chords, chosen.roman);
+  final generator = HarmonyGenerator(rng);
+  for (var attempt = 0; attempt < 4; attempt++) {
+    final generated = generator.generate(
+      style: style,
+      minor: key.isMinorish,
+      energy: energy,
+      contrast: true,
+      avoidRecent: false,
+      avoidRoman: primaryRoman,
+    );
+    if (generated.roman == primaryRoman) continue;
+    final chords = parseProgression(generated.roman, key);
+    if (chords.isEmpty) continue;
+    return ProgressionChoice(chords, generated.roman);
+  }
+  return null;
 }
 
 List<InstrumentRole> _rolesForSection(
@@ -523,6 +637,7 @@ Map<InstrumentRole, ResolvedInstrument> _castInstruments(
   Intent intent,
   List<PlannedSection> sections,
   Rng rng,
+  CompositionOptions options,
 ) {
   final roles = <InstrumentRole>{};
   for (final section in sections) {
@@ -546,6 +661,21 @@ Map<InstrumentRole, ResolvedInstrument> _castInstruments(
     final role = resolved.profile.role;
     if (role == InstrumentRole.other || role == InstrumentRole.drums) continue;
     casting[role] = resolved;
+  }
+  // El instrumento que el usuario pide para la línea melódica canta el
+  // motivo investigado (p. ej. «línea de piano» → la melodía suena en el
+  // piano, no en un lead genérico del estilo).
+  if (options.melodyIdea != null &&
+      options.melodyIdea!.isValid &&
+      intent.requestedInstruments.isNotEmpty) {
+    for (final name in intent.requestedInstruments) {
+      final resolved = resolveRequestedInstrument(project.catalog, name);
+      if (resolved == null || resolved.profile.role == InstrumentRole.drums) {
+        continue;
+      }
+      casting[InstrumentRole.melody] = resolved;
+      break;
+    }
   }
   // Variedad + uso de VSTs externos: por composición (seeded), algunos roles
   // musicales cambian el casting EZ por un VST externo instalado cuyo NOMBRE
@@ -662,7 +792,14 @@ CompositionPlan planContinuation(
     bar += section.bars;
   }
 
-  final casting = _castInstruments(style, project, intent, sections, rng);
+  final casting = _castInstruments(
+    style,
+    project,
+    intent,
+    sections,
+    rng,
+    options,
+  );
   return CompositionPlan(
     intent: intent,
     style: style,
@@ -680,6 +817,7 @@ CompositionPlan planContinuation(
     learned: options.preferences?.forStyle(style.id),
     corpusEntryId: options.corpusEntry?.id,
     progressionRoman: progressionChoice.roman,
+    melodyIdea: options.melodyIdea,
   );
 }
 
@@ -764,7 +902,14 @@ CompositionPlan planComplement(
     chords: chords,
   );
 
-  final casting = _castInstruments(style, project, intent, [section], rng);
+  final casting = _castInstruments(
+    style,
+    project,
+    intent,
+    [section],
+    rng,
+    options,
+  );
   return CompositionPlan(
     intent: intent,
     style: style,
@@ -782,6 +927,7 @@ CompositionPlan planComplement(
     learned: options.preferences?.forStyle(style.id),
     corpusEntryId: options.corpusEntry?.id,
     progressionRoman: existingChords.map((c) => chordToRoman(c, key)).join('-'),
+    melodyIdea: options.melodyIdea,
   );
 }
 
