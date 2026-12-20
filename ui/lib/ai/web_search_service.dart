@@ -33,6 +33,31 @@ class _FetchedText {
   final String text;
 }
 
+/// Direcciones validadas vivas solo mientras las peticiones que las
+/// resolvieron siguen abiertas. El contador de leases permite compartir un
+/// HttpClient entre peticiones concurrentes sin dejar entradas obsoletas.
+class _ValidatedAddressBook {
+  final Map<String, List<InternetAddress>> _addresses = {};
+  final Map<String, int> _leases = {};
+
+  void hold(String key, List<InternetAddress> addresses) {
+    _addresses[key] = addresses;
+    _leases[key] = (_leases[key] ?? 0) + 1;
+  }
+
+  List<InternetAddress>? lookup(String key) => _addresses[key];
+
+  void release(String key) {
+    final remaining = (_leases[key] ?? 0) - 1;
+    if (remaining > 0) {
+      _leases[key] = remaining;
+      return;
+    }
+    _leases.remove(key);
+    _addresses.remove(key);
+  }
+}
+
 class WebSearchService {
   WebSearchService._();
 
@@ -55,9 +80,10 @@ class WebSearchService {
       'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
 
   /// Direcciones ya validadas por hop para cada HttpClient. La fábrica de
-  /// conexión las consume directamente, sin volver a resolver DNS.
-  static final Expando<Map<String, List<InternetAddress>>> _validatedHosts =
-      Expando<Map<String, List<InternetAddress>>>('validatedHosts');
+  /// conexión las consume directamente, sin volver a resolver DNS, y se
+  /// liberan al terminar la petición que las resolvió.
+  static final Expando<_ValidatedAddressBook> _validatedHosts =
+      Expando<_ValidatedAddressBook>('validatedHosts');
 
   static bool _isPrivateV4(List<int> b) {
     final b0 = b[0], b1 = b[1], b2 = b[2];
@@ -134,8 +160,8 @@ class WebSearchService {
     return addresses;
   }
 
-  static Map<String, List<InternetAddress>> _validatedFor(HttpClient http) =>
-      _validatedHosts[http] ??= <String, List<InternetAddress>>{};
+  static _ValidatedAddressBook _validatedFor(HttpClient http) =>
+      _validatedHosts[http] ??= _ValidatedAddressBook();
 
   static String _targetKey(Uri uri) {
     var host = uri.host.toLowerCase();
@@ -163,7 +189,7 @@ class WebSearchService {
   }
 
   static Future<ConnectionTask<Socket>> _pinnedConnection(
-    Map<String, List<InternetAddress>> validated,
+    _ValidatedAddressBook validated,
     Uri uri,
     String? proxyHost,
     int? proxyPort,
@@ -171,7 +197,7 @@ class WebSearchService {
     if (proxyHost != null || proxyPort != null) {
       throw SocketException('proxy no permitido');
     }
-    final addresses = validated[_targetKey(uri)];
+    final addresses = validated.lookup(_targetKey(uri));
     if (addresses == null || addresses.isEmpty) {
       throw const _UrlNotAllowedException();
     }
@@ -245,45 +271,57 @@ class WebSearchService {
   }) async {
     final validated = _validatedFor(http);
     _configureHttp(http);
-    var current = uri.removeFragment();
-    for (var redirects = 0; ; redirects++) {
-      if ((current.scheme != 'http' && current.scheme != 'https') ||
-          current.host.isEmpty) {
-        throw const _UrlNotAllowedException();
-      }
-      final addresses = await _resolveAllowedTargetUri(current);
-      if (addresses.isEmpty) throw const _UrlNotAllowedException();
-      validated[_targetKey(current)] = addresses;
-      final request = await http
-          .getUrl(current)
-          .timeout(timeout, onTimeout: () => throw Exception('sin respuesta'));
-      request.followRedirects = false;
-      request.headers.set('User-Agent', _userAgent);
-      request.headers.set('Accept', accept);
-      final response = await request.close().timeout(
-        timeout,
-        onTimeout: () => throw Exception('sin respuesta'),
-      );
-      if (_isRedirectStatus(response.statusCode)) {
-        final location = response.headers.value(HttpHeaders.locationHeader);
-        try {
-          await response.drain<void>().timeout(const Duration(seconds: 5));
-        } catch (_) {}
-        if (location == null || location.trim().isEmpty) {
-          throw Exception('redirección sin Location');
-        }
-        if (redirects >= maxRedirects) {
-          throw Exception('demasiadas redirecciones');
-        }
-        final next = current.resolve(location.trim());
-        if ((next.scheme != 'http' && next.scheme != 'https') ||
-            next.host.isEmpty) {
+    final heldKeys = <String>[];
+    try {
+      var current = uri.removeFragment();
+      for (var redirects = 0; ; redirects++) {
+        if ((current.scheme != 'http' && current.scheme != 'https') ||
+            current.host.isEmpty) {
           throw const _UrlNotAllowedException();
         }
-        current = next.removeFragment();
-        continue;
+        final addresses = await _resolveAllowedTargetUri(current);
+        if (addresses.isEmpty) throw const _UrlNotAllowedException();
+        final key = _targetKey(current);
+        validated.hold(key, addresses);
+        heldKeys.add(key);
+        final request = await http
+            .getUrl(current)
+            .timeout(
+              timeout,
+              onTimeout: () => throw Exception('sin respuesta'),
+            );
+        request.followRedirects = false;
+        request.headers.set('User-Agent', _userAgent);
+        request.headers.set('Accept', accept);
+        final response = await request.close().timeout(
+          timeout,
+          onTimeout: () => throw Exception('sin respuesta'),
+        );
+        if (_isRedirectStatus(response.statusCode)) {
+          final location = response.headers.value(HttpHeaders.locationHeader);
+          try {
+            await response.drain<void>().timeout(const Duration(seconds: 5));
+          } catch (_) {}
+          if (location == null || location.trim().isEmpty) {
+            throw Exception('redirección sin Location');
+          }
+          if (redirects >= maxRedirects) {
+            throw Exception('demasiadas redirecciones');
+          }
+          final next = current.resolve(location.trim());
+          if ((next.scheme != 'http' && next.scheme != 'https') ||
+              next.host.isEmpty) {
+            throw const _UrlNotAllowedException();
+          }
+          current = next.removeFragment();
+          continue;
+        }
+        return _SafeResponse(current, response);
       }
-      return _SafeResponse(current, response);
+    } finally {
+      for (final key in heldKeys) {
+        validated.release(key);
+      }
     }
   }
 
