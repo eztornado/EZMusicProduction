@@ -2354,28 +2354,53 @@ void ProjectAudioSource::getNextAudioBlock(const juce::AudioSourceChannelInfo& i
 
     info.clearActiveBufferRegion();
 
+    bool anySolo = false;
+    for (const auto& track : project->tracks)
+        anySolo = anySolo || track.solo;
+
     if (injectPanic)
     {
         pendingExternal_.clear();
         lastSustainCc_.fill(0);
         // Internal synths ignore CC64 through Synthesiser::renderNextBlock,
         // so a pedal-held voice would survive the MIDI panic. Hard-stop them
-        // here; plugins get the full panic in their MIDI buffer below.
+        // here; rendered tracks get the full panic in their MIDI buffer below.
         for (const auto& track : project->tracks)
         {
             if (track.type != Track::Type::Instrument)
                 continue;
             silenceSynthForTrack(track.id);
+            auto* node = nodeFor(track.id);
             // The fallback synth was hard-stopped for EVERY track (muted
             // ones included): its owed note-offs are delivered now.
-            if (auto* node = nodeFor(track.id))
+            if (node != nullptr)
                 clearOwedNoteOffs(*node, nullptr);
+
+            // Muted / solo-excluded tracks are skipped by the mute filter
+            // below, so their plugin would never see this panic: a held
+            // voice (or a down sustain pedal) would survive the seek and
+            // ring on unmute. Deliver the plugin panic here — the same pass
+            // panicAllInstrumentTracks() makes while the transport stopped.
+            if (! track.mute && ! (anySolo && ! track.solo))
+                continue;
+            auto state = node != nullptr ? std::atomic_load(&node->state)
+                                         : nullptr;
+            if (state == nullptr || state->instrument == nullptr
+                || state->instrumentBypass
+                || state->instrumentPreparedBlock <= 0)
+                continue;
+            const int n = std::min(numSamples, state->instrumentPreparedBlock);
+            if (trackScratch_.getNumSamples() < numSamples)
+                trackScratch_.setSize(2, numSamples, false, false, true);
+            blockMidi_.clear();
+            addPanicMessages(blockMidi_);
+            trackScratch_.clear();
+            processInstrumentPlugin(*state->instrument, blockMidi_,
+                                    trackScratch_, n);
+            trackScratch_.clear();
+            clearOwedNoteOffs(*node, state->instrument.get());
         }
     }
-
-    bool anySolo = false;
-    for (const auto& track : project->tracks)
-        anySolo = anySolo || track.solo;
 
     if (trackScratch_.getNumSamples() < numSamples)
         trackScratch_.setSize(2, numSamples, false, false, true);

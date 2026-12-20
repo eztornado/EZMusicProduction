@@ -1590,6 +1590,65 @@ int cmdEzorqStuckTest()
         }
     }
 
+    // 6) A LIVE (armed) note held while a seek-panic fires with the track
+    //    muted: the playing-branch panic used to skip muted tracks, so the
+    //    plugin kept the voice and rang on unmute. Live notes have no known
+    //    note-off (the panic clears pendingExternal_), so only the panic
+    //    itself can release them.
+    {
+        ProjectAudioSource source;
+        auto project = makeProject(6.0, 5.0, 0.5); // clip note far away
+        project->tracks[0].armed = true;
+        configure(source, project);
+        source.play();
+        juce::AudioBuffer<float> mix(2, (int) (44100.0 * 6.0));
+        mix.clear();
+        juce::AudioBuffer<float> blk(2, block);
+        int pos = 0;
+        bool pushed = false, muted = false, sought = false, unmuted = false;
+        while (pos + block <= mix.getNumSamples())
+        {
+            if (! pushed && pos >= (int) (0.1 * 44100.0))
+            {
+                source.pushExternalMidi(
+                    juce::MidiMessage::noteOn(1, 60, 0.9f));
+                pushed = true;
+            }
+            if (! muted && pos >= (int) (0.3 * 44100.0))
+            {
+                project->tracks[0].mute = true;
+                source.setProject(project);
+                muted = true;
+            }
+            if (! sought && pos >= (int) (1.0 * 44100.0))
+            {
+                source.seek(pos / 44100.0);
+                source.requestPanic();
+                sought = true;
+            }
+            if (! unmuted && pos >= (int) (1.5 * 44100.0))
+            {
+                project->tracks[0].mute = false;
+                source.setProject(project);
+                unmuted = true;
+            }
+            blk.clear();
+            const juce::AudioSourceChannelInfo info { &blk, 0, block };
+            source.getNextAudioBlock(info);
+            for (int ch = 0; ch < 2; ++ch)
+                mix.copyFrom(ch, pos, blk, ch, 0, block);
+            pos += block;
+        }
+        const double hold = bufferRms(mix, 0.15, 0.28);
+        const double late = bufferRms(mix, 3.0, 4.5);
+        const bool ok = hold > 0.01 && late < 0.01;
+        std::printf("ezorqstuck: %-44s hold=%.4f late=%.5f %s\n",
+                    "live note + seek panic while muted", hold, late,
+                    ok ? "ok" : (hold <= 0.01 ? "SILENT?!" : "STUCK!"));
+        if (! ok)
+            ++failures;
+    }
+
     std::printf("ezorqstuck: %s\n",
                 failures == 0 ? "no stuck notes"
                               : "STUCK NOTES DETECTED!");
