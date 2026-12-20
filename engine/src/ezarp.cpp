@@ -191,7 +191,14 @@ public:
     {
         const int numSamples = juce::jmax(1, buffer.getNumSamples());
 
-        // 1) Harvest held notes from the incoming stream (clip or keys).
+        // 1) Harvest held notes. Everything that is NOT a note-on is
+        // forwarded at its original position: the instrument must still see
+        // the note-off that releases a pitch, and the engine's panic and the
+        // sustain pedal also arrive as note-offs and CCs — swallowing them
+        // left sustained-loop instruments (EZOrchestra) ringing forever
+        // once the MIDI ended. Only the incoming note-ONs are consumed:
+        // the arp output replaces them.
+        juce::MidiBuffer forwarded;
         for (const auto ev : midi)
         {
             const auto& m = ev.getMessage();
@@ -203,33 +210,40 @@ public:
                     held_.push_back({ p, (int) m.getVelocity() });
                     heldActive_.insert(p);
                 }
+                continue;
             }
-            else if (m.isNoteOff() || m.isAllNotesOff())
+            forwarded.addEvent(m, ev.samplePosition);
+            if (m.isNoteOff())
             {
-                if (m.isAllNotesOff())
-                {
-                    held_.clear();
-                    heldActive_.clear();
-                }
-                else
-                {
-                    const int p = m.getNoteNumber();
-                    held_.erase(std::remove_if(
-                                    held_.begin(), held_.end(),
-                                    [p](const HeldNote& h) {
-                                        return h.pitch == p;
-                                    }),
-                                held_.end());
-                    heldActive_.erase(p);
-                    // Kill a sounding arp instance of that pitch now.
-                    midi.addEvent(juce::MidiMessage::noteOff(1, p), 0);
-                }
+                const int p = m.getNoteNumber();
+                held_.erase(std::remove_if(
+                                held_.begin(), held_.end(),
+                                [p](const HeldNote& h) {
+                                    return h.pitch == p;
+                                }),
+                            held_.end());
+                heldActive_.erase(p);
+                // The forwarded note-off already killed the sounding arp
+                // instance of that pitch: drop its gate note-off too, or a
+                // stale gate could kill a note retriggered later.
+                pendingOffs_.erase(
+                    std::remove_if(pendingOffs_.begin(), pendingOffs_.end(),
+                                   [p](const std::pair<std::int64_t, int>& x) {
+                                       return x.second == p;
+                                   }),
+                    pendingOffs_.end());
+            }
+            else if (m.isAllNotesOff() || m.isAllSoundOff())
+            {
+                held_.clear();
+                heldActive_.clear();
+                pendingOffs_.clear();
             }
         }
 
-        // 2) The instrument must NOT hear the original stream — the arp
-        //    output replaces it entirely.
-        midi.clear();
+        // 2) The instrument must NOT hear the incoming note-ONs — the arp
+        //    output replaces them (everything else was forwarded above).
+        midi.swapWith(forwarded);
 
         // 3) Transport sync.
         bool playing = false;
@@ -255,6 +269,14 @@ public:
         bpm = juce::jlimit(30.0, 300.0, bpm);
         if (! playing || held_.empty())
         {
+            // The source is gone (the MIDI ended) or the transport stopped:
+            // every sounding arp note must stop NOW. Returning without
+            // flushing these gate note-offs is what made sustained-loop
+            // instruments ring forever after the MIDI ended.
+            for (const auto& pending : pendingOffs_)
+                midi.addEvent(juce::MidiMessage::noteOff(1, pending.second),
+                              0);
+            pendingOffs_.clear();
             stepUi_.store(-1, std::memory_order_relaxed);
             return;
         }

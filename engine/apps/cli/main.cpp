@@ -1369,6 +1369,233 @@ void renderSourceToFile(ProjectAudioSource& source, const juce::File& out,
         writer->writeFromAudioSampleBuffer(mix, 0, mix.getNumSamples());
 }
 
+// Regression: a note must stop when its MIDI ends (note-off) and when the
+// project auto-stops (panic). EZOrchestra's samples LOOP while a key is held,
+// so a missed note-off rings forever instead of decaying like a synth patch.
+// Three paths: note-off before the project end, a note that outlives the
+// project (panic only), and a note whose note-off lands exactly on the
+// project-end block boundary (the stop check runs before note scheduling).
+int cmdEzorqStuckTest()
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    constexpr int block = 512;
+
+    cadence::PluginHost host;
+    host.setup();
+    juce::String orqUid;
+    for (int i = 0; i < host.pluginCount(); ++i)
+        if (auto desc = host.descriptionAt(i);
+            desc != nullptr && desc->name == "EZOrchestra")
+        {
+            orqUid = desc->createIdentifierString();
+            break;
+        }
+    if (orqUid.isEmpty())
+    {
+        std::printf("ezorqstuck: FAIL — EZOrchestra not registered\n");
+        return 1;
+    }
+
+    auto makeProject = [&](double clipLength, double noteStart,
+                           double noteLength) {
+        auto project = std::make_shared<Project>();
+        project->sampleRate = 44100.0;
+        project->nextClipId = 2;
+        Track t;
+        t.id = 1;
+        t.name = "Orq";
+        t.type = Track::Type::Instrument;
+        t.instrument.pluginUid = orqUid;
+        t.instrument.name = "EZOrchestra";
+        Clip c;
+        c.id = 1;
+        c.startSeconds = 0.0;
+        c.lengthSeconds = clipLength;
+        auto midi = std::make_shared<MidiClipData>();
+        midi->notes.push_back({ noteStart, noteLength, 60, 0.9f, noteStart });
+        c.midi = std::move(midi);
+        t.clips.push_back(c);
+        project->tracks.push_back(t);
+        return project;
+    };
+
+    auto configure = [&](ProjectAudioSource& source,
+                         const std::shared_ptr<const Project>& project) {
+        source.setPluginHost(&host);
+        source.prepareToPlay(block, 44100.0);
+        source.setProject(project);
+        source.reconcileNodes(*project, host, block, false);
+        // The program decodes on a loader thread — wait or the render is
+        // silent and both checks below would "pass" vacuously.
+        ezorq::waitProgramsLoaded();
+    };
+
+    int failures = 0;
+    auto check = [&](const char* what, const juce::File& wav, double hold0,
+                     double hold1, double late0, double late1) {
+        const float hold = (float) rmsInRange(formats, wav, hold0, hold1);
+        const float late = (float) rmsInRange(formats, wav, late0, late1);
+        const bool ok = hold > 0.01f && late < 0.01f;
+        std::printf(
+            "ezorqstuck: %-44s hold=%.4f late=%.5f %s\n", what, hold, late,
+            ok ? "ok" : (hold <= 0.01f ? "SILENT?!" : "STUCK!"));
+        if (! ok)
+            ++failures;
+        wav.deleteFile();
+    };
+
+    // 1) Note-off at 1.1 s while the project runs to 4 s (mid-song release).
+    {
+        ProjectAudioSource source;
+        configure(source, makeProject(4.0, 0.1, 1.0));
+        source.play();
+        const juce::File out(juce::File::createTempFile("ez_orq_off.wav"));
+        renderSourceToFile(source, out, 4.0, block);
+        check("note-off 1.1s / project 4s", out, 0.5, 0.9, 3.0, 3.9);
+    }
+
+    // 2) Note outlives the project (0.4 s clip, 3 s note): only the panic
+    //    pass at the implicit stop can release it.
+    {
+        ProjectAudioSource source;
+        configure(source, makeProject(0.4, 0.0, 3.0));
+        source.play();
+        const juce::File out(juce::File::createTempFile("ez_orq_end.wav"));
+        renderSourceToFile(source, out, 4.0, block);
+        check("note 3s / project 0.4s (panic)", out, 0.1, 0.4, 2.5, 3.5);
+    }
+
+    // 3) note-off lands exactly on the project-end block boundary: the
+    //    blockStart >= endSamples check returns BEFORE the note-off is
+    //    scheduled, so the panic pass is the only thing that can release it.
+    {
+        ProjectAudioSource source;
+        configure(source, makeProject(2.0, 0.0, 2.0));
+        source.play();
+        const juce::File out(juce::File::createTempFile("ez_orq_bnd.wav"));
+        renderSourceToFile(source, out, 4.0, block);
+        check("note-off == project end (boundary)", out, 0.5, 1.9, 2.5, 3.5);
+    }
+
+    auto bufferRms = [](const juce::AudioBuffer<float>& buf, double t0,
+                        double t1) {
+        const int i0 = (int) (t0 * 44100.0);
+        const int i1 = juce::jmin(buf.getNumSamples(), (int) (t1 * 44100.0));
+        double sum = 0.0;
+        int n = 0;
+        for (int i = i0; i < i1; ++i)
+            for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+            {
+                const double v = buf.getSample(ch, i);
+                sum += v * v;
+                ++n;
+            }
+        return n > 0 ? std::sqrt(sum / n) : 0.0;
+    };
+
+    // 4) The mute window COVERS the note-off (0.5 s – 3.5 s around a note
+    //    that ends at 3.1 s): the skipped block used to assume "its noteOff
+    //    went out earlier" and stranded the voice — unmute then rings the
+    //    sustain loop forever. The owed note-off must be flushed on unmute.
+    {
+        ProjectAudioSource source;
+        auto project = makeProject(6.0, 0.1, 3.0);
+        configure(source, project);
+        source.play();
+        juce::AudioBuffer<float> mix(2, (int) (44100.0 * 6.0));
+        mix.clear();
+        juce::AudioBuffer<float> blk(2, block);
+        const int muteAt = (int) (0.5 * 44100.0);
+        const int unmuteAt = (int) (3.5 * 44100.0);
+        int pos = 0;
+        bool muted = false, unmuted = false;
+        while (pos + block <= mix.getNumSamples())
+        {
+            if (! muted && pos >= muteAt)
+            {
+                project->tracks[0].mute = true;
+                source.setProject(project);
+                muted = true;
+            }
+            if (! unmuted && pos >= unmuteAt)
+            {
+                project->tracks[0].mute = false;
+                source.setProject(project);
+                unmuted = true;
+            }
+            blk.clear();
+            const juce::AudioSourceChannelInfo info { &blk, 0, block };
+            source.getNextAudioBlock(info);
+            for (int ch = 0; ch < 2; ++ch)
+                mix.copyFrom(ch, pos, blk, ch, 0, block);
+            pos += block;
+        }
+        const double hold = bufferRms(mix, 0.2, 0.4);
+        const double late = bufferRms(mix, 5.0, 5.9);
+        const bool ok = hold > 0.01 && late < 0.01;
+        std::printf("ezorqstuck: %-44s hold=%.4f late=%.5f %s\n",
+                    "mute covers note-off (owed flush)", hold, late,
+                    ok ? "ok" : (hold <= 0.01 ? "SILENT?!" : "STUCK!"));
+        if (! ok)
+            ++failures;
+    }
+
+    // 5) EZArpeggio in front of the instrument: it consumed the incoming
+    //    note-off and dropped its own gate note-offs when the source
+    //    released the last held note, so the arp note rang forever.
+    {
+        juce::String arpUid;
+        for (int i = 0; i < host.pluginCount(); ++i)
+            if (auto desc = host.descriptionAt(i);
+                desc != nullptr && desc->name == "EZArpeggio")
+            {
+                arpUid = desc->createIdentifierString();
+                break;
+            }
+        if (arpUid.isEmpty())
+        {
+            std::printf("ezorqstuck: FAIL — EZArpeggio not registered\n");
+            ++failures;
+        }
+        else
+        {
+            auto project = makeProject(4.0, 0.1, 0.7); // note-off at 0.8 s
+            cadence::FxSlot slot;
+            slot.pluginUid = arpUid;
+            slot.name = "EZArpeggio";
+            project->tracks[0].fx.push_back(std::move(slot));
+            ProjectAudioSource source;
+            configure(source, project);
+            // Three octaves: releasing the source pitch kills only the base
+            // octave — the octave notes can only stop through the arp's own
+            // gate note-off flush.
+            if (auto arp = source.midiFxProcessorFor(1))
+                for (auto* p : arp->getParameters())
+                    if (auto* withId =
+                            dynamic_cast<juce::AudioProcessorParameterWithID*>(
+                                p);
+                        withId != nullptr && withId->paramID == "oct")
+                        if (auto* octaves =
+                                dynamic_cast<juce::AudioParameterInt*>(p))
+                            octaves->setValueNotifyingHost(
+                                octaves->convertTo0to1(3.0f));
+            source.play();
+            const juce::File out(
+                juce::File::createTempFile("ez_orq_arp.wav"));
+            renderSourceToFile(source, out, 4.0, block);
+            // The release at 0.8 s lands while the octave note started at
+            // 0.75 s still has its gate pending: only the flush can stop it.
+            check("ezarp gate off at 0.8s", out, 0.4, 0.7, 3.0, 3.9);
+        }
+    }
+
+    std::printf("ezorqstuck: %s\n",
+                failures == 0 ? "no stuck notes"
+                              : "STUCK NOTES DETECTED!");
+    return failures == 0 ? 0 : 1;
+}
+
 } // namespace
 
 // Reproduces the app's live polyphony flow: a PERSISTENT ProjectAudioSource
@@ -5680,6 +5907,9 @@ int main(int argc, char** argv)
 
     if (cmd == "stucktest")
         return cmdStuckTest();
+
+    if (cmd == "ezorqstuck")
+        return cmdEzorqStuckTest();
 
     if (cmd == "chordrectest")
         return cmdChordRecTest();
