@@ -217,6 +217,8 @@ List<AgentTool> defaultTools({
   Future<Map<String, dynamic>> Function(String url)? webFetch,
   // Investigación multi-fuente de una referencia (autor/obra/BSO).
   Future<Map<String, dynamic>> Function(String reference)? researchReference,
+  Future<List<Map<String, dynamic>>> Function(String query)? findMidi,
+  Future<Map<String, dynamic>> Function(String url)? readMidi,
 }) {
   final composeParams = <String, dynamic>{
     'prompt': {
@@ -266,9 +268,11 @@ List<AgentTool> defaultTools({
       'type': 'array',
       'items': {'type': 'string'},
       'description':
-          'instrumentos CONCRETOS que la pieza debe llevar, traducidos de la '
-          'referencia o pedidos por el usuario (p.ej. ["piano", "clarinete", '
-          '"cuerdas suaves"]). Se resuelven contra el catálogo instalado',
+          'instrumentación COMPLETA y concreta de la pieza, traducida de la '
+          'referencia o pedida por el usuario (p.ej. ["piano", "clarinete", '
+          '"cuerdas suaves"]). Se resuelve contra el catálogo instalado y es '
+          'AUTORITATIVA: no se añadirán otros instrumentos del estilo. Si la '
+          'referencia lleva batería/bajo/pads, inclúyelos aquí',
     },
     'energia': {
       'type': 'number',
@@ -558,7 +562,9 @@ List<AgentTool> defaultTools({
           'transport.tempo {bpm} · track.add {name, type?: "instrument"|"audio"} '
           '· track.set_instrument {track_id, instrument: "ezsynth:<preset>|'
           'gm:<n>|ezorq:<programa>|vst:<uid>"} · mixer.set_track {track_id, '
-          'volume_db?, pan?, mute?, solo?} · fx.add {track_id, plugin} · '
+          'volume_db?, pan?, mute?, solo?} · fx.add {track_id, plugin} (los VST '
+          'externos cargan en segundo plano: si fx.set_param dice que aún no '
+          'hay efecto vivo, reintenta en unos segundos) · '
           'fx.remove {track_id, slot} · fx.bypass {track_id, slot, bypass} · '
           'fx.params {track_id, slot} (lista parámetros con valores actuales) · '
           'fx.set_param {track_id, slot, param_id, value NORMALIZADO 0-1} · '
@@ -653,6 +659,62 @@ List<AgentTool> defaultTools({
           final url = (args['url'] as String? ?? '').trim();
           if (url.isEmpty) return jsonEncode({'error': 'falta url'});
           return jsonEncode(await webFetch(url));
+        },
+      ),
+    );
+  }
+  // Búsqueda de archivos MIDI de la referencia (notas exactas).
+  if (findMidi != null) {
+    tools.add(
+      AgentTool(
+        name: 'find_midi',
+        description:
+            'Busca archivos MIDI (.mid) de la referencia en la web. Un MIDI '
+            'tiene las NOTAS EXACTAS: tonalidad, tempo, compás, acordes por '
+            'compás y motivo melódico. Úsala cuando necesites el material '
+            'real de la obra (melodía/armonía exacta), porque MuseScore no '
+            'es legible (JS) y Hooktheory solo da acordes en texto. '
+            'Combina con read_midi sobre la url elegida.',
+        parameters: {
+          'query': {
+            'type': 'string',
+            'description': 'p. ej. "genshin impact main theme midi"',
+          },
+        },
+        requiredParameters: const ['query'],
+        run: (args) async {
+          final query = (args['query'] as String? ?? '').trim();
+          if (query.isEmpty) return jsonEncode({'error': 'falta query'});
+          final results = await findMidi(query);
+          return jsonEncode({
+            'candidatos': results,
+            'nota':
+                'elige el más fiel al tema original y pásalo a read_midi',
+          });
+        },
+      ),
+    );
+  }
+  // Lectura de un MIDI concreto: notas, acordes y motivo reales.
+  if (readMidi != null) {
+    tools.add(
+      AgentTool(
+        name: 'read_midi',
+        description:
+            'Descarga y analiza un archivo MIDI (url directa .mid o página '
+            'de detalle de BitMIDI). Devuelve: tempo, compás, tonalidad, '
+            'pistas con rangos, ACORDES POR COMPÁS y el MOTIVO melódico en '
+            'grados de escala + ritmo — usa `motivo` y `ritmo` DIRECTAMENTE '
+            'en compose.melody y `acordes_por_compas` para compose.chords. '
+            'Es la fuente más fiel que puedes tener de la referencia.',
+        parameters: {
+          'url': {'type': 'string'},
+        },
+        requiredParameters: const ['url'],
+        run: (args) async {
+          final url = (args['url'] as String? ?? '').trim();
+          if (url.isEmpty) return jsonEncode({'error': 'falta url'});
+          return jsonEncode(await readMidi(url));
         },
       ),
     );

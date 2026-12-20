@@ -197,6 +197,9 @@ public:
     // With deferHeavyPlugins, NEW plugin instances are queued and applied
     // one per message-loop pass (project load stays UI-responsive); false
     // builds everything inline (tests, offline render).
+    // Envuelve reconcileNodesBody con try/catch (VSTs de terceros lanzan).
+    void reconcileNodesBody(const Project& project, PluginHost& host,
+                            int blockSize, bool deferHeavyPlugins);
     void reconcileNodes(const Project& project, PluginHost& host,
                         int blockSize, bool deferHeavyPlugins = false);
     // Drains one queued plugin job inline (message thread).
@@ -1130,6 +1133,17 @@ private:
         int timestampMs = 0;
     };
     static constexpr int kMidiMonitorCapacity = 512;
+    // Must be the first data member so its destructor runs AFTER every other
+    // member: it keeps g_ezinstSkipFluidTeardown active while plugin hosts
+    // and transport tear down their EzInstProcessor instances.
+    struct FluidTeardownGuard
+    {
+        bool active = false;
+        bool previous = false;
+        void activate();
+        ~FluidTeardownGuard();
+    };
+    FluidTeardownGuard fluidTeardownGuard_;
     std::array<MidiMonitorEvent, kMidiMonitorCapacity> midiMonitor_ {};
     int midiMonitorWrite_ = 0;
     int midiMonitorCount_ = 0;

@@ -3407,7 +3407,7 @@ static double auditMeasureHz(const float* d, int nSmp, double sr,
     for (int k = 0; k < 2; ++k)
     {
         const double f0 = expectedHz * std::pow(2.0, (double) k);
-        const double tol = juce::jmax(6.0, f0 * 0.02);
+        const double tol = juce::jmax(10.0, f0 * 0.035);
         double cov = 0.0;
         for (const auto& pk : peaks)
         {
@@ -3422,7 +3422,7 @@ static double auditMeasureHz(const float* d, int nSmp, double sr,
 
     // Refine: power-weighted mean of peak/h over the k=0 series.
     const double f0 = expectedHz;
-    const double tol = juce::jmax(6.0, f0 * 0.02);
+    const double tol = juce::jmax(10.0, f0 * 0.035);
     double num = 0.0, den = 0.0;
     for (const auto& pk : peaks)
     {
@@ -3435,9 +3435,14 @@ static double auditMeasureHz(const float* d, int nSmp, double sr,
     }
     if (den <= 0.0)
     {
-        // Peaks exist but match neither octave: the render plays
-        // something unrelated (report dominant peak via fractional part).
+        // Vibrato can spread every partial so far that none lands inside
+        // the window. If the DOMINANT peak is the expected note (within
+        // 0.7 st), the render is right; otherwise report what was heard.
         const double domNote = 69.0 + 12.0 * std::log2(domHz / 440.0);
+        const double expNote =
+            69.0 + 12.0 * std::log2(expectedHz / 440.0);
+        if (std::abs(domNote - expNote) < 0.7)
+            return domHz;
         return -(3000.0 + domNote) / 1000.0; // e.g. -3.079 → note 79
     }
     return num / den;
@@ -3464,11 +3469,33 @@ static int auditNoteOnTrack(cadence::Engine& engine, int track,
     delete r;
 
     const double expectedHz = 440.0 * std::pow(2.0, (note - 69) / 12.0);
-    const double hz = auditMeasureHz(buf.getReadPointer(0), nSmp,
-                                     (double) sr, expectedHz);
+    // Same harmonic-coverage detector the sampler tunes with: the old
+    // top-5-peak octave test called every 2f0-dominant instrument (oboe,
+    // cello, pizzicato) "an octave high" and broke on decaying plucks.
+    double hz = ezorq::detectPitchHzEx(
+        buf.getReadPointer(0), nSmp, (double) sr, expectedHz, nullptr,
+        nullptr);
+    // Below ~61 Hz the autocorrelation term can prefer a sub-harmonic
+    // (roughly 50-58 Hz) over the real bass note on short pizzicato /
+    // staccato renders. The squared-power comb resolves those low notes
+    // without disturbing the missing-fundamental register above this band.
+    if (hz > 0.0 && hz < 61.0)
+    {
+        const double hzPow = ezorq::detectPitchHzEx(
+            buf.getReadPointer(0), nSmp, (double) sr, expectedHz, nullptr,
+            nullptr, true);
+        if (hzPow > hz * 1.4)
+            hz = hzPow;
+    }
     if (hz <= 0.0)
-        return (int) std::lround(hz * 1000.0); // diagnostic codes pass through
-    return (int) std::lround(hz * 1000.0);
+        return 0;
+    const double semis = 12.0 * std::log2(hz / expectedHz);
+    if (std::abs(semis) <= 0.6)
+        return (int) std::lround(hz * 1000.0);
+    if (std::abs(semis - 12.0) <= 0.6)
+        return -2000; // upper octave
+    const double gotNote = 69.0 + 12.0 * std::log2(hz / 440.0);
+    return (int) std::lround(-(3000.0 + gotNote)); // "other pitch" code
 }
 
 static int auditRunProgram(cadence::Engine& engine, int track,
@@ -3632,6 +3659,88 @@ int cmdChromaticAll(int from = 0, int to = -1)
                 "(%d notas mal en total)\n",
                 programsOk, names.size(), totalWrong);
     return totalWrong > 0 ? 1 : 0;
+}
+
+// General MIDI pitch audit: every preset of the loaded SoundFont is asked
+// for A2/A3/A4/A5 and the rendered pitch compared against the key. A wrong
+// root key or a failed program select (the channel would keep the previous
+// preset) shows up here; pitch itself is FluidSynth's job.
+int cmdGmChromatic(int argc, char** argv)
+{
+    const int from = argc > 2 ? std::atoi(argv[2]) : 0;
+    const int to = argc > 3 ? std::atoi(argv[3]) : 127;
+    juce::ScopedJuceInitialiser_GUI init;
+    std::unique_ptr<juce::AudioProcessor> inst(ezinst::create());
+    inst->setPlayConfigDetails(0, 2, 48000.0, 512);
+    inst->prepareToPlay(48000.0, 512);
+
+    juce::AudioParameterChoice* progParam = nullptr;
+    for (auto* p : inst->getParameters())
+    {
+        auto* ch = dynamic_cast<juce::AudioParameterChoice*>(p);
+        if (ch != nullptr && ch->paramID == "prog")
+        {
+            progParam = ch;
+            break;
+        }
+    }
+    if (progParam == nullptr)
+    {
+        std::printf("gmchromatic: sin parametro prog\n");
+        return 1;
+    }
+
+    const int notes[] = { 45, 57, 69, 81 };
+    const int nNotes = (int) (sizeof(notes) / sizeof(notes[0]));
+    const auto names = ezinst::programNames();
+    int total = 0, bad = 0, programsOk = 0;
+    for (int prog = from; prog <= to && prog < names.size(); ++prog)
+    {
+        progParam->setValueNotifyingHost(
+            progParam->convertTo0to1((float) prog));
+        int wrong = 0;
+        for (int ni = 0; ni < nNotes; ++ni)
+        {
+            const int note = notes[ni];
+            const int nSmp = (int) (48000 * 1.2);
+            juce::AudioBuffer<float> buf(2, nSmp);
+            buf.clear();
+            juce::MidiBuffer midi;
+            midi.addEvent(juce::MidiMessage::noteOn(1, note,
+                                                    (juce::uint8) 100),
+                          0);
+            midi.addEvent(juce::MidiMessage::noteOff(1, note,
+                                                     (juce::uint8) 0),
+                          (int) (48000 * 0.85));
+            inst->processBlock(buf, midi);
+            const double expected =
+                440.0 * std::pow(2.0, (note - 69) / 12.0);
+            const double hz = auditMeasureHz(buf.getReadPointer(0), nSmp,
+                                             48000.0, expected);
+            ++total;
+            const double semis =
+                hz > 0.0 ? 12.0 * std::log2(hz / expected) : -999.0;
+            if (hz <= 0.0 || std::abs(semis) > 0.6)
+            {
+                ++wrong;
+                ++bad;
+                std::printf("  gm %3d (%s) nota %d -> %s\n", prog,
+                            names[prog].toRawUTF8(), note,
+                            hz <= 0.0
+                                ? "SILENCIO"
+                                : (juce::String(semis, 2) + " st").toRawUTF8());
+            }
+        }
+        if (wrong == 0)
+            ++programsOk;
+        std::printf("gmchromatic [%3d/%3d] %-26s %d/%d %s\n", prog + 1,
+                    names.size(), names[prog].toRawUTF8(), nNotes - wrong,
+                    nNotes, wrong > 0 ? "✗ ← REVISAR" : "✓");
+        std::fflush(stdout);
+    }
+    std::printf("gmchromatic: %d/%d programas correctos (%d notas mal)\n",
+                programsOk, names.size(), bad);
+    return bad > 0 ? 1 : 0;
 }
 
 int cmdEzDrumsShots()
@@ -5612,6 +5721,9 @@ int main(int argc, char** argv)
     if (cmd == "chromaticall")
         return cmdChromaticAll(argc > 2 ? std::atoi(argv[2]) : 0,
                                argc > 3 ? std::atoi(argv[3]) : -1);
+
+    if (cmd == "gmchromatic")
+        return cmdGmChromatic(argc, argv);
 
     if (cmd == "ezorqscan" && argc >= 3)
     {

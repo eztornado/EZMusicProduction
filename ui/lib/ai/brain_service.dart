@@ -210,6 +210,9 @@ class BrainService {
       // Motivo melódico investigado: el motor compone la melodía a partir
       // de él (no elige una celda genérica del estilo).
       melodyIdea: request.melody,
+      // La instrumentación investigada es la lista completa: no se añaden
+      // cellos/flautas/pads del estilo ni se cambian timbres al azar.
+      strictInstruments: request.instruments.isNotEmpty,
       preferMinor: _modeFromRequest(request),
       extraInstruments: request.instruments,
       energyOverride: request.energy == null

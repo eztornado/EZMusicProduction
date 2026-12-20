@@ -12,6 +12,13 @@
 
 #include <fluidsynth.h>
 
+// True mientras el Engine se destruye al salir del proceso. FluidSynth
+// 2.x con synth.dynamic-sample-loading puede crashear dentro de
+// fluid_defsfont_sfont_delete al liberar el sinte (SEGV observado en cada
+// cierre de la app). En ese momento la fuga es intencionada: el SO
+// recupera toda la memoria de todos modos.
+std::atomic<bool> g_ezinstSkipFluidTeardown{false};
+
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -351,14 +358,26 @@ private:
 
     void teardown()
     {
+        const bool skip =
+            g_ezinstSkipFluidTeardown.load(std::memory_order_acquire);
         if (synth_ != nullptr)
         {
-            delete_fluid_synth(synth_);
+            if (! skip)
+            {
+                // Silencia TODAS las voces antes de liberar el soundfont:
+                // con carga dinámica de samples, voces que aún referencian
+                // samples revientan el destructor de fluid_defsfont.
+                fluid_synth_system_reset(synth_);
+                delete_fluid_synth(synth_);
+            }
             synth_ = nullptr;
         }
         if (settings_ != nullptr)
         {
-            delete_fluid_settings(settings_);
+            if (! skip)
+            {
+                delete_fluid_settings(settings_);
+            }
             settings_ = nullptr;
         }
         sfid_ = -1;

@@ -31,6 +31,10 @@
 #include <pthread.h>
 #endif
 
+// Bandera definida en ezinst.cpp (ámbito global): ver
+// g_ezinstSkipFluidTeardown allí.
+extern std::atomic<bool> g_ezinstSkipFluidTeardown;
+
 namespace cadence {
 
 namespace {
@@ -624,13 +628,26 @@ void PluginHost::handleAsyncUpdate()
 {
     // One file per event: heavy plugins take seconds to instantiate, and the
     // message thread must stay responsive (device ops marshal through it).
-    if (scanStep())
-        triggerAsyncUpdate();
-    else
+    // Un VST3 roto puede lanzar al cargar su módulo: la excepción se contiene
+    // (el plugin se salta) o terminaría el proceso (std::terminate).
+    try
     {
-        scanning_ = false;
-        saveCache();
+        if (scanStep())
+        {
+            triggerAsyncUpdate();
+            return;
+        }
     }
+    catch (const std::exception& e)
+    {
+        std::fprintf(stderr, "[engine] plugin scan: %s\n", e.what());
+    }
+    catch (...)
+    {
+        std::fprintf(stderr, "[engine] plugin scan: excepción desconocida\n");
+    }
+    scanning_ = false;
+    saveCache();
 }
 
 void PluginHost::mergeNewTypes()
@@ -1269,6 +1286,27 @@ void ProjectAudioSource::panicAllInstrumentTracks(const Project& project,
 void ProjectAudioSource::reconcileNodes(const Project& project, PluginHost& host,
                                         int blockSize, bool deferHeavyPlugins)
 {
+    // Los plugins de terceros pueden lanzar (objetive-C/C++) al cargar su
+    // módulo. La excepción se contiene: las pistas conservan su sonido
+    // anterior y la que falla queda seca. Nunca fuera del engine.
+    try
+    {
+        reconcileNodesBody(project, host, blockSize, deferHeavyPlugins);
+    }
+    catch (const std::exception& e)
+    {
+        std::fprintf(stderr, "[engine] reconcileNodes: %s\n", e.what());
+    }
+    catch (...)
+    {
+        std::fprintf(stderr, "[engine] reconcileNodes: excepción desconocida\n");
+    }
+}
+
+void ProjectAudioSource::reconcileNodesBody(const Project& project,
+                                            PluginHost& host, int blockSize,
+                                            bool deferHeavyPlugins)
+{
     std::unique_lock<std::mutex> lock(trackNodesMutex_);
 
     // Plugins are prepared at the DEVICE rate, not the project rate: the
@@ -1396,7 +1434,19 @@ void ProjectAudioSource::reconcileNodes(const Project& project, PluginHost& host
         // plugins are not live yet keeps its previous sound (or stays dry if
         // it is new) and gets a queued job. Each message-loop pass loads ONE
         // track's plugins, keeping the UI responsive.
-        if (deferHeavyPlugins
+        // Plugins EXTERNOS (uid fuera de Internal-*) van SIEMPRE por el pump:
+        // instanciar Raum/Kontakt en línea congela la UI y si el VST lanza
+        // mataba el proceso (caso 15/12/2026). Los built-ins son inmediatos.
+        const bool chainHasExternal =
+            (! track.instrument.pluginUid.isEmpty()
+                && ! track.instrument.pluginUid.startsWith("Internal-"))
+            || [&] {
+                   for (const auto& slot : track.fx)
+                       if (! slot.pluginUid.startsWith("Internal-"))
+                           return true;
+                   return false;
+               }();
+        if (deferHeavyPlugins || chainHasExternal
             || jobQueuedFor(track, pluginRate, maxBlock))
         {
             enqueuePluginJob(track, pluginRate, maxBlock);
@@ -1745,7 +1795,19 @@ void ProjectAudioSource::pumpOnePluginJob()
     }
     const auto job = pluginJobs_.front();
     pluginJobs_.erase(pluginJobs_.begin());
-    applyPluginJob(job, *pluginHost_);
+    try
+    {
+        applyPluginJob(job, *pluginHost_);
+    }
+    catch (const std::exception& e)
+    {
+        // El track queda seco; el pump continúa con el resto de cargas.
+        std::fprintf(stderr, "[engine] plugin job: %s\n", e.what());
+    }
+    catch (...)
+    {
+        std::fprintf(stderr, "[engine] plugin job: excepción desconocida\n");
+    }
     // Keep the in-flight job counted until it is fully applied: the modal
     // progress only advances when a plugin is actually ready.
     pluginJobCount_.store((int) pluginJobs_.size(),
@@ -3101,9 +3163,32 @@ Engine::Engine()
     aiService_ = std::make_unique<ai::Service>();
 }
 
+void Engine::FluidTeardownGuard::activate()
+{
+    if (active)
+        return;
+    previous = ::g_ezinstSkipFluidTeardown.exchange(true,
+                                                   std::memory_order_acq_rel);
+    active = true;
+}
+
+Engine::FluidTeardownGuard::~FluidTeardownGuard()
+{
+    // Runs after every other Engine member has been destroyed (the guard is
+    // declared first in Engine), so EzInstProcessor instances owned by
+    // pluginHost_/transport_ still see the flag active during teardown.
+    if (active)
+        ::g_ezinstSkipFluidTeardown.store(previous,
+                                          std::memory_order_release);
+}
+
 Engine::~Engine()
 {
     shuttingDown_.store(true, std::memory_order_release);
+    // Keep FluidSynth alive while this Engine's members are torn down: their
+    // EzInstProcessor destructors can SEGV while unloading samples. The guard
+    // restores the previous value only after those members are gone.
+    fluidTeardownGuard_.activate();
     // Stop accepting commands before any engine member is torn down: the
     // server threads call back into the Engine while they are running.
     if (remoteServer_ != nullptr)
@@ -3224,7 +3309,22 @@ void Engine::runOnMessageThread(const std::function<void()>& fn)
 
     juce::WaitableEvent done;
     mm->callAsync([&] {
-        fn();
+        // Una excepción aquí (plugin que falla al instanciar, VST roto…)
+        // nunca debe escapar al runloop: terminaría el proceso Y dejaría
+        // al llamador esperando done para siempre (caso Raum, 15/12/2026).
+        try
+        {
+            fn();
+        }
+        catch (const std::exception& e)
+        {
+            std::fprintf(stderr, "[engine] message thread: %s\n", e.what());
+        }
+        catch (...)
+        {
+            std::fprintf(stderr,
+                         "[engine] message thread: excepción desconocida\n");
+        }
         done.signal();
     });
     done.wait();
@@ -5297,7 +5397,13 @@ const char* Engine::aiContextJson(TrackId selectedTrack, double anchorSeconds,
     ai::InstrumentCatalog catalog;
     catalog.ezsynthPresets = ezsynth2::presetNamesForCatalog();
     catalog.ezinstPrograms = ezinst::programNames();
-    catalog.ezorqPrograms = ezorq::availablePrograms();
+    // The model chooses instruments from this list. Synthetic short variants
+    // (_St) and legacy "Samples" buckets are internal/duplicates: exposing
+    // them made the AI pick a staccato patch (or a mixed bucket) when it
+    // asked for a sustained instrument, which is heard as "wrong timbre".
+    for (const auto& p : ezorq::availablePrograms())
+        if (! p.endsWith("_St") && ! p.contains("Samples"))
+            catalog.ezorqPrograms.add(p);
     catalog.ezdrumsKits = ezdrums::availableKitNames();
 
     for (int i = 0; i < pluginHost_.pluginCount(); ++i)
@@ -5520,10 +5626,83 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
             for (int i = 0; i < orqPrograms.size(); ++i)
                 if (normalise(orqPrograms[i]) == want)
                     return i;
+
+            // Partial matches must not pick the first alphabetical hit:
+            // "trumpet" used to resolve to the second trumpet with a harmon
+            // mute and "cello" to the synthetic _St patch. Score instead:
+            // every requested word must appear, and qualifiers the request
+            // did not ask for (mute / part 2 / solo / short articulation)
+            // cost points. Sustained variants (what an instrument sounds
+            // like by default) get a bonus.
+            auto rawTokens = juce::StringArray::fromTokens(want, "_", "");
+            // "mute"/"sordina" are qualifiers, not part of the program
+            // name (the muted variants are called Harmon / Straight).
+            juce::StringArray tokens;
+            for (const auto& t : rawTokens)
+                if (t.isNotEmpty() && t != "mute" && t != "muted"
+                    && t != "sordina" && t != "con" && t != "with")
+                    tokens.add(t);
+            const bool wantsMute = want.contains("mute")
+                                   || want.contains("harmon")
+                                   || want.contains("straight");
+            const bool wantsShort = want.contains("stacc")
+                                    || want.contains("spicc")
+                                    || want.contains("pizz")
+                                    || want.contains("trem")
+                                    || want.contains("marc");
+            const bool wantsPart2 = want.contains("_2")
+                                    || want.contains("second");
+            const bool wantsSolo = want.contains("solo");
+            const bool wantsBass = want.contains("bass");
+            int bestIndex = -1, bestScore = 1 << 30;
             for (int i = 0; i < orqPrograms.size(); ++i)
-                if (normalise(orqPrograms[i]).contains(want))
-                    return i;
-            return -1;
+            {
+                const auto stem = normalise(orqPrograms[i]);
+                bool all = true;
+                for (const auto& t : tokens)
+                    if (t.isNotEmpty() && ! stem.contains(t))
+                    {
+                        all = false;
+                        break;
+                    }
+                if (!all)
+                    continue;
+                int score = (int) stem.length();
+                if (! wantsPart2
+                    && (stem.contains("_2_") || stem.endsWith("_2")))
+                    score += 200;
+                if (! wantsMute
+                    && (stem.contains("harmon") || stem.contains("straight")
+                        || stem.contains("mute")))
+                    score += 150;
+                if (wantsMute
+                    && (stem.contains("harmon") || stem.contains("straight")
+                        || stem.contains("mute")))
+                    score -= 60;
+                if (! wantsShort
+                    && (stem.endsWith("_st") || stem.contains("_st_")
+                        || stem.contains("stacc") || stem.contains("spicc")
+                        || stem.contains("pizz") || stem.contains("trem")
+                        || stem.contains("marc")))
+                    score += 120;
+                if (! wantsBass && stem.contains("bass"))
+                    score += 80;
+                if (! wantsSolo && stem.contains("solo"))
+                    score += 40;
+                if (stem.contains("samples"))
+                    score += 200;
+                if (stem.contains("_eb_"))
+                    score += 40;
+                if (stem.contains("_longs") || stem.contains("_sustain")
+                    || stem.contains("_vibrato") || stem.contains("_arco"))
+                    score -= 60;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestIndex = i;
+                }
+            }
+            return bestIndex;
         };
 
         const auto gmPrograms = ezinst::programNames();
@@ -5600,19 +5779,19 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
             { "french_horn", "horn_longs", 60 },
             { "trompa", "horn_longs", 60 },
             { "trompas", "horn_longs", 60 },
-            { "trumpet", "trumpet_vibrato", 56 },
-            { "trumpets", "trumpet_vibrato", 56 },
-            { "trompeta", "trumpet_vibrato", 56 },
-            { "trompetas", "trumpet_vibrato", 56 },
-            { "trombone", "t_bone_sustain", 57 },
-            { "trombones", "t_bone_sustain", 57 },
-            { "trombon", "t_bone_sustain", 57 },
+            { "trumpet", "trumpet_longs", 56 },
+            { "trumpets", "trumpet_longs", 56 },
+            { "trompeta", "trumpet_longs", 56 },
+            { "trompetas", "trumpet_longs", 56 },
+            { "trombone", "trombone_sustain", 57 },
+            { "trombones", "trombone_sustain", 57 },
+            { "trombon", "trombone_sustain", 57 },
             { "tuba", "tuba_longs", 58 },
             { "tubas", "tuba_longs", 58 },
-            { "sax", "sax_vibrato", 65 },
-            { "saxophone", "sax_vibrato", 65 },
-            { "saxofon", "sax_vibrato", 65 },
-            { "saxofones", "sax_vibrato", 65 },
+            { "sax", "sax_longs", 65 },
+            { "saxophone", "sax_longs", 65 },
+            { "saxofon", "sax_longs", 65 },
+            { "saxofones", "sax_longs", 65 },
             { "strings", "", 48 },
             { "string", "", 48 },
             { "string_ensemble", "", 48 },
@@ -5826,6 +6005,11 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
 
     const auto edit = editProject([&] (Project& project)
     {
+        // El plan trae el BPM con el que se compuso: adoptarlo aquí (misma
+        // entrada de undo) evita que una balada a 74 suene a 120.
+        if (plan.tempoBpm >= 20.0 && plan.tempoBpm <= 300.0)
+            project.tempoBpm = plan.tempoBpm;
+
         const double beatSeconds =
             60.0 / juce::jmax(20.0, project.tempoBpm);
 
@@ -8974,8 +9158,12 @@ const char* Engine::trackFxParams(TrackId trackId, int slotIndex)
         auto proc = transport_->fxProcessorFor(trackId, slotIndex);
         if (proc == nullptr)
         {
+            // Los VST externos cargan en segundo plano (pump): el slot existe
+            // pero aún no está vivo. Mensaje accionable para el agente.
             fxParamStringOut_ =
-                "{\"error\":\"no hay efecto en ese slot del track\"}";
+                "{\"error\":\"no hay efecto vivo en ese slot del track: los "\
+                "VST externos cargan en segundo plano, reintenta en unos "\
+                "segundos\"}";
             return;
         }
         juce::String json = "{\"fx\":"

@@ -209,10 +209,16 @@ class ArrangementPlan {
   ArrangementPlan({
     this.title = '',
     this.summary = '',
+    this.tempoBpm,
     List<PlanTrack>? tracks,
     List<int>? clearTracks,
   })  : tracks = tracks ?? [],
         clearTracks = clearTracks ?? [];
+
+  /// Tempo con el que se compuso el plan. Al aplicar, el proyecto adopta
+  /// este BPM (antes el plan sonaba a 74 en el resumen pero el transporte
+  /// se quedaba a 120).
+  final double? tempoBpm;
 
   factory ArrangementPlan.fromJson(Map<String, dynamic> json) {
     // Accept the nesting variants the engine accepts.
@@ -225,9 +231,14 @@ class ArrangementPlan {
       }
     }
     final errors = <String>[];
+    final rawTempo = root['tempo_bpm'] ?? root['tempo'];
     final plan = ArrangementPlan(
       title: firstText(root, const ['title', 'name']) ?? '',
       summary: firstText(root, const ['summary', 'description', 'notes']) ?? '',
+      tempoBpm:
+          rawTempo is num
+              ? rawTempo.toDouble()
+              : double.tryParse('${rawTempo ?? ''}'),
     );
     final tracks = root['tracks'];
     if (tracks is List) {
@@ -308,6 +319,7 @@ class ArrangementPlan {
   Map<String, dynamic> toJson() => {
         if (title.isNotEmpty) 'title': title,
         if (summary.isNotEmpty) 'summary': summary,
+        if (tempoBpm != null) 'tempo_bpm': tempoBpm,
         if (clearTracks.isNotEmpty) 'clear_tracks': clearTracks,
         'tracks': tracks.map((t) => t.toJson()).toList(),
       };

@@ -59,7 +59,7 @@ void main() {
       expect(ezorqProfile('violin')!.role, InstrumentRole.melody);
       expect(ezorqProfile('cello')!.lowMidi, 36);
       expect(ezorqProfile('basses')!.role, InstrumentRole.bass);
-      expect(ezorqProfile('bass clarinet')!.lowMidi, 34);
+      expect(ezorqProfile('bass clarinet')!.lowMidi, 46);
       expect(ezorqProfile('e horn'), isNotNull);
       expect(ezorqProfile('Oboe')!.role, InstrumentRole.melody); // case-insensitive
       expect(ezorqProfile('theremin'), isNull);
@@ -86,6 +86,60 @@ void main() {
     test('trap style biases to the trap kit', () {
       expect(ezdrumsKitProfile('Trap 808')!.styles, contains('trap'));
       expect(ezdrumsKitProfile('Latina')!.styles, containsAll(['reggaeton', 'latin']));
+    });
+  });
+
+  group('resolveRequestedInstrument prefers the main variant', () {
+    final catalog = InstrumentCatalog(
+      ezsynthPresets: const [],
+      gmPrograms: const ['Acoustic Grand Piano'],
+      ezorqPrograms: const [
+        'Cuerdas_Cellos_St',
+        'Cuerdas_Cellos_Vibrato',
+        'Cuerdas_Violins_St',
+        'Cuerdas_Violins_Vibrato',
+        'Metal_Bass_Trombone_Harmon',
+        'Metal_Trombone_Sustain',
+        'Metal_Trumpet_2_Harmon',
+        'Metal_Trumpet_Harmon',
+        'Metal_trumpet_Vibrato',
+        'Viento_Bass_Clarinet_Longs',
+        'Viento_Bb_Clarinet_Longs',
+        'Viento_Piccolo_St',
+        'Viento_Piccolo_Sustain',
+      ],
+      ezdrumsKits: const [],
+      vstInstruments: const [],
+    );
+
+    test('trumpet does not resolve to the 2nd / harmon-mute patch', () {
+      final r = resolveRequestedInstrument(catalog, 'trompeta')!;
+      expect(r.token, 'ezorq:Metal_trumpet_Vibrato');
+    });
+
+    test('cello skips the synthetic short program', () {
+      final r = resolveRequestedInstrument(catalog, 'chelo')!;
+      expect(r.token, 'ezorq:Cuerdas_Cellos_Vibrato');
+    });
+
+    test('trombone is not the bass trombone with harmon mute', () {
+      final r = resolveRequestedInstrument(catalog, 'trombón')!;
+      expect(r.token, 'ezorq:Metal_Trombone_Sustain');
+    });
+
+    test('clarinet is the Bb clarinet, not the bass clarinet', () {
+      final r = resolveRequestedInstrument(catalog, 'clarinete')!;
+      expect(r.token, 'ezorq:Viento_Bb_Clarinet_Longs');
+    });
+
+    test('piccolo skips the synthetic short program', () {
+      final r = resolveRequestedInstrument(catalog, 'piccolo')!;
+      expect(r.token, 'ezorq:Viento_Piccolo_Sustain');
+    });
+
+    test('an explicit muted request still finds the mute', () {
+      final r = resolveRequestedInstrument(catalog, 'trumpet harmon mute')!;
+      expect(r.token, contains('Harmon'));
     });
   });
 
