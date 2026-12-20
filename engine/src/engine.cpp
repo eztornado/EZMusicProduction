@@ -189,6 +189,66 @@ void silenceSynthVoices(juce::Synthesiser& synth)
             piano->hardStop();
     }
 }
+
+// ---- owed note-offs (see TrackAudioNode::OwedNoteOff) ----------------------
+// A clip note-on is remembered until its note-off reaches the SAME target.
+// Fixed-size and touched only by the audio thread (plus the message thread
+// while the device is stopped), so no allocation and no lock.
+
+// The target just received a panic: every owed note-off for it is delivered.
+// target == nullptr selects the internal fallback synth.
+void clearOwedNoteOffs(TrackAudioNode& node,
+                       const juce::AudioProcessor* target)
+{
+    int kept = 0;
+    for (int i = 0; i < node.owedNoteOffCount; ++i)
+    {
+        const auto& owed = node.owedNoteOffs[(size_t) i];
+        if (owed.target != target)
+            node.owedNoteOffs[(size_t) kept++] = owed;
+    }
+    node.owedNoteOffCount = kept;
+}
+
+// Remembers a note-on that was just scheduled (null node = nothing to do).
+void addOwedNoteOff(TrackAudioNode* node, std::int64_t off, int pitch,
+                    const juce::AudioProcessor* target)
+{
+    if (node == nullptr)
+        return;
+    if (node->owedNoteOffCount >= TrackAudioNode::kMaxOwedNoteOffs)
+    {
+        // Overflow (more than 64 notes sounding at once): drop the OLDEST —
+        // JUCE steals the oldest voice first, so it is already silent.
+        for (int i = 1; i < TrackAudioNode::kMaxOwedNoteOffs; ++i)
+            node->owedNoteOffs[(size_t) (i - 1)] =
+                node->owedNoteOffs[(size_t) i];
+        --node->owedNoteOffCount;
+    }
+    auto& slot = node->owedNoteOffs[(size_t) node->owedNoteOffCount++];
+    slot.off = off;
+    slot.pitch = pitch;
+    slot.target = target;
+}
+
+// The note-off was just delivered to `target`: forget the matching entry.
+void removeOwedNoteOff(TrackAudioNode* node, std::int64_t off, int pitch,
+                       const juce::AudioProcessor* target)
+{
+    if (node == nullptr)
+        return;
+    for (int i = 0; i < node->owedNoteOffCount; ++i)
+    {
+        auto& owed = node->owedNoteOffs[(size_t) i];
+        if (owed.off != off || owed.pitch != pitch || owed.target != target)
+            continue;
+        for (int j = i + 1; j < node->owedNoteOffCount; ++j)
+            node->owedNoteOffs[(size_t) (j - 1)] =
+                node->owedNoteOffs[(size_t) j];
+        --node->owedNoteOffCount;
+        return;
+    }
+}
 } // namespace
 
 // Test hook definition (used by RecorderCallback; see setDebugLoopback).
@@ -1272,10 +1332,16 @@ void ProjectAudioSource::panicAllInstrumentTracks(const Project& project,
             // uses the wide, cleared scratch and copies only the main pair.
             processInstrumentPlugin(*state->instrument, blockMidi_,
                                     trackScratch_, n);
+            // The panic released this plugin's voices: its owed note-offs
+            // are delivered.
+            if (node != nullptr)
+                clearOwedNoteOffs(*node, state->instrument.get());
         }
         else
         {
             silenceSynthForTrack(track.id);
+            if (node != nullptr)
+                clearOwedNoteOffs(*node, nullptr);
         }
     }
 }
@@ -2288,21 +2354,53 @@ void ProjectAudioSource::getNextAudioBlock(const juce::AudioSourceChannelInfo& i
 
     info.clearActiveBufferRegion();
 
+    bool anySolo = false;
+    for (const auto& track : project->tracks)
+        anySolo = anySolo || track.solo;
+
     if (injectPanic)
     {
         pendingExternal_.clear();
         lastSustainCc_.fill(0);
         // Internal synths ignore CC64 through Synthesiser::renderNextBlock,
         // so a pedal-held voice would survive the MIDI panic. Hard-stop them
-        // here; plugins get the full panic in their MIDI buffer below.
+        // here; rendered tracks get the full panic in their MIDI buffer below.
         for (const auto& track : project->tracks)
-            if (track.type == Track::Type::Instrument)
-                silenceSynthForTrack(track.id);
-    }
+        {
+            if (track.type != Track::Type::Instrument)
+                continue;
+            silenceSynthForTrack(track.id);
+            auto* node = nodeFor(track.id);
+            // The fallback synth was hard-stopped for EVERY track (muted
+            // ones included): its owed note-offs are delivered now.
+            if (node != nullptr)
+                clearOwedNoteOffs(*node, nullptr);
 
-    bool anySolo = false;
-    for (const auto& track : project->tracks)
-        anySolo = anySolo || track.solo;
+            // Muted / solo-excluded tracks are skipped by the mute filter
+            // below, so their plugin would never see this panic: a held
+            // voice (or a down sustain pedal) would survive the seek and
+            // ring on unmute. Deliver the plugin panic here — the same pass
+            // panicAllInstrumentTracks() makes while the transport stopped.
+            if (! track.mute && ! (anySolo && ! track.solo))
+                continue;
+            auto state = node != nullptr ? std::atomic_load(&node->state)
+                                         : nullptr;
+            if (state == nullptr || state->instrument == nullptr
+                || state->instrumentBypass
+                || state->instrumentPreparedBlock <= 0)
+                continue;
+            const int n = std::min(numSamples, state->instrumentPreparedBlock);
+            if (trackScratch_.getNumSamples() < numSamples)
+                trackScratch_.setSize(2, numSamples, false, false, true);
+            blockMidi_.clear();
+            addPanicMessages(blockMidi_);
+            trackScratch_.clear();
+            processInstrumentPlugin(*state->instrument, blockMidi_,
+                                    trackScratch_, n);
+            trackScratch_.clear();
+            clearOwedNoteOffs(*node, state->instrument.get());
+        }
+    }
 
     if (trackScratch_.getNumSamples() < numSamples)
         trackScratch_.setSize(2, numSamples, false, false, true);
@@ -2339,13 +2437,62 @@ void ProjectAudioSource::getNextAudioBlock(const juce::AudioSourceChannelInfo& i
         // synth or through the loaded instrument plugin.
         if (track.type == Track::Type::Instrument)
         {
+            const bool hasInstrumentPlugin =
+                state != nullptr && state->instrument != nullptr
+                && ! state->instrumentBypass
+                && state->instrumentPreparedRate == pluginRate
+                && numSamples <= state->instrumentPreparedBlock;
+            const juce::AudioProcessor* instrument =
+                state != nullptr ? state->instrument.get() : nullptr;
+            // Where this block's MIDI goes: the plugin, or the internal
+            // fallback synth when the plugin is bypassed/not ready.
+            const juce::AudioProcessor* target =
+                hasInstrumentPlugin ? instrument : nullptr;
+
             blockMidi_.clear();
+
+            // reconcile swapped the instrument instance: its old voices died
+            // with it, so the owed note-offs it owned are moot — and the
+            // fallback synth may still hold voices from the window in which
+            // it was the active target. (Must run BEFORE the flush below.)
+            if (node != nullptr && node->owedInstrument != instrument)
+            {
+                node->owedNoteOffCount = 0;
+                node->owedInstrument = instrument;
+                silenceSynthForTrack(track.id);
+            }
+
             if (injectPanic)
             {
                 // Sustain-off + explicit note-offs + CC120/CC123. CC123
                 // alone is ignored by several hosted instruments.
                 addPanicMessages(blockMidi_);
+                if (node != nullptr)
+                    clearOwedNoteOffs(*node, target);
             }
+
+            // Flush owed note-offs whose time passed while this track was
+            // NOT rendered (muted/soloed out, a clip hidden by a trim) or
+            // while the note-off was routed to the other target. Without
+            // this the voice stays held forever: sustained-loop instruments
+            // (EZOrchestra) ring indefinitely after the MIDI ends.
+            if (node != nullptr && node->owedNoteOffCount > 0)
+            {
+                int kept = 0;
+                for (int i = 0; i < node->owedNoteOffCount; ++i)
+                {
+                    const auto& owed = node->owedNoteOffs[(size_t) i];
+                    if (owed.off >= blockStart || owed.target != target)
+                    {
+                        node->owedNoteOffs[(size_t) kept++] = owed;
+                        continue;
+                    }
+                    blockMidi_.addEvent(
+                        juce::MidiMessage::noteOff(1, owed.pitch), 0);
+                }
+                node->owedNoteOffCount = kept;
+            }
+
             if (track.armed)
                 for (const auto& m : pendingExternal_)
                     blockMidi_.addEvent(m, 0);
@@ -2380,23 +2527,22 @@ void ProjectAudioSource::getNextAudioBlock(const juce::AudioSourceChannelInfo& i
                         blockMidi_.addEvent(
                             juce::MidiMessage::noteOn(1, note.pitch, note.velocity),
                             (int) (on - blockStart));
+                        addOwedNoteOff(node, off, note.pitch, target);
                     }
 
                     // Only send noteOff when it lands inside THIS block — a
                     // clamped one here would cut every note to one block long.
                     if (off < blockStart + numSamples)
+                    {
                         blockMidi_.addEvent(
                             juce::MidiMessage::noteOff(1, note.pitch),
                             (int) (off - blockStart));
+                        removeOwedNoteOff(node, off, note.pitch, target);
+                    }
                 }
             }
 
             applyParamAutomation(track, state.get(), blockStart, rate);
-            const bool hasInstrumentPlugin =
-                state != nullptr && state->instrument != nullptr
-                && ! state->instrumentBypass
-                && state->instrumentPreparedRate == pluginRate
-                && numSamples <= state->instrumentPreparedBlock;
 
             // Sustain pedal (CC64) lane → MIDI CC events at the block head.
             // STEP semantics: on/off, never a fade between points.
@@ -2789,6 +2935,11 @@ void ProjectAudioSource::allNotesOff()
     const juce::SpinLock::ScopedLockType lock(synthsLock_);
     for (auto& [id, synth] : synths_)
         silenceSynthVoices(*synth);
+    // Device stopped (no audio thread inside the callback) and every
+    // instrument just got the panic: no owed note-off survives it.
+    for (auto& [id, node] : trackNodes_)
+        if (node != nullptr)
+            node->owedNoteOffCount = 0;
 }
 
 // AudioPlayHead: report the real transport to plugins. iZotope (Ozone)

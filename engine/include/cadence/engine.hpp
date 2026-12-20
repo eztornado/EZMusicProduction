@@ -179,6 +179,30 @@ struct TrackNodeState {
 // snapshot reference.
 struct TrackAudioNode {
     std::shared_ptr<const TrackNodeState> state; // atomic_load/store
+
+    // Note-offs the engine still OWES this track's instrument. Every clip
+    // note-on is remembered until its note-off is actually delivered to the
+    // same target (the plugin instance, or nullptr for the internal fallback
+    // synth). A block can silently skip a note-off — the track is muted or
+    // soloed out, a trim hides the note, or a block-size mismatch routes the
+    // note-off to the other target — and the "its noteOff went out in that
+    // block" assumption then strands the voice: sustained-loop instruments
+    // (EZOrchestra) ring forever. The owed list is flushed (at offset 0) the
+    // next time the track renders for the same target. Fixed size: no
+    // allocation on the audio thread.
+    struct OwedNoteOff {
+        std::int64_t off = 0; // absolute project sample of the note end
+        int pitch = 0;
+        const juce::AudioProcessor* target = nullptr; // nullptr = internal
+    };
+    static constexpr int kMaxOwedNoteOffs = 64;
+    std::array<OwedNoteOff, kMaxOwedNoteOffs> owedNoteOffs {};
+    int owedNoteOffCount = 0;
+    // Instrument instance that owns the owed list. When reconcile swaps the
+    // instance the old voices die with it, so the list is dropped (it would
+    // otherwise be flushed into the replacement — possibly a recycled
+    // address — and kill a fresh note).
+    const juce::AudioProcessor* owedInstrument = nullptr;
 };
 
 // Renders project snapshots: every block it picks up the current immutable
