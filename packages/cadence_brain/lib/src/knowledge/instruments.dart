@@ -487,7 +487,7 @@ const Map<int, InstrumentProfile> _gmPrograms = {
     display: 'Cello',
     role: InstrumentRole.bass,
     lowMidi: 36,
-    highMidi: 72,
+    highMidi: 81,
     sweetLowMidi: 43,
     sweetHighMidi: 64,
     polyphonic: false,
@@ -558,7 +558,7 @@ const Map<int, InstrumentProfile> _gmPrograms = {
     display: 'Trumpet',
     role: InstrumentRole.melody,
     lowMidi: 52,
-    highMidi: 94,
+    highMidi: 86,
     sweetLowMidi: 58,
     sweetHighMidi: 82,
     polyphonic: false,
@@ -634,7 +634,7 @@ const Map<int, InstrumentProfile> _gmPrograms = {
     display: 'Bassoon',
     role: InstrumentRole.chords,
     lowMidi: 34,
-    highMidi: 72,
+    highMidi: 75,
     sweetLowMidi: 40,
     sweetHighMidi: 62,
     polyphonic: false,
@@ -649,7 +649,7 @@ const Map<int, InstrumentProfile> _gmPrograms = {
     display: 'Clarinet',
     role: InstrumentRole.melody,
     lowMidi: 50,
-    highMidi: 93,
+    highMidi: 90,
     sweetLowMidi: 58,
     sweetHighMidi: 84,
     polyphonic: false,
@@ -664,8 +664,8 @@ const Map<int, InstrumentProfile> _gmPrograms = {
     id: 'gm:72',
     display: 'Piccolo',
     role: InstrumentRole.melody,
-    lowMidi: 72,
-    highMidi: 108,
+    lowMidi: 74,
+    highMidi: 100,
     sweetLowMidi: 74,
     sweetHighMidi: 100,
     polyphonic: false,
@@ -1059,8 +1059,8 @@ const Map<String, InstrumentProfile> _ezorqPrograms = {
     id: 'ezorq-bass-clarinet',
     display: 'Bass clarinet',
     role: InstrumentRole.woodwinds,
-    lowMidi: 34,
-    highMidi: 77,
+    lowMidi: 46,
+    highMidi: 84,
     sweetLowMidi: 40,
     sweetHighMidi: 65,
     polyphonic: false,
@@ -1105,7 +1105,7 @@ const Map<String, InstrumentProfile> _ezorqPrograms = {
     id: 'ezorq-e-horn',
     display: 'French horn',
     role: InstrumentRole.brass,
-    lowMidi: 40,
+    lowMidi: 35,
     highMidi: 77,
     sweetLowMidi: 48,
     sweetHighMidi: 72,
@@ -1119,7 +1119,7 @@ const Map<String, InstrumentProfile> _ezorqPrograms = {
     id: 'ezorq-horn',
     display: 'French horn',
     role: InstrumentRole.brass,
-    lowMidi: 40,
+    lowMidi: 35,
     highMidi: 77,
     sweetLowMidi: 48,
     sweetHighMidi: 72,
@@ -1133,8 +1133,8 @@ const Map<String, InstrumentProfile> _ezorqPrograms = {
     id: 'ezorq-bass-trombone',
     display: 'Bass trombone',
     role: InstrumentRole.brass,
-    lowMidi: 33,
-    highMidi: 65,
+    lowMidi: 34,
+    highMidi: 70,
     sweetLowMidi: 38,
     sweetHighMidi: 58,
     polyphonic: false,
@@ -1192,8 +1192,8 @@ const Map<String, InstrumentProfile> _ezorqPrograms = {
     id: 'ezorq-sax',
     display: 'Saxophone',
     role: InstrumentRole.melody,
-    lowMidi: 48,
-    highMidi: 89,
+    lowMidi: 49,
+    highMidi: 82,
     sweetLowMidi: 54,
     sweetHighMidi: 82,
     polyphonic: false,
@@ -1889,15 +1889,34 @@ ResolvedInstrument? _resolveHint(InstrumentCatalog catalog, String hint) {
 /// Common Spanish → English instrument names so a request like "flauta" can
 /// resolve against catalogs and engine tokens that use English names.
 const Map<String, String> _instrumentNameSynonyms = {
+  'piano acustico': 'acoustic grand piano',
+  'piano de cola': 'acoustic grand piano',
+  'grand piano': 'acoustic grand piano',
+  'piano electrico': 'electric grand piano',
+  'piano de juguete': 'toy piano',
+  'rhodes': 'electric piano',
+  'piano': 'acoustic grand piano',
   'flauta': 'flute',
   'flautas': 'flute',
   'trompeta': 'trumpet',
   'trompetas': 'trumpet',
+  'trompa': 'horn',
+  'trompas': 'horn',
   'trombon': 'trombone',
   'trombón': 'trombone',
+  'trombon bajo': 'bass trombone',
+  'trombón bajo': 'bass trombone',
   'clarinete': 'clarinet',
+  'clarinete bajo': 'bass clarinet',
+  'flautin': 'piccolo',
+  'flautín': 'piccolo',
+  'piccolo': 'piccolo',
+  'violonchelo': 'cello',
+  'contrafagot': 'bassoon',
+  'contrafagot bajo': 'bassoon',
   'oboe': 'oboe',
   'fagot': 'bassoon',
+  'fagote': 'bassoon',
   'sax': 'sax',
   'saxofon': 'sax',
   'saxofón': 'sax',
@@ -1911,7 +1930,6 @@ const Map<String, String> _instrumentNameSynonyms = {
   'tuba': 'tuba',
   'corneta': 'horn',
   'corno': 'horn',
-  'piano': 'piano',
   'guitarra': 'guitar',
   'organo': 'organ',
   'órgano': 'organ',
@@ -1935,8 +1953,48 @@ ResolvedInstrument? resolveRequestedInstrument(
   InstrumentCatalog catalog,
   String name,
 ) {
-  final query = name.toLowerCase().trim();
-  if (query.isEmpty) return null;
+  final raw = name.trim();
+  if (raw.isEmpty) return null;
+  final lower = raw.toLowerCase();
+
+  // 1. Tokens EXACTOS del catálogo (los emite el LLM y los propios planes).
+  // Antes «gm:0 Acoustic Grand Piano» se fuzzy-matcheaba a un preset EZSynth
+  // («Keys · Toy Piano») porque el resolver ignoraba el prefijo.
+  if (lower.startsWith('gm:')) {
+    final index = _gmIndexFor(catalog, raw.substring(3).trim());
+    return index == null ? null : _gmResolved(catalog, index);
+  }
+  if (lower.startsWith('ezsynth:')) {
+    final preset = _bestCatalogName(
+      catalog.ezsynthPresets,
+      raw.substring(8).trim(),
+    );
+    if (preset == null) return null;
+    return ResolvedInstrument(
+      token: 'ezsynth:$preset',
+      profile: profileFromName(preset),
+      label: preset,
+    );
+  }
+  if (lower.startsWith('ezorq:')) {
+    final program = _bestEzOrqName(
+      catalog.ezorqPrograms,
+      raw.substring(6).trim(),
+    );
+    final profile = program == null ? null : ezorqProfile(program);
+    if (program == null || profile == null) return null;
+    return ResolvedInstrument(
+      token: 'ezorq:$program',
+      profile: profile,
+      label: program,
+    );
+  }
+  if (lower.startsWith('vst:')) {
+    return _resolveVst(catalog, raw.substring(4).trim());
+  }
+
+  // 2. Nombre libre: sinónimos ES→EN y búsqueda en el catálogo.
+  final query = lower;
   String resolvedQuery = query;
   for (final entry in _instrumentNameSynonyms.entries) {
     if (query.contains(entry.key)) {
@@ -1944,9 +2002,14 @@ ResolvedInstrument? resolveRequestedInstrument(
       break;
     }
   }
+  // VST instalado por nombre exacto (Padshop, Serum…): el usuario lo pidió.
+  final vst = _resolveVst(catalog, raw) ?? _resolveVst(catalog, resolvedQuery);
+  if (vst != null) return vst;
+
+  // Solo se busca por el nombre resuelto: mezclar el texto original hacía
+  // que «piano» (sinónimo: acoustic grand piano) cayera en «Keys · Toy Piano».
   for (final preset in catalog.ezsynthPresets) {
-    if (preset.toLowerCase().contains(resolvedQuery) ||
-        preset.toLowerCase().contains(query)) {
+    if (preset.toLowerCase().contains(resolvedQuery)) {
       return ResolvedInstrument(
         token: 'ezsynth:$preset',
         profile: profileFromName(preset),
@@ -1954,28 +2017,20 @@ ResolvedInstrument? resolveRequestedInstrument(
       );
     }
   }
-  for (final program in catalog.ezorqPrograms) {
-    if (program.toLowerCase().contains(resolvedQuery)) {
-      final profile = ezorqProfile(program);
-      if (profile != null) {
-        return ResolvedInstrument(
-          token: 'ezorq:$program',
-          profile: profile,
-          label: program,
-        );
-      }
-    }
-  }
-  for (var i = 0; i < catalog.gmPrograms.length; i++) {
-    final gmName = catalog.gmPrograms[i].toLowerCase();
-    if (gmName.contains(resolvedQuery) || gmName.contains(query)) {
+  final orq = _bestEzOrqName(catalog.ezorqPrograms, resolvedQuery);
+  if (orq != null) {
+    final profile = ezorqProfile(orq);
+    if (profile != null) {
       return ResolvedInstrument(
-        token: 'gm:$i',
-        profile: gmProfile(i),
-        label: catalog.gmPrograms[i],
+        token: 'ezorq:$orq',
+        profile: profile,
+        label: orq,
       );
     }
   }
+  final gmIndex =
+      _gmIndexFor(catalog, resolvedQuery) ?? _gmIndexFor(catalog, query);
+  if (gmIndex != null) return _gmResolved(catalog, gmIndex);
   // Free name: the engine resolves short names ('flute', 'violin'…) and
   // profileFromName gives a best-effort role for range/mix decisions.
   return ResolvedInstrument(
@@ -1983,6 +2038,165 @@ ResolvedInstrument? resolveRequestedInstrument(
     profile: profileFromName(resolvedQuery),
     label: name,
   );
+}
+
+String _normaliseInstrumentName(String value) =>
+    value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+
+/// Índice GM a partir de un número («0») o un nombre (exacto, luego contiene).
+int? _gmIndexFor(InstrumentCatalog catalog, String wanted) {
+  final text = wanted.trim();
+  if (text.isEmpty) return null;
+  final digits = RegExp(r'^(\d{1,3})\b').firstMatch(text);
+  if (digits != null) {
+    final index = int.parse(digits.group(1)!);
+    if (index >= 0 && index <= 127) return index;
+  }
+  final want = _normaliseInstrumentName(text);
+  if (want.isEmpty) return null;
+  for (var i = 0; i < catalog.gmPrograms.length; i++) {
+    if (_normaliseInstrumentName(catalog.gmPrograms[i]) == want) return i;
+  }
+  for (var i = 0; i < catalog.gmPrograms.length; i++) {
+    final name = _normaliseInstrumentName(catalog.gmPrograms[i]);
+    if (name.contains(want) || want.contains(name)) return i;
+  }
+  return null;
+}
+
+ResolvedInstrument _gmResolved(InstrumentCatalog catalog, int index) {
+  final label =
+      index >= 0 && index < catalog.gmPrograms.length
+          ? catalog.gmPrograms[index]
+          : 'GM $index';
+  return ResolvedInstrument(
+    token: 'gm:$index',
+    profile: gmProfile(index),
+    label: label,
+  );
+}
+
+String? _bestCatalogName(List<String> options, String wanted) {
+  final want = _normaliseInstrumentName(wanted);
+  if (want.isEmpty) return null;
+  for (final option in options) {
+    if (_normaliseInstrumentName(option) == want) return option;
+  }
+  for (final option in options) {
+    if (_normaliseInstrumentName(option).contains(want)) return option;
+  }
+  return null;
+}
+
+/// Picks the EZOrchestra program that best matches a free-text request.
+///
+/// The catalog is scanned alphabetically, so the naive `contains` used to
+/// answer "trumpet" with the 2nd trumpet harmon mute and "cello" with the
+/// synthetic `_St` patch. Every requested word must appear, and qualifiers
+/// the user did not ask for cost points; sustained articulations (the
+/// default sound of an instrument) get a bonus.
+String? _bestEzOrqName(List<String> options, String wanted) {
+  final want = _normaliseInstrumentName(wanted);
+  if (want.isEmpty) return null;
+  for (final option in options) {
+    if (_normaliseInstrumentName(option) == want) return option;
+  }
+  // "mute"/"sordina" are qualifiers, not part of the program name: the
+  // muted variant is called "Harmon" or "Straight" in the library.
+  const qualifiers = {'mute', 'muted', 'sordina', 'con', 'with'};
+  final tokens = want
+      .split(' ')
+      .where((t) => t.isNotEmpty && !qualifiers.contains(t))
+      .toList();
+  if (tokens.isEmpty) return null;
+  final wantsMute =
+      want.contains('mute') ||
+      want.contains('harmon') ||
+      want.contains('straight');
+  final wantsShort =
+      want.contains('stacc') ||
+      want.contains('spicc') ||
+      want.contains('pizz') ||
+      want.contains('trem') ||
+      want.contains('marc');
+  final wantsPart2 = want.contains(' 2') || want.contains('second');
+  final wantsSolo = want.contains('solo');
+  final wantsBass = want.contains('bass');
+
+  String? best;
+  var bestScore = 1 << 30;
+  for (final option in options) {
+    final stem = _normaliseInstrumentName(option);
+    if (!tokens.every(stem.contains)) continue;
+    var score = stem.length;
+    if (!wantsPart2 &&
+        (stem.contains(' 2 ') || stem.endsWith(' 2'))) {
+      score += 200;
+    }
+    if (!wantsMute &&
+        (stem.contains('harmon') ||
+            stem.contains('straight') ||
+            stem.contains('mute'))) {
+      score += 150;
+    }
+    if (wantsMute &&
+        (stem.contains('harmon') ||
+            stem.contains('straight') ||
+            stem.contains('mute'))) {
+      score -= 60;
+    }
+    if (!wantsShort &&
+        (stem.endsWith(' st') ||
+            stem.contains(' stacc') ||
+            stem.contains(' spicc') ||
+            stem.contains(' pizz') ||
+            stem.contains(' trem') ||
+            stem.contains(' marc'))) {
+      score += 120;
+    }
+    if (!wantsBass && stem.contains(' bass')) score += 80;
+    if (!wantsSolo && stem.contains(' solo')) score += 40;
+    if (stem.contains(' samples')) score += 200;
+    if (stem.contains(' eb ')) score += 40;
+    if (stem.contains(' longs') ||
+        stem.contains(' sustain') ||
+        stem.contains(' vibrato') ||
+        stem.contains(' arco')) {
+      score -= 60;
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      best = option;
+    }
+  }
+  return best;
+}
+
+ResolvedInstrument? _resolveVst(InstrumentCatalog catalog, String wanted) {
+  final want = _normaliseInstrumentName(wanted);
+  if (want.isEmpty) return null;
+  for (final vst in catalog.vstInstruments) {
+    if (_normaliseInstrumentName(vst.name) == want ||
+        _normaliseInstrumentName(vst.token) == want) {
+      return ResolvedInstrument(
+        token: vst.token,
+        profile: profileFromName(vst.name),
+        label: vst.name,
+      );
+    }
+  }
+  // Coincidencia por palabra (evita que un nombre genérico secuestre un VST).
+  for (final vst in catalog.vstInstruments) {
+    final name = _normaliseInstrumentName(vst.name);
+    if (name.split(' ').contains(want)) {
+      return ResolvedInstrument(
+        token: vst.token,
+        profile: profileFromName(vst.name),
+        label: vst.name,
+      );
+    }
+  }
+  return null;
 }
 
 /// Chooses the best installed token for a role/style. Order:

@@ -7,6 +7,8 @@
 //
 // Expone las tools al LLM vía tool-calling (OpenAI-compatible) y mantiene
 // el historial del chat para que el panel sobreviva a abrirse y cerrarse.
+import 'dart:io';
+
 import 'package:cadence_brain/cadence_brain.dart';
 
 import '../engine/engine_service.dart';
@@ -149,6 +151,8 @@ class AgentService {
       webFetch: (url) => WebSearchService.fetchPage(url),
       researchReference: (reference) =>
           WebSearchService.researchReference(reference),
+      findMidi: (query) => WebSearchService.searchMidi(query),
+      readMidi: (url) => WebSearchService.fetchMidiSummary(url),
       musicvaeMelody: ({int? trackId, int bars = 8, int? seed}) async {
         final resolvedTrack = trackId ?? await _firstMelodyTrack(controller);
         if (resolvedTrack == null) {
@@ -271,6 +275,22 @@ class AgentService {
     } catch (error) {
       if (DebugSettings.enabled) {
         AgentChatLogger.logError('send', error);
+      }
+      // Todo lo YA aplicado (planes, FX, mixer, engine_command) está a salvo:
+      // solo murió el turno de chat. Mensaje accionable en vez del stack crudo
+      // y el historial conserva la petición para poder continuar.
+      final text = error.toString();
+      final networkLost =
+          error is SocketException ||
+          error is HttpException ||
+          text.contains('Connection closed') ||
+          text.contains('el endpoint no respondió') ||
+          text.contains('Connection reset');
+      if (networkLost) {
+        throw Exception(
+          'Se perdió la conexión con el modelo. Tu proyecto está intacto; '
+          'escribe «sigue» para continuar donde quedó. ($text)',
+        );
       }
       rethrow;
     } finally {

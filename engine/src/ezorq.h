@@ -22,7 +22,7 @@ juce::StringArray availablePrograms();
 // label's series (cov ratio >= 1.3 = the label is really mislabeled).
 double detectPitchHzEx(const float* data, int numSamples, double sampleRate,
                        double labelHz, double* covMeasuredOut,
-                       double* covLabelOut);
+                       double* covLabelOut, bool adaptiveMix = false);
 double detectPitchHz(const float* data, int numSamples, double sampleRate);
 
 // Bounded wait until every live EZOrchestra has finished decoding its

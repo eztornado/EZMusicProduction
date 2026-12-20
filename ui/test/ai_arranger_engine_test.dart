@@ -62,6 +62,7 @@ void main() {
 
     final plan = jsonEncode({
       'title': 'Test arrangement',
+      'tempo_bpm': 74,
       'tracks': [
         {
           'name': 'Drums',
@@ -139,6 +140,8 @@ void main() {
     expect(engine.applyAiArrangement(plan), isTrue, reason: engine.lastError);
     expect(engine.trackCount, 3);
     expect(engine.trackClipCount(existing), 2);
+    // El plan compuesto a 74 BPM adopta ese tempo (antes se quedaba a 96).
+    expect(engine.tempoBpm, closeTo(74, 0.01));
 
     final summary =
         jsonDecode(engine.aiArrangementResultJson) as Map<String, dynamic>;
@@ -160,6 +163,7 @@ void main() {
     expect(engine.undo(), isTrue);
     expect(engine.trackCount, 1);
     expect(engine.trackClipCount(existing), 1);
+    expect(engine.tempoBpm, closeTo(96, 0.01));
   });
 
   test('EZOrchestra programs can be selected by token', () {

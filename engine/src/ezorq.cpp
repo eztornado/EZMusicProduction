@@ -41,18 +41,65 @@ juce::AudioFormatManager& sharedFormats()
     return m;
 }
 
+// In-place radix-2 FFT (real signal in re/zeroed im). Used by the pitch
+// detector below: the brute-force 1 Hz Goertzel scan cost ~100 ms per
+// sample (18 s to load the 145-sample flute program); a 16384-point FFT
+// gives the same harmonic-sum fit over a wider band in ~1 ms.
+void fftRadix2(std::vector<double>& re, std::vector<double>& im)
+{
+    const int n = (int) re.size();
+    for (int i = 1, j = 0; i < n; ++i)
+    {
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if (i < j)
+        {
+            std::swap(re[(size_t) i], re[(size_t) j]);
+            std::swap(im[(size_t) i], im[(size_t) j]);
+        }
+    }
+    for (int len = 2; len <= n; len <<= 1)
+    {
+        const double ang =
+            -2.0 * juce::MathConstants<double>::pi / (double) len;
+        const double wr = std::cos(ang), wi = std::sin(ang);
+        const int half = len >> 1;
+        for (int i = 0; i < n; i += len)
+        {
+            double cr = 1.0, ci = 0.0;
+            for (int k = 0; k < half; ++k)
+            {
+                const int a = i + k, b = a + half;
+                const double xr =
+                    re[(size_t) b] * cr - im[(size_t) b] * ci;
+                const double xi =
+                    re[(size_t) b] * ci + im[(size_t) b] * cr;
+                re[(size_t) b] = re[(size_t) a] - xr;
+                im[(size_t) b] = im[(size_t) a] - xi;
+                re[(size_t) a] += xr;
+                im[(size_t) a] += xi;
+                const double ncr = cr * wr - ci * wi;
+                ci = cr * wi + ci * wr;
+                cr = ncr;
+            }
+        }
+    }
+}
+
 } // namespace
 
-// ---- pitch detection v3: Goertzel scan + harmonic-sum fit ------------------
-// Loudest window (attack-skipped for plucks), 1 Hz Goertzel power scan
-// 28..2100 Hz, candidate fundamentals from every strong peak / k, scored
-// by summed harmonic power. Immune to formant capture and HPS octave
-// locks. At ezorq:: scope (declared in ezorq.h): root correction and the
+// ---- pitch detection v4: FFT peak scan + harmonic-sum fit ----------------
+// Loudest window (attack-skipped for plucks), Hann-windowed 16384-point
+// FFT, candidate fundamentals from every strong peak / k, scored by
+// summed harmonic power. Immune to formant capture and HPS octave locks.
+// At ezorq:: scope (declared in ezorq.h): root correction and the
 // chromatic audits share this one function, so tests measure with the
 // exact accuracy the sampler tunes with.
 double detectPitchHzEx(const float* data, int numSamples, double sampleRate,
                        double labelHz, double* covMeasuredOut,
-                       double* covLabelOut)
+                       double* covLabelOut, bool adaptiveMix)
 {
     constexpr int N = 8192;
     if (data == nullptr || numSamples < N / 2 || sampleRate < 8000.0)
@@ -60,63 +107,44 @@ double detectPitchHzEx(const float* data, int numSamples, double sampleRate,
 
     // Loudest N/2-sample window (skips silence and recording heads).
     const int win = N / 2;
-    int bestWin = 0;
-    double bestRms = 0.0;
+    int loudWin = 0;
+    double loudRms = 0.0;
     for (int wstart = 0; wstart + win <= numSamples; wstart += win)
     {
         double r = 0.0;
         for (int i = wstart; i < wstart + win; ++i)
             r += (double) data[i] * data[i];
-        if (r > bestRms)
+        if (r > loudRms)
         {
-            bestRms = r;
-            bestWin = wstart;
+            loudRms = r;
+            loudWin = wstart;
         }
     }
-    if (bestRms / win < 4e-6)
+    if (loudRms / win < 4e-6)
         return 0.0; // near-silence
 
-    // Pluck/pizz recordings bend SHARP in the attack (string tension) —
-    // measure the window ~80 ms after the loudest one instead (the ring,
-    // not the hit). Sustains are unaffected (every window reads the same).
-    if (bestWin + win <= numSamples - (int) (0.08 * sampleRate))
-    {
-        const int from = bestWin + (int) (0.08 * sampleRate);
-        int best2 = -1;
-        double bestRms2 = 0.0;
-        for (int wstart = from; wstart + win <= numSamples;
-             wstart += win / 2)
+    // Does the sound still ring 0.15 s after its loudest moment? Sustains
+    // and long plucked rings do; short field-recorded plucks (the Alpine
+    // "ldk1609" violin takes) decay into room noise there, and skipping
+    // into that noise measures the ambient rumble instead of the note.
+    const int skip = (int) (0.15 * sampleRate);
+    double laterRms = 0.0;
+    if (loudWin + skip + win <= numSamples)
+        for (int i = 0; i < win; ++i)
         {
-            double r = 0.0;
-            for (int i = wstart; i < wstart + win; ++i)
-                r += (double) data[i] * data[i];
-            if (r > bestRms2)
-            {
-                bestRms2 = r;
-                best2 = wstart;
-            }
+            const double v = data[loudWin + skip + i];
+            laterRms += v * v;
         }
-        if (best2 >= 0 && bestRms2 / win > 2e-6)
-            bestWin = best2;
-    }
+    const bool sustains = laterRms >= loudRms * 0.25;
 
-    // ---- Robust measurement: Goertzel power scan + harmonic-sum fit ----
-    // FFT+HPS failed twice in the field: it locked onto BROAD FORMANTS
-    // (bassoon/tuba read +12..+30 st) and octave-up on rich timbres. A
-    // true fundamental has ALL its harmonics aligned with real partials;
-    // a formant is one broad bump with no harmonic series — so candidate
-    // fundamentals are scored by their summed, decay-weighted harmonic
-    // power. Self-consistent by construction: root correction AND the
-    // chromatic audits use this same function.
-    constexpr int kFlo = 28, kFhi = 2100;
-    const int nFreq = kFhi - kFlo + 1;
-    // Analyse DEEP in the steady state: attacks/transitions carry
-    // broadband bumps that spawn phantom sub-harmonic candidates.
-    if (bestWin + (int) (0.15 * sampleRate) + (1 << 14) <= numSamples)
-        bestWin += (int) (0.15 * sampleRate);
-    int anaStart = bestWin;
+    // For a sustaining note (and for the early window of a short note)
+    // start at the loudest block. Short non-sustaining plucks are also
+    // analysed 0.15 s later below: if the attack window is dominated by
+    // a transient/phantom, the later window's candidate has the stronger
+    // autocorrelation at its own fundamental and wins.
+    int anaStart = loudWin;
     int anaLen = juce::jmin(1 << 14, numSamples - anaStart);
-    if (anaLen < 1 << 13)
+    if (anaLen < (1 << 13))
     {
         anaStart = juce::jmax(0, numSamples - (1 << 14));
         anaLen = juce::jmin(1 << 14, numSamples - anaStart);
@@ -124,130 +152,269 @@ double detectPitchHzEx(const float* data, int numSamples, double sampleRate,
     if (anaLen < 4096)
         return 0.0;
 
-    std::vector<float> pw((size_t) nFreq);
-    for (int fi = 0; fi < nFreq; ++fi)
-    {
-        const double f = (double) (kFlo + fi);
-        const double coeff = 2.0
-                             * std::cos(2.0
-                                        * juce::MathConstants<double>::pi
-                                        * f / sampleRate);
-        double s1 = 0.0, s2 = 0.0;
-        for (int i = 0; i < anaLen; ++i)
-        {
-            const double s0 = (double) data[anaStart + i] + coeff * s1 - s2;
-            s2 = s1;
-            s1 = s0;
-        }
-        pw[(size_t) fi] = (float) (s1 * s1 + s2 * s2 - coeff * s1 * s2);
-    }
-
-    // Noise-floor subtraction is what makes the harmonic sum unbiased:
-    // a SUB-harmonic candidate (f0/2) otherwise wins on weak-fundamental
-    // sources by collecting NOISE in its odd slots — with the floor at
-    // ~0, score(f0) is exactly double score(f0/2) and can never lose.
-    {
-        std::vector<float> sorted(pw);
-        const size_t mid = sorted.size() / 2;
-        std::nth_element(sorted.begin(), sorted.begin() + (long) mid,
-                         sorted.end());
-        const float floorV = sorted[mid] * 1.5f;
-        for (int i = 0; i < nFreq; ++i)
-            pw[(size_t) i] = juce::jmax(0.f, pw[(size_t) i] - floorV);
-    }
-
-    float pmax = 0.f;
-    for (int i = 0; i < nFreq; ++i)
-        pmax = juce::jmax(pmax, pw[(size_t) i]);
-    if (pmax <= 0.f)
+    // Full instrument register: piccolo A#7 = 3729 Hz (folded before
+    // because both the scan and the candidate list stopped at 1.6-2.1 kHz).
+    constexpr int kFFT = 16384;
+    constexpr int kFlo = 28;
+    const double kFhi = juce::jmin(0.45 * sampleRate, 4400.0);
+    if (kFhi <= (double) kFlo + 10.0)
         return 0.0;
 
-    // Peak picking: local maxima over a small noise floor.
-    std::vector<std::pair<double, double>> peaks;
-    for (int i = 1; i + 1 < nFreq; ++i)
-        if (pw[(size_t) i] > pw[(size_t) (i - 1)]
-            && pw[(size_t) i] >= pw[(size_t) (i + 1)]
-            && pw[(size_t) i] > pmax * 0.02f)
-            peaks.push_back({ (double) (kFlo + i), (double) pw[(size_t) i] });
-    std::sort(peaks.begin(), peaks.end(),
-              [](const auto& a, const auto& b) { return a.second > b.second; });
-    if (peaks.size() > 16)
-        peaks.resize(16);
+    const double binHz = sampleRate / (double) kFFT;
 
-    auto scoreAt = [&](double f0) {
-        // EXPLANATORY COVERAGE: a true fundamental explains EVERY strong
-        // observed peak as one of its harmonics. A 2f0-dominant spectrum
-        // (flutes: weak f0, strong 2nd harmonic) can only be claimed by
-        // f0 — the 2f0 candidate leaves the odd partials unexplained. A
-        // broad formant explains itself but not the series. Unexplained
-        // peak power is penalised half-weight.
-        const double tol = juce::jmax(4.0, f0 * 0.015);
-        double covered = 0.0, unexplained = 0.0;
-        for (const auto& pk : peaks)
+    // One analysis pass over a time window. Returns the refined Hz and,
+    // when asked, the autocorrelation and coverage score of the winner
+    // plus the coverage of the nominal label.
+    auto runAt = [&](int aStart, int aLen, double* acfOut,
+                     double* covMeasOut, double* covLabelResult,
+                     double* qualityOut) {
+        int kFFTActual = 1;
+        while (kFFTActual < (1 << 14))
+            kFFTActual <<= 1;
+        std::vector<double> re((size_t) kFFTActual, 0.0),
+            im((size_t) kFFTActual, 0.0);
         {
-            const double h = juce::jmax(1.0, std::round(pk.first / f0));
-            if (std::abs(pk.first - h * f0) <= tol)
-                covered += pk.second;
-            else
-                unexplained += pk.second;
+            const double denom = aLen > 1 ? (double) (aLen - 1) : 1.0;
+            for (int i = 0; i < aLen; ++i)
+            {
+                const double w =
+                    0.5
+                    - 0.5
+                          * std::cos(2.0 * juce::MathConstants<double>::pi
+                                     * (double) i / denom);
+                re[(size_t) i] = (double) data[aStart + i] * w;
+            }
         }
-        return covered - 0.5 * unexplained;
+        fftRadix2(re, im);
+
+        const int binLo =
+            juce::jmax(1, (int) std::ceil((double) kFlo / binHz));
+        const int binHi =
+            juce::jmin((kFFTActual / 2) - 1,
+                       (int) std::floor(kFhi / binHz));
+        const int nBins = binHi - binLo + 1;
+        if (nBins < 8)
+            return 0.0;
+        std::vector<float> pw((size_t) nBins);
+        for (int i = 0; i < nBins; ++i)
+        {
+            const int k = binLo + i;
+            pw[(size_t) i] = (float) (re[(size_t) k] * re[(size_t) k]
+                                      + im[(size_t) k] * im[(size_t) k]);
+        }
+
+        // Noise-floor subtraction is what makes the harmonic sum unbiased:
+        // a SUB-harmonic candidate (f0/2) otherwise wins on weak-fundamental
+        // sources by collecting NOISE in its odd slots — with the floor at
+        // ~0, score(f0) is exactly double score(f0/2) and can never lose.
+        {
+            std::vector<float> sorted(pw);
+            const size_t mid = sorted.size() / 2;
+            std::nth_element(sorted.begin(), sorted.begin() + (long) mid,
+                             sorted.end());
+            const float floorV = sorted[mid] * 1.5f;
+            for (int i = 0; i < nBins; ++i)
+                pw[(size_t) i] = juce::jmax(0.f, pw[(size_t) i] - floorV);
+        }
+
+        float pmax = 0.f;
+        for (int i = 0; i < nBins; ++i)
+            pmax = juce::jmax(pmax, pw[(size_t) i]);
+        if (pmax <= 0.f)
+            return 0.0;
+
+        // Peak picking: local maxima with parabolic (log-power)
+        // interpolation for sub-bin frequency accuracy.
+        std::vector<std::pair<double, double>> peaks;
+        for (int i = 1; i + 1 < nBins; ++i)
+        {
+            const float p0 = pw[(size_t) (i - 1)];
+            const float p1 = pw[(size_t) i];
+            const float p2 = pw[(size_t) (i + 1)];
+            if (p1 > p0 && p1 >= p2 && p1 > pmax * 0.02f)
+            {
+                const double y0 = std::log((double) p0 + 1e-20);
+                const double y1 = std::log((double) p1 + 1e-20);
+                const double y2 = std::log((double) p2 + 1e-20);
+                const double den = y0 - 2.0 * y1 + y2;
+                double delta =
+                    std::abs(den) > 1e-12 ? 0.5 * (y0 - y2) / den : 0.0;
+                delta = juce::jlimit(-0.5, 0.5, delta);
+                const double f = ((double) (binLo + i) + delta) * binHz;
+                peaks.push_back({ f, (double) p1 });
+            }
+        }
+        std::sort(peaks.begin(), peaks.end(),
+                  [](const auto& a, const auto& b) {
+                      return a.second > b.second;
+                  });
+        if (peaks.size() > 16)
+            peaks.resize(16);
+
+        auto acfAt = [&](double f0) {
+            const double tau = sampleRate / f0;
+            if (! (tau > 1.0) || tau >= (double) aLen - 1.0)
+                return 0.0;
+            const int itau = (int) std::floor(tau);
+            const double fr = tau - itau;
+            double num = 0.0, e1 = 0.0, e2 = 0.0;
+            for (int i = 0; i + itau + 1 < aLen; ++i)
+            {
+                const double a = data[aStart + i];
+                const double b =
+                    data[aStart + i + itau] * (1.0 - fr)
+                    + data[aStart + i + itau + 1] * fr;
+                num += a * b;
+                e1 += a * a;
+                e2 += b * b;
+            }
+            return (e1 > 1e-20 && e2 > 1e-20)
+                       ? num / std::sqrt(e1 * e2)
+                       : 0.0;
+        };
+
+        auto scoreAt = [&](double f0) {
+            double covered = 0.0, unexplained = 0.0;
+            bool lowSupport = false;
+            for (const auto& pk : peaks)
+            {
+                if (pk.first < 0.5 * f0)
+                    continue; // sub-harmonic residual/room tone
+                double h = std::round(pk.first / f0);
+                if (h < 1.0)
+                    h = 1.0;
+                const double tolH = juce::jmax(3.0, 0.03 * h * f0);
+                double w = std::pow(h, -0.2);
+                const double contrib =
+                    adaptiveMix ? pk.second * pk.second : pk.second;
+                if (std::abs(pk.first - h * f0) <= tolH)
+                {
+                    covered += contrib * w;
+                    if (h <= 2.0)
+                        lowSupport = true;
+                }
+                else
+                    unexplained += contrib;
+            }
+            double sc = covered - 0.5 * unexplained;
+            if (! lowSupport)
+                sc *= 0.7;
+            return sc;
+        };
+
+        // Candidates: each strong peak divided by k = a possible
+        // fundamental. k up to 24 reaches bass fundamentals whose direct
+        // peak is weak while high harmonics dominate the spectrum.
+        std::vector<double> cand;
+        for (const auto& pk : peaks)
+            for (int k = 1; k <= 24; ++k)
+            {
+                const double f0 = pk.first / (double) k;
+                if (f0 < (double) kFlo || f0 > kFhi)
+                    continue;
+                bool dup = false;
+                for (const double c : cand)
+                    if (std::abs(c - f0) < 4.0)
+                    {
+                        dup = true;
+                        break;
+                    }
+                if (! dup)
+                    cand.push_back(f0);
+            }
+        if (cand.empty())
+            return 0.0;
+
+        // Spectral fit alone loves sub-harmonic ghosts that collect weak
+        // high partials. Multiplying by the normalised autocorrelation at
+        // the candidate's own period rewards a real periodic fundamental
+        // while leaving a phantom (constructed from unrelated peaks) low.
+        auto combAt = [&](double f0) {
+            double s = scoreAt(f0);
+            const double a = juce::jmax(0.0, acfAt(f0));
+            s *= a; // gamma = 1
+            return s;
+        };
+        double bestF = cand[0], bestS = combAt(bestF);
+        for (const double c : cand)
+        {
+            const double s = combAt(c);
+            if (s > bestS)
+            {
+                bestS = s;
+                bestF = c;
+            }
+        }
+
+        if (qualityOut != nullptr)
+        {
+            double sumPow = 0.0;
+            for (const auto& pk : peaks)
+                sumPow += pk.second * pk.second;
+            *qualityOut = sumPow > 0.0 ? bestS / sumPow : 0.0;
+        }
+
+        // Parabolic refinement on the score curve (one FFT bin either side).
+        // The coverage score is piecewise-constant between harmonic-window
+        // edges, so a wild 1/denom excursion must be clamped to half a bin.
+        const double step = binHz;
+        const double s0 = scoreAt(bestF - step), s1v = scoreAt(bestF),
+                     s2v = scoreAt(bestF + step);
+        const double denom = s0 - 2.0 * s1v + s2v;
+        if (std::abs(denom) > 1e-12)
+            bestF += step
+                     * juce::jlimit(-0.5, 0.5,
+                                    0.5 * (s0 - s2v) / denom);
+
+        const double hz =
+            juce::jlimit((double) kFlo, kFhi, bestF);
+        if (acfOut != nullptr)
+            *acfOut = acfAt(hz);
+        if (covMeasOut != nullptr)
+            *covMeasOut = scoreAt(hz);
+        if (covLabelResult != nullptr)
+            *covLabelResult = labelHz > 0.0 ? scoreAt(labelHz) : 0.0;
+        return hz;
     };
 
-    // Candidates: each strong peak divided by k = a possible fundamental.
-    std::vector<double> cand;
-    for (const auto& pk : peaks)
-        for (int k = 1; k <= 6; ++k)
-        {
-            const double f0 = pk.first / (double) k;
-            if (f0 < (double) kFlo || f0 > 1600.0)
-                continue;
-            bool dup = false;
-            for (const double c : cand)
-                if (std::abs(c - f0) < 4.0)
-                {
-                    dup = true;
-                    break;
-                }
-            if (! dup)
-                cand.push_back(f0);
-        }
-    if (cand.empty())
-        return 0.0;
+    double acfEarly = 0.0, covMeasEarly = 0.0, covLabelEarly = 0.0,
+           qualEarly = 0.0;
+    double bestHz = runAt(anaStart, anaLen, &acfEarly, &covMeasEarly,
+                          &covLabelEarly, &qualEarly);
+    double covMeas = covMeasEarly, covLabel = covLabelEarly;
 
-    double bestF = cand[0], bestS = scoreAt(bestF);
-    for (const double c : cand)
+    // Short non-sustaining notes: also try the later 16384-sample window
+    // 0.15 s after the loudest block. Choose it when its winner has a
+    // stronger normalised autocorrelation (periodicity) than the early
+    // winner. This fixes transient-dominated plucks without moving
+    // well-behaved plucks to a noisy tail.
+    if (adaptiveMix || ! sustains)
     {
-        const double s = scoreAt(c);
-        // NOTE: no tie toward higher octaves — weak-f0 spectra (flutes)
-        // make f0/2 explain a superset, but the coverage comparison in
-        // the ROOT CORRECTION (covRatio vs the label) is what rejects
-        // detector octave locks; preferring higher here re-broke them.
-        if (s > bestS)
+        const int lateStart = loudWin + skip;
+        const int lateLen = juce::jmin(1 << 14, numSamples - lateStart);
+        if (lateStart + lateLen <= numSamples && lateLen >= 4096
+            && laterRms > loudRms * 0.03)
         {
-            bestS = s;
-            bestF = c;
+            double acfLate = 0.0, covMeasLate = 0.0, covLabelLate = 0.0,
+                   qualLate = 0.0;
+            const double lateHz = runAt(
+                lateStart, lateLen, &acfLate, &covMeasLate, &covLabelLate,
+                &qualLate);
+            if (adaptiveMix ? (qualLate > qualEarly)
+                            : (acfLate > acfEarly))
+            {
+                bestHz = lateHz;
+                covMeas = covMeasLate;
+                covLabel = covLabelLate;
+            }
         }
     }
 
-    // Label-vs-measured coverage: how much peak power each series explains.
-    // A ratio >= 1.3 means the label's series is NOT what's in the file
-    // (real mislabel) while a ratio near 1 means the measured candidate
-    // merely explained the label's own partials (detector octave lock).
     if (covMeasuredOut != nullptr)
-        *covMeasuredOut = scoreAt(bestF);
+        *covMeasuredOut = covMeas;
     if (covLabelOut != nullptr)
-        *covLabelOut = labelHz > 0.0 ? scoreAt(labelHz) : 0.0;
-
-    // Parabolic refinement on the score curve (points 1.5 Hz apart).
-    const double s0 = scoreAt(bestF - 1.5), s1v = scoreAt(bestF),
-                 s2v = scoreAt(bestF + 1.5);
-    const double denom = s0 - 2.0 * s1v + s2v;
-    if (std::abs(denom) > 1e-12)
-        bestF += 1.5 * 0.5 * (s0 - s2v) / denom;
-
-    const double hz = juce::jlimit((double) kFlo, (double) kFhi, bestF);
-    return hz;
+        *covLabelOut = covLabel;
+    return bestHz;
 }
 
 double detectPitchHz(const float* data, int numSamples, double sampleRate)
@@ -306,21 +473,42 @@ int noteFromToken(const juce::String& tok)
 }
 
 // Standard orchestral low notes (MIDI) — used to anchor numbered sample
-// sets: a chromatic run starting at the instrument's lowest note.
+// sets: a chromatic run starting at the instrument's lowest note. The high
+// bound keeps an octave-locked detector from dragging a whole pack out of
+// the instrument's physical register.
 int instrumentRangeLow(const juce::String& instrumentLower)
 {
     struct P { const char* key; int low; };
     static const P table[] = {
         { "piccolo", 72 }, { "flute", 60 }, { "oboe", 58 },
         { "bass clarinet", 46 }, { "clarinet", 50 }, { "bassoon", 34 },
-        { "e horn", 47 }, { "horn", 47 }, { "bass trombone", 34 },
-        { "trombone", 40 }, { "tuba", 28 }, { "trumpet", 52 },
-        { "sax", 48 }, { "violin", 55 }, { "viola", 48 },
-        { "cello", 36 }, { "basses", 28 }, { "bass", 28 },
+        { "e horn", 52 }, { "english horn", 52 }, { "horn", 34 },
+        { "bass trombone", 34 }, { "trombone", 40 }, { "tuba", 28 },
+        { "trumpet", 52 }, { "sax", 44 }, { "violin", 55 },
+        { "viola", 48 }, { "cello", 36 }, { "basses", 28 },
+        { "bass", 28 },
     };
     for (const auto& p : table)
         if (instrumentLower.contains(p.key))
             return p.low;
+    return -1;
+}
+
+int instrumentRangeHigh(const juce::String& instrumentLower)
+{
+    struct P { const char* key; int high; };
+    static const P table[] = {
+        { "piccolo", 108 }, { "flute", 98 }, { "oboe", 93 },
+        { "bass clarinet", 88 }, { "clarinet", 94 }, { "bassoon", 75 },
+        { "e horn", 81 }, { "english horn", 81 }, { "horn", 81 },
+        { "bass trombone", 72 }, { "trombone", 74 }, { "tuba", 60 },
+        { "trumpet", 94 }, { "sax", 82 }, { "violin", 103 },
+        { "viola", 91 }, { "cello", 79 }, { "basses", 67 },
+        { "bass", 67 },
+    };
+    for (const auto& p : table)
+        if (instrumentLower.contains(p.key))
+            return p.high;
     return -1;
 }
 
@@ -340,21 +528,140 @@ int velocityFromDynamic(const juce::String& dyn)
     return 100;
 }
 
-// Articulation guess from the path/name tokens.
+// Source-family key: separates different sample packs that a scanned JSON
+// may have merged under one nominal note label (e.g. library takes named
+// after their file pitch next to chromatic "CE SUS" takes, or two string
+// libraries with different octave conventions). Keep the leading words
+// before the first note token/number.
+juce::String sampleSourceKey(const juce::String& fileName)
+{
+    const auto lower = fileName.toLowerCase();
+    if (lower.contains("ldk1609")) return "ldk";
+    juce::StringArray tok;
+    tok.addTokens(lower, " _-.()[]", "");
+    tok.removeEmptyStrings();
+    juce::StringArray keep;
+    for (const auto& t : tok)
+    {
+        bool hasDigit = false;
+        for (int i = 0; i < t.length(); ++i)
+            if (juce::CharacterFunctions::isDigit(t[i])) { hasDigit = true; break; }
+        if (hasDigit) break;
+        if (t.length() == 1 && t[0] >= 'a' && t[0] <= 'g') break;
+        keep.add(t);
+        if (keep.size() >= 4) break;
+    }
+    return keep.joinIntoString("_");
+}
+
+int sampleNumberFromName(const juce::String& fileName)
+{
+    juce::StringArray tok;
+    tok.addTokens(fileName.toLowerCase(), " _-.()[]", "");
+    tok.removeEmptyStrings();
+    for (const auto& t : tok)
+    {
+        bool allDigits = t.isNotEmpty();
+        for (int i = 0; i < t.length(); ++i)
+            if (! juce::CharacterFunctions::isDigit(t[i])) { allDigits = false; break; }
+        if (allDigits) return t.getIntValue();
+    }
+    return -1;
+}
+
+// Articulation guess from the path/name tokens. Single-word values keep the
+// program stem parseable ("Family_Instrument_Artic") and are what the
+// resolver scores against. Specific articulations must win over the generic
+// "long/sustain" words: a "spicc_41" file inside a folder whose name contains
+// "longs" is a short note, not a sustain.
 juce::String articulationFrom(const juce::String& lowerPath)
 {
     if (lowerPath.contains("pizz")) return "Pizzicato";
-    if (lowerPath.contains("stacc")) return "Staccato";
+    if (lowerPath.contains("spic")) return "Spiccato";
+    if (lowerPath.contains("stac") || lowerPath.contains("shrt")
+        || lowerPath.contains("short"))
+        return "Staccato";
+    if (lowerPath.contains("marc")) return "Marcato";
+    if (lowerPath.contains("trem")) return "Tremolo";
+    if (lowerPath.contains("harmon")) return "Harmon";
+    if (lowerPath.contains("straight") || lowerPath.contains("mute"))
+        return "Straight";
+    if (lowerPath.contains("non-vib") || lowerPath.contains("nonvib")
+        || lowerPath.contains("novib") || lowerPath.contains("non vib"))
+        return "Longs";
+    if (lowerPath.contains("vib")) return "Vibrato";
     if (lowerPath.contains("sustain") || lowerPath.contains("long")
         || lowerPath.contains("sust"))
         return "Sustain";
-    if (lowerPath.contains("non-vib") || lowerPath.contains("nonvib"))
-        return "Longs";
-    if (lowerPath.contains("vib")) return "Vibrato";
-    if (lowerPath.contains("trem")) return "Tremolo";
-    if (lowerPath.contains("harmon")) return "Harmon mute";
-    if (lowerPath.contains("straight")) return "Straight mute";
     return "Longs";
+}
+
+// Human-readable instrument from the sample folder. Alpine's tree mixes
+// mute words, "Samples" suffixes, part prefixes ("c - Oboe (new) Samples")
+// and shorthand ("b bone", "t bone"). Everything that is not the instrument
+// itself belongs to the articulation, so it is stripped here. An empty
+// result means the folder is the family/pack root (or a generic "Samples"
+// bucket) and the files must not become an instrument.
+juce::String instrumentFromFolder(juce::String dn, const juce::String& family)
+{
+    dn = dn.replace("_", " ").trim();
+    dn = dn.replace("  ", " ").trim();
+    // "c - Oboe" part prefix → "Oboe".
+    if (dn.length() > 2 && juce::CharacterFunctions::isLetter(dn[0])
+        && juce::CharacterFunctions::isWhitespace(dn[1]))
+    {
+        const int dash = dn.indexOfAnyOf("-");
+        if (dash > 0 && dash <= 3)
+            dn = dn.substring(dash + 1).trim();
+    }
+    // Drop parenthesised qualifiers: "(new)", "(2)".
+    for (;;)
+    {
+        const int open = dn.indexOfChar('(');
+        const int close = dn.indexOfChar(')');
+        if (open < 0 || close < open)
+            break;
+        dn = (dn.substring(0, open) + dn.substring(close + 1)).trim();
+    }
+    auto stripSuffix = [&](const char* suffix) {
+        const auto l = dn.toLowerCase().trim();
+        const juce::String s(suffix);
+        if (l.endsWith(s))
+        {
+            dn = dn.dropLastCharacters(s.length()).trim();
+            return true;
+        }
+        return false;
+    };
+    // "… Samples"/"… sample", "… Model", "… New".
+    for (;;)
+    {
+        if (stripSuffix("samples") || stripSuffix("sample")
+            || stripSuffix("model") || stripSuffix("new"))
+            continue;
+        break;
+    }
+    // Mute qualifiers belong to the articulation.
+    for (;;)
+    {
+        if (stripSuffix("harmon mute") || stripSuffix("harmon")
+            || stripSuffix("straight mute") || stripSuffix("straight")
+            || stripSuffix("mute"))
+            continue;
+        break;
+    }
+    dn = dn.replace("  ", " ").replace("   ", " ").trim();
+    const auto l = dn.toLowerCase();
+    if (l.isEmpty() || l == "samples" || l == "sample"
+        || l == "instruments"
+        || l == family.toLowerCase())
+        return {};
+    if (l == "b bone") return "Bass Trombone";
+    if (l == "t bone") return "Trombone";
+    if (l == "e horn" || l == "english horn" || l == "cor anglais")
+        return "English Horn";
+    if (l.contains("clarinet normal")) return "Clarinet";
+    return dn;
 }
 
 struct SampleInfo
@@ -461,33 +768,93 @@ int scanLibrary(const juce::File& root, const juce::File& outDir)
                 continue;
 
             const juce::String stem = f.getFileNameWithoutExtension();
+            // Alpine's "ldk1609" packs lost the sharp sign when named
+            // ("violin-pizz-vib-c-3" is C#3, "violin-arco-vib-a-2" is A#2 —
+            // only the five sharps per octave exist, never "-b" or "-e").
+            // Splitting on '-' turned the letter into a stray "c" and the
+            // octave into a chromatic index; rewrite "<letter>-<digit>" to
+            // "<letter>#<digit>" before tokenizing.
+            juce::String parseStem;
+            {
+                const auto& s = stem;
+                for (int i = 0; i < s.length(); ++i)
+                {
+                    const char c = s[i];
+                    const bool sepBefore =
+                        i == 0
+                        || juce::String("_- .").containsChar(s[i - 1]);
+                    const bool letter = (c >= 'a' && c <= 'g')
+                                        || (c >= 'A' && c <= 'G');
+                    if (sepBefore && letter)
+                    {
+                        int j = i + 1;
+                        if (j < s.length() && (s[j] == '#' || s[j] == 'b'))
+                            ++j;
+                        if (j + 1 < s.length() && s[j] == '-'
+                            && s[j + 1] >= '0' && s[j + 1] <= '9')
+                        {
+                            parseStem << s.substring(i, j) << '#'
+                                      << juce::String::charToString(s[j + 1]);
+                            i = j + 1;
+                            continue;
+                        }
+                    }
+                    parseStem << juce::String::charToString(c);
+                }
+            }
             // Alpine-style names separate with SPACES ("FL FF SUS 002"),
             // others with _/- — tokenize with all three.
-            const auto tokens = juce::StringArray::fromTokens(stem, "_- ", "");
+            const auto tokens =
+                juce::StringArray::fromTokens(parseStem, "_- .", "");
 
             // Note: explicit note token (C4 / Bb0 / F#3) or pitch detection.
             // A bare trailing NUMBER token is kept as a chromatic index
             // ("FL FF NOVIB 022" → 22) — packs number their samples
             // consecutively; the real note is calibrated per program below.
             int note = -1, index = -1;
+            bool fromName = false;
             for (const auto& tok : tokens)
             {
                 const int n = noteFromToken(tok);
                 if (n >= 0 && n <= 108)
                 {
                     note = n;
+                    fromName = true;
                     named++;
                     break;
                 }
             }
-            for (int ti = (int) tokens.size() - 1; ti >= 0; --ti)
+            // "..._10_vel_1": the NOTE index is before the velocity token;
+            // taking the last number would read vel 1..5 as the chromatic
+            // position (the whole spiccato pack collapsed).
             {
-                const juce::String t = tokens[ti];
-                if (t.length() >= 2 && t.length() <= 3
-                    && t.containsOnly("0123456789"))
+                int velPos = -1;
+                for (int ti = 0; ti < tokens.size(); ++ti)
+                    if (tokens[ti].equalsIgnoreCase("vel"))
+                    {
+                        velPos = ti;
+                        break;
+                    }
+                if (velPos > 0 && tokens[velPos - 1].length() >= 1
+                    && tokens[velPos - 1].length() <= 3
+                    && tokens[velPos - 1].containsOnly("0123456789"))
                 {
-                    index = t.getIntValue();
-                    break;
+                    index = tokens[velPos - 1].getIntValue();
+                }
+                else
+                {
+                    // A single number is the chromatic position. TWO numbers
+                    // mean a note plus a take ("DBL BAS SUS 2_ 012"): which
+                    // is which cannot be guessed, and treating the take as
+                    // a semitone detuned the whole program. Leave those to
+                    // pitch detection.
+                    juce::StringArray nums;
+                    for (const auto& t : tokens)
+                        if (t.length() >= 1 && t.length() <= 3
+                            && t.containsOnly("0123456789"))
+                            nums.add(t);
+                    if (nums.size() == 1)
+                        index = nums[0].getIntValue();
                 }
             }
             if (note < 0)
@@ -539,16 +906,15 @@ int scanLibrary(const juce::File& root, const juce::File& outDir)
             {
                 auto dir = f.getParentDirectory();
                 juce::String dn = dir.getFileName();
-                if (dn.toLowerCase().contains("sample")
-                    || dn.equalsIgnoreCase("Instruments")
-                    || dn.toLowerCase().contains("muted"))
-                {
+                const auto dl = dn.toLowerCase().trim();
+                // A bare "Samples" folder is a bucket, not an instrument:
+                // the instrument lives one level up. Folders that merely
+                // END in "Samples" name themselves ("Trumpet 2 Samples").
+                if (dl == "samples" || dl == "sample" || dl == "instruments")
                     dn = dir.getParentDirectory().getFileName();
-                }
-                instrument = dn.replace(" Samples", "").trim();
-                if (instrument.equalsIgnoreCase(famDir.getFileName())
-                    || instrument.isEmpty())
-                    instrument = family;
+                instrument = instrumentFromFolder(dn, family);
+                if (instrument.isEmpty())
+                    continue; // generic bucket: never invent an instrument
             }
 
             const juce::String key =
@@ -558,11 +924,12 @@ int scanLibrary(const juce::File& root, const juce::File& outDir)
             prog.instrument = instrument;
             prog.artic = artic;
             prog.samples.push_back({ f, note, vel, stem, index,
-                                     note >= 0, detectRms_ });
+                                     fromName, detectRms_ });
         }
     }
 
     int written = 0;
+    juce::StringArray writtenStems;
     for (auto& [key, prog] : programs)
     {
         if (prog.samples.size() < 2)
@@ -571,67 +938,81 @@ int scanLibrary(const juce::File& root, const juce::File& outDir)
         // Chromatic-number calibration: for packs numbering their samples
         // consecutively ("… 002/003/004"), autocorrelation has ±1-semitone
         // and octave errors — the FILE index is the truth, detection only
-        // calibrates the group's base offset (median = outlier-proof).
+        // calibrates the group's base offset. The MEDIAN (not the loudest
+        // sample) keeps one bad octave lock from transposing the whole pack.
         {
-            // Numbered chromatic sets: the pack's trailing number indexes
-            // a chromatic run. Anchor the base on the LOUDEST sample's
-            // detected pitch (best SNR), snapped to the instrument's
-            // standard octave. Pure-detection or pure-prior both drift;
-            // the combination is exact.
             int minIndex = 1 << 30;
-            std::vector<std::tuple<float, int, int>> detections; // rms, det, idx
+            std::vector<int> idxs;
+            std::vector<int> offs; // detected note - file index
             for (const auto& smp : prog.samples)
             {
-                if (smp.index >= 0)
+                if (smp.index >= 0 && ! smp.noteFromName)
+                {
                     minIndex = juce::jmin(minIndex, smp.index);
-                if (smp.index >= 0 && ! smp.noteFromName && smp.note >= 0)
-                    detections.push_back({ smp.peakRms, smp.note,
-                                           smp.index });
+                    idxs.push_back(smp.index);
+                    if (smp.note >= 0)
+                        offs.push_back(smp.note - smp.index);
+                }
+            }
+            // Only CHROMATIC numberings are indices. Field packs often number
+            // takes arbitrarily ("DBL BAS SUS 002, 003, 009… 114"); treating
+            // those as semitones scattered the map over 8 octaves and the
+            // whole program was dropped. A semitone run is dense and spans
+            // at most ~5 octaves; anything wider (or mostly empty) is an ID.
+            std::sort(idxs.begin(), idxs.end());
+            idxs.erase(std::unique(idxs.begin(), idxs.end()), idxs.end());
+            bool chromatic = false;
+            if (idxs.size() >= 3)
+            {
+                const int span = idxs.back() - idxs.front();
+                chromatic = span <= 60
+                            && (int) idxs.size() * 2 >= span;
             }
             int base = 1 << 30;
             const int prior = instrumentRangeLow(
                 prog.instrument.toLowerCase());
-            if (minIndex < (1 << 30) && ! detections.empty())
+            if (chromatic && ! offs.empty())
             {
-                std::sort(detections.begin(), detections.end(),
-                          [](const auto& a, const auto& b) {
-                              return std::get<0>(a) > std::get<0>(b);
-                          });
-                // detections[0] = (rms, detectedMidi, fileIndex).
-                base = std::get<1>(detections[0])
-                       - std::get<2>(detections[0]);
-                if (prior >= 0)
+                std::sort(offs.begin(), offs.end());
+                base = offs[offs.size() / 2];
+                if (prior >= 0 && minIndex < (1 << 30))
                 {
-                    // Octave snap: the anchor may be an octave off; the
+                    // Octave snap: the offset may be an octave off; the
                     // prior knows the right octave, not the semitone.
-                    while (minIndex + base > prior + 6)
+                    // A pack may be recorded from a note above the
+                    // instrument's absolute low (viola spiccato starts on
+                    // G3), so allow up to an octave above the prior and
+                    // only reject clearly-below mappings.
+                    while (minIndex + base > prior + 11)
                         base -= 12;
                     while (minIndex + base < prior - 6)
                         base += 12;
                 }
             }
-            else if (prior >= 0 && minIndex < (1 << 30))
+            else if (chromatic && prior >= 0 && minIndex < (1 << 30))
             {
                 base = prior - minIndex;
             }
-            else if (detections.size() >= 3)
+            if (base != (1 << 30))
             {
-                std::vector<int> offs;
-                for (const auto& d : detections)
-                    offs.push_back(std::get<1>(d) - std::get<2>(d));
-                std::sort(offs.begin(), offs.end());
-                base = offs[(size_t) (offs.size() / 2)];
-            }
-            if (base != (1 << 30))
-            if (base != (1 << 30))
                 for (auto& smp : prog.samples)
-                    if (smp.index >= 0)
+                    if (smp.index >= 0 && ! smp.noteFromName)
                         smp.note = smp.index + base;
+            }
+            else
+            {
+                for (auto& smp : prog.samples)
+                    if (smp.index >= 0 && ! smp.noteFromName)
+                        smp.index = -1; // take number, not a semitone
+            }
         }
 
         // Sanity gate: a real instrument spans <= 4 octaves inside MIDI
         // 12..120. Anything else means the naming guess failed (mixed
-        // sources, non-chromatic indices) — random-note salvos.
+        // sources, non-chromatic indices) — random-note salvos. Known
+        // instruments get a wider budget: the loader measures and clamps
+        // every root against the instrument's physical register anyway, and
+        // dropping the program outright loses the whole instrument.
         {
             int lo = 1 << 30, hi = -1;
             for (const auto& smp : prog.samples)
@@ -639,7 +1020,9 @@ int scanLibrary(const juce::File& root, const juce::File& outDir)
                 lo = juce::jmin(lo, smp.note);
                 hi = juce::jmax(hi, smp.note);
             }
-            if (hi > 120 || lo < 12 || (hi - lo) > 48)
+            const int prior = instrumentRangeLow(
+                prog.instrument.toLowerCase());
+            if (hi > 120 || lo < 12 || ((hi - lo) > 60 && prior < 0))
             {
                 juce::Logger::writeToLog("[ezorq] descartado " + key
                                          + " (mapeo no fiable)");
@@ -664,6 +1047,8 @@ int scanLibrary(const juce::File& root, const juce::File& outDir)
             e->setAttribute("n", s.note);
             e->setAttribute("v", s.vel);
             e->setAttribute("rr", s.rrKey);
+            e->setAttribute("k", s.noteFromName ? "n"
+                                                : (s.index >= 0 ? "i" : "d"));
             ss->addChildElement(e);
         }
         x->addChildElement(ss);
@@ -687,18 +1072,54 @@ int scanLibrary(const juce::File& root, const juce::File& outDir)
                              + prog.artic;
         fname = fname.replace(" ", "_") + ".json";
         if (writeProgram(outDir.getChildFile(fname), false))
+        {
             written++;
+            writtenStems.add(fname.dropLastCharacters(5));
+        }
 
         // Alpine's script plays sustains SHORT via fast envelopes — provide
         // the synthetic staccato variant for every long articulation.
         if (prog.artic == "Longs" || prog.artic == "Sustain"
-            || prog.artic == "Vibrato")
+            || prog.artic == "Vibrato" || prog.artic == "Arco")
         {
             juce::String sname = prog.family + "_" + prog.instrument + "_St";
             sname = sname.replace(" ", "_") + ".json";
             auto xs = std::make_unique<juce::XmlElement>(*x);
             if (writeProgram(outDir.getChildFile(sname), true))
+            {
                 written++;
+                writtenStems.add(sname.dropLastCharacters(5));
+            }
+        }
+    }
+
+    // Remove STALE programs generated from this same sample root in a
+    // previous scan (renamed instruments, articulation fixes, the old mixed
+    // "Samples" buckets). Programs that reference files outside this root
+    // are user material and are never touched; test scans into /tmp keep
+    // the user's Alpine programs intact.
+    {
+        const auto rootPath = root.getFullPathName();
+        for (const auto& f : outDir.findChildFiles(juce::File::findFiles,
+                                                   false, "*.json"))
+        {
+            if (writtenStems.contains(f.getFileNameWithoutExtension()))
+                continue;
+            auto x = juce::parseXML(f);
+            if (x == nullptr)
+                continue;
+            auto* ss = x->getChildByName("samples");
+            if (ss == nullptr)
+                continue;
+            bool fromRoot = false;
+            for (auto* e : ss->getChildWithTagNameIterator("s"))
+                if (e->getStringAttribute("f").startsWith(rootPath))
+                {
+                    fromRoot = true;
+                    break;
+                }
+            if (fromRoot)
+                f.deleteFile();
         }
     }
 
@@ -737,6 +1158,11 @@ struct OrqSound
     int velLo = 0, velHi = 127;
     juce::String rrKey;
     bool shortMode = false;
+    // Provenance of rootNote: 'n' = filename note name, 'i' = calibrated
+    // chromatic index, 'd' = pitch detection only. Indexed roots are
+    // already absolute; the loader must not "correct" them with a detector
+    // that has trouble with tremolo/noise.
+    char rootKind = 'd';
 };
 
 using Snd = std::shared_ptr<OrqSound>;
@@ -959,12 +1385,10 @@ struct OrqVoice : juce::SynthesiserVoice
                 break;
             }
             const float frac = (float) (pos_ - ip);
-            float sm = 0.f;
-            for (int c = 0; c < ch; ++c)
-                sm += d.getSample(c, ip) * (1.f - frac)
-                      + d.getSample(c, ip + 1) * frac;
-            if (ch > 1)
-                sm *= 0.5f;
+            // Channel 0 holds the mono image made at load time (the same
+            // signal the pitch detector measured).
+            float sm = d.getSample(0, ip) * (1.f - frac)
+                       + d.getSample(0, ip + 1) * frac;
             // Natural tail fade at the end of the recording.
             float tail = 1.f;
             if (ip >= fadeStart)
@@ -1643,16 +2067,36 @@ private:
                 auto snd = std::make_shared<OrqSound>();
                 snd->name = f.getFileName();
                 snd->rootNote = e->getIntAttribute("n", 60);
+                const auto kind = e->getStringAttribute("k", "d");
+                snd->rootKind = kind.isNotEmpty() ? kind[0] : 'd';
                 snd->velLo = e->getIntAttribute("v", 100) - 16;
                 snd->velHi = e->getIntAttribute("v", 100) + 16;
                 snd->shortMode = shortProgram;
                 // AudioBuffer::read does NOT resize the destination —
                 // an unsized buffer reads 0 samples (silent instrument).
+                const int fileCh = juce::jmax(
+                    1, juce::jmin(2, (int) reader->numChannels));
+                const int numFrames = (int) reader->lengthInSamples;
                 snd->data = std::make_unique<juce::AudioBuffer<float>>(
-                    juce::jmin(2, (int) reader->numChannels),
-                    (int) reader->lengthInSamples);
-                reader->read(snd->data.get(), 0,
-                             (int) reader->lengthInSamples, 0, true, true);
+                    fileCh, numFrames);
+                reader->read(snd->data.get(), 0, numFrames, 0, true, true);
+                if (fileCh > 1 && numFrames > 0)
+                {
+                    // One mono image from the start: pitch detection and
+                    // playback both read channel 0. Leaving detection on the
+                    // left channel while playback averaged L+R made a
+                    // stereo sample measure one pitch and sound another.
+                    float* d0 = snd->data->getWritePointer(0);
+                    for (int c = 1; c < fileCh; ++c)
+                    {
+                        const float* dc = snd->data->getReadPointer(c);
+                        for (int i = 0; i < numFrames; ++i)
+                            d0[i] += dc[i];
+                    }
+                    const float inv = 1.0f / (float) fileCh;
+                    for (int i = 0; i < numFrames; ++i)
+                        d0[i] *= inv;
+                }
                 snd->sampleRate = reader->sampleRate;
                 delete reader;
                 // Trim head noise: field-recording samples start with room
@@ -1661,25 +2105,13 @@ private:
                 {
                     auto* d = snd->data.get();
                     float peak = 0.f;
-                    for (int c = 0; c < d->getNumChannels(); ++c)
-                        for (int i = 0; i < d->getNumSamples(); ++i)
-                            peak = juce::jmax(peak,
-                                              std::abs(d->getSample(c, i)));
+                    for (int i = 0; i < d->getNumSamples(); ++i)
+                        peak = juce::jmax(peak, std::abs(d->getSample(0, i)));
                     const float thr = peak * 0.05f;
                     int onset = 0;
-                    while (onset < d->getNumSamples())
-                    {
-                        bool hot = false;
-                        for (int c = 0; c < d->getNumChannels(); ++c)
-                            if (std::abs(d->getSample(c, onset)) > thr)
-                            {
-                                hot = true;
-                                break;
-                            }
-                        if (hot)
-                            break;
+                    while (onset < d->getNumSamples()
+                           && std::abs(d->getSample(0, onset)) <= thr)
                         ++onset;
-                    }
                     // Cap: never start so late the note has no body left.
                     snd->onset = juce::jlimit(
                         0, juce::jmax(0, d->getNumSamples() - 240),
@@ -1689,129 +2121,326 @@ private:
                 fresh.push_back(std::move(snd));
             }
 
-        // Measured roots: verify every decoded sample's ACTUAL pitch and
-        // correct its rootNote — this is the ONLY guarantee that pressing
-        // note N produces note N. The FFT+HPS detector is accurate to
-        // ~±0.1 semitone on monophonic sources.
-        //
-        // OCTAVE POLICY: HPS locks an octave UP on rich string/brass timbres
-        // (isolated +12/+24 deltas = artefact, ignored). But packs labelled
-        // an octave off (the freesound strings) show the SAME +12 on every
-        // sample — a systematic octave delta is real and must apply.
+        // ---- Root mapping: one decision per NOTE, not per sample --------
+        // A sample library's filename may use a non-standard octave
+        // convention (Alpine's basses write A1 for 110 Hz; its Trumpet 2
+        // pack writes C0 for C4), a transposing convention, or a wrong
+        // label. What matters is the TRUE pitch of each recording. Group
+        // the velocity layers of the same nominal note, measure their pitch
+        // (octave-folded, so one detector slip cannot move the group), and
+        // give the whole group ONE root. A program-level shift absorbs a
+        // systematic offset and the physical-range prior clamps octave
+        // errors below the detector's reliable register.
         {
-            struct RootMeasure
-            {
-                OrqSound* snd;
-                int measured, delta;
-                double hz;
-                double measuredCont; // continuous note (e.g. 73.56)
-                double covRatio;     // measured coverage / label coverage
-            };
             const auto hzOfNote = [](int n) {
                 return 440.0 * std::pow(2.0, (n - 69) / 12.0);
             };
-            std::vector<RootMeasure> measures;
+            struct Measurement
+            {
+                double cont = 0.0;
+                double covRatio = 1.0;
+                bool valid = false;
+            };
+            std::map<OrqSound*, Measurement> meas;
             for (const auto& snd : fresh)
             {
-                const int nSmp = snd->data->getNumSamples();
-                if (snd->data->getNumChannels() < 1)
+                if (snd->data->getNumChannels() < 1
+                    || snd->data->getNumSamples() < 4096)
                     continue;
-                if (nSmp < 4096)
-                    continue;
-                const double labelHz =
-                    hzOfNote(snd->rootNote);
+                const double labelHz = hzOfNote(snd->rootNote);
                 double covM = 0.0, covL = 0.0;
                 const double hz = detectPitchHzEx(
-                    snd->data->getReadPointer(0), nSmp, snd->sampleRate,
-                    labelHz, &covM, &covL);
+                    snd->data->getReadPointer(0), snd->data->getNumSamples(),
+                    snd->sampleRate, labelHz, &covM, &covL);
+                if (hz <= 0.0)
+                    continue;
+                const double cont = 69.0 + 12.0 * std::log2(hz / 440.0);
+                if (cont < 20.0 || cont > 110.0)
+                    continue;
                 const double covRatio =
                     covL > 1e-9 ? covM / covL : (covM > 1e-9 ? 99.0 : 1.0);
-                if (hz <= 0)
-                    continue;
-                const double cont =
-                    69.0 + 12.0 * std::log2(hz / 440.0);
-                const int measured =
-                    juce::jlimit(24, 108, (int) std::lround(cont));
-                measures.push_back({ snd.get(), measured,
-                                     measured - snd->rootNote, hz, cont,
-                                     covRatio });
+                meas[snd.get()] = { cont, covRatio, true };
             }
-            // CORRECTION POLICY v3:
-            //  - within 3/4 tone of the label: keep the integer root, tune
-            //    the residual in cents (always safe).
-            //  - an OCTAVE delta shared by a RUN of >= 4 consecutive
-            //    samples (root order) = a series labelled an octave off:
-            //    real, apply. Scattered octaves are HPS up-locks or
-            //    sub-harmonic reads on pedal-register material: artefacts.
-            //  - |delta| <= 3 non-octave: nearest-ladder tweak, apply.
-            //  - anything else (scattered ±5..±11, ±19…): the label wins —
-            //    packs with precise names (BASS_TROMBONE_SOFT_C1) are right
-            //    and the detector is guessing below its 55 Hz floor.
-            std::sort(measures.begin(), measures.end(),
-                      [](const RootMeasure& a, const RootMeasure& b) {
-                          return a.snd->rootNote < b.snd->rootNote;
-                      });
-            std::map<int, int> octaveRuns;
+
+            // Group ONLY velocity layers from the same nominal note AND the
+            // same source/notation kind. Mixing chromatic indexed takes with
+            // named takes (or two libraries with different octave
+            // conventions) under one label used to corrupt the root of the
+            // whole group.
+            std::map<std::string, std::vector<OrqSound*>> groups;
+            for (const auto& snd : fresh)
             {
-                int i = 0;
-                while (i < (int) measures.size())
+                const char kind = snd->rootKind;
+                const auto src = sampleSourceKey(snd->name);
+                // Detection-only takes have no trustworthy note label at
+                // all (the scanner's old detection may have filed two
+                // different pitches under the same integer). Keep each take
+                // independent; named/indexed layers stay grouped.
+                const auto key = std::string(1, kind) + "|"
+                                 + src.toStdString() + "|"
+                                 + juce::String(snd->rootNote).toStdString()
+                                 + (kind == 'd' ? ("|" + snd->name.toStdString())
+                                                : std::string());
+                groups[key].push_back(snd.get());
+            }
+
+            struct Group
+            {
+                int label = 60;
+                std::vector<OrqSound*> snds;
+                double pitch = 60.0;
+                int measuredNote = 60;
+                bool measured = false;
+                bool consistent = false;
+                char kind = 'n';
+                juce::String source;
+                int srcIndex = -1;
+            };
+            std::vector<Group> gs;
+            gs.reserve(groups.size());
+            for (auto& [key, snds] : groups)
+            {
+                Group g;
+                g.snds = snds;
+                g.label = snds.front()->rootNote;
+                g.kind = snds.front()->rootKind;
+                g.source = sampleSourceKey(snds.front()->name);
+                g.srcIndex = sampleNumberFromName(snds.front()->name);
+                g.pitch = (double) g.label;
+                g.measuredNote = g.label;
+                std::vector<double> cts;
+                for (auto* s : snds)
                 {
-                    int j = i;
-                    while (j < (int) measures.size()
-                           && measures[j].delta == measures[i].delta)
-                        ++j;
-                    if (measures[i].delta != 0
-                        && measures[i].delta % 12 == 0)
-                        octaveRuns[measures[i].delta]
-                            = std::max(octaveRuns[measures[i].delta], j - i);
-                    i = j;
+                    const auto it = meas.find(s);
+                    if (it != meas.end() && it->second.valid)
+                        cts.push_back(it->second.cont);
+                }
+                if (! cts.empty())
+                {
+                    // Indexed chromatic packs already know their octave;
+                    // fold detector octave slips back into the label's
+                    // octave. Named/detected sources keep their measured
+                    // octave: their filename octave is exactly what is not
+                    // trusted.
+                    if (g.kind == 'i')
+                    {
+                        std::vector<double> folded;
+                        for (const double c : cts)
+                            folded.push_back(
+                                c - 12.0 * std::round((c - (double) g.label) / 12.0));
+                        std::sort(folded.begin(), folded.end());
+                        int bestStart = 0, bestCount = 0;
+                        for (int i = 0; i < (int) folded.size(); ++i)
+                        {
+                            int j = i;
+                            while (j < (int) folded.size()
+                                   && folded[j] - folded[i] <= 0.75)
+                                ++j;
+                            if (j - i > bestCount)
+                            {
+                                bestCount = j - i;
+                                bestStart = i;
+                            }
+                        }
+                        g.pitch = folded[bestStart + bestCount / 2];
+                        g.consistent =
+                            bestCount * 2 > (int) folded.size();
+                    }
+                    else
+                    {
+                        std::sort(cts.begin(), cts.end());
+                        int bestStart = 0, bestCount = 0;
+                        for (int i = 0; i < (int) cts.size(); ++i)
+                        {
+                            int j = i;
+                            while (j < (int) cts.size()
+                                   && cts[j] - cts[i] <= 0.75)
+                                ++j;
+                            if (j - i > bestCount)
+                            {
+                                bestCount = j - i;
+                                bestStart = i;
+                            }
+                        }
+                        g.pitch = cts[bestStart + bestCount / 2];
+                        g.consistent =
+                            bestCount * 2 > (int) cts.size();
+                    }
+                    g.measuredNote =
+                        juce::jlimit(12, 120, (int) std::lround(g.pitch));
+                    g.measured = true;
+                }
+                gs.push_back(std::move(g));
+            }
+
+            // Source-family octave convention for named takes. Only a clear
+            // majority (>=60%) overrides a single isolated detector octave
+            // slip; irregular packs such as Trumpet 2 (two filename octave
+            // conventions in the same folder) keep their direct measurements.
+            std::map<std::string, int> sourceShift;
+            {
+                std::map<std::string, std::map<int, int>> votes;
+                std::map<std::string, int> totals;
+                for (const auto& g : gs)
+                    if (g.kind == 'n' && g.measured && g.consistent)
+                    {
+                        const auto src = g.source.toStdString();
+                        votes[src][g.measuredNote - g.label]++;
+                        totals[src]++;
+                    }
+                for (const auto& [src, v] : votes)
+                {
+                    int bestCount = 0, bestDelta = 0;
+                    for (const auto& [d, c] : v)
+                        if (c > bestCount) { bestCount = c; bestDelta = d; }
+                    if (totals[src] >= 2 && bestCount * 5 >= totals[src] * 3)
+                        sourceShift[src] = bestDelta;
                 }
             }
-            for (const auto& m : measures)
+
+            // Physical register prior: a pack must stay inside the
+            // instrument it claims to be.
+            const auto instrumentLower =
+                x->getStringAttribute("instrument").toLowerCase();
+            const int priorLo = instrumentRangeLow(instrumentLower);
+            const int priorHi = instrumentRangeHigh(instrumentLower);
+            auto clampRegister = [&](int v) {
+                if (priorLo >= 0)
+                    while (v < priorLo - 5) v += 12;
+                if (priorHi >= 0)
+                    while (v > priorHi + 5) v -= 12;
+                return juce::jlimit(12, 120, v);
+            };
+
+            std::map<std::string, std::map<int, int>> indexedRootByIndex;
+            for (const auto& g : gs)
             {
-                const double fine = m.snd->rootNote - m.measuredCont;
-                if (std::abs(fine) <= 0.75)
-                {
-                    m.snd->tuneCents = (float) (fine * 100.0);
-                    continue;
-                }
-                // Octave deltas (either direction) are real when a RUN of
-                // >= 4 consecutive samples shares them (whole mislabelled
-                // series) OR the measured series explains far more peak
-                // power than the label's (covRatio: the piccolo's top
-                // sample is a true mislabel; the flute's FF 034 sub-octave
-                // detector lock scores ratio ≈ 1 and keeps its label).
-                const bool octaveReal =
-                    m.delta % 12 == 0
-                    && (octaveRuns[m.delta] >= 4
-                        || m.covRatio >= 1.3);
-                const bool ladderTweak = m.delta != 0
-                                         && std::abs(m.delta) <= 3;
-                if (! octaveReal && ! ladderTweak)
-                    continue; // label wins; detector untrustworthy here
-                std::fprintf(stderr,
-                             "[ezorq] raiz medida %d -> %d (%.1f Hz) %s\n",
-                             m.snd->rootNote, m.measured, m.hz,
-                             m.snd->name.toRawUTF8());
-                m.snd->rootNote = m.measured;
-                m.snd->tuneCents =
-                    (float) juce::jlimit(-100.0, 100.0,
-                                         (m.snd->rootNote - m.measuredCont)
-                                             * 100.0);
+                if (g.kind != 'i') continue;
+                int root = g.label;
+                if (g.measured && std::abs(g.measuredNote - g.label) <= 2)
+                    root = g.measuredNote;
+                if (g.srcIndex >= 0)
+                    indexedRootByIndex[g.source.toStdString()][g.srcIndex] = root;
             }
-        }
+            // Fill indexed outliers/gaps by neighbour interpolation when the
+            // filename numbering is a true chromatic run (tremolo sidebands
+            // can throw individual files far off).
+            for (const auto& g : gs)
+            {
+                if (g.kind != 'i' || g.srcIndex < 0) continue;
+                const bool accepted = g.measured
+                                      && std::abs(g.measuredNote - g.label) <= 2;
+                if (accepted) continue;
+                const auto& m = indexedRootByIndex[g.source.toStdString()];
+                auto itNext = m.lower_bound(g.srcIndex);
+                auto itPrev = itNext;
+                if (itPrev != m.begin()) --itPrev;
+                if (itPrev != m.end() && itNext != m.end()
+                    && itPrev->first != itNext->first)
+                {
+                    const int span = itNext->first - itPrev->first;
+                    const int at = g.srcIndex - itPrev->first;
+                    if (span > 0 && span <= 4)
+                    {
+                        const int v = (int) std::lround(
+                            itPrev->second
+                            + (double) (itNext->second - itPrev->second)
+                                  * at / span);
+                        indexedRootByIndex[g.source.toStdString()][g.srcIndex] = v;
+                    }
+                }
+            }
 
-        // Key ranges and velocity tiles are built from the LABEL note
-        // (entries were captured pre-correction): the trigger zone stays
-        // where the pack put the sample, while rootNote+tuneCents tune it
-        // to its true measured pitch. Correcting the root moved the zones
-        // and left whole key regions with NO sample (silent notes).
+            // Final root per group + per-sample fine tuning.
+            int logShift = 0;
+            for (auto& g : gs)
+            {
+                int final = g.label;
+                if (g.kind == 'i')
+                {
+                    const auto& m = indexedRootByIndex[g.source.toStdString()];
+                    if (g.srcIndex >= 0)
+                    {
+                        const auto it = m.find(g.srcIndex);
+                        if (it != m.end()) final = it->second;
+                    }
+                    else if (g.measured
+                             && std::abs(g.measuredNote - g.label) <= 2)
+                        final = g.measuredNote;
+                }
+                else if (g.kind == 'n')
+                {
+                    const auto src = g.source.toStdString();
+                    const auto sit = sourceShift.find(src);
+                    const bool hasShift = sit != sourceShift.end();
+                    const int expect = g.label + (hasShift ? sit->second : 0);
+                    if (g.measured)
+                    {
+                        final = g.measuredNote;
+                        if (hasShift && std::abs(final - expect) > 2)
+                        {
+                            bool layerNearExpect = false;
+                            for (auto* s : g.snds)
+                            {
+                                const auto mit = meas.find(s);
+                                if (mit != meas.end() && mit->second.valid
+                                    && std::abs(mit->second.cont - expect) <= 2.5)
+                                { layerNearExpect = true; break; }
+                            }
+                            // A lone outlier is a detector octave slip.
+                            // For a multi-layer group keep direct when every
+                            // layer consistently belongs to another
+                            // (irregularly named) convention; when even one
+                            // layer confirms the family convention, use it.
+                            if (g.snds.size() == 1 || layerNearExpect)
+                                final = expect;
+                        }
+                    }
+                    else
+                        final = expect;
+                    if (hasShift) logShift = sit->second;
+                }
+                else // detected-only takes: measurement is the truth
+                {
+                    final = g.measured ? g.measuredNote : g.label;
+                }
+                final = clampRegister(final);
+                for (auto* s : g.snds)
+                {
+                    int sRoot = final;
+                    float tune = 0.f;
+                    const auto it = meas.find(s);
+                    if (it != meas.end() && it->second.valid)
+                    {
+                        const double cont =
+                            it->second.cont
+                            - 12.0
+                                  * std::round(
+                                      (it->second.cont - (double) final)
+                                      / 12.0);
+                        const double dev = cont - (double) final;
+                        if (std::abs(dev) <= 1.0)
+                        {
+                            tune = (float) juce::jlimit(
+                                -75.0, 75.0, ((double) final - cont) * 100.0);
+                        }
+                        else if (std::abs(dev) <= 2.25)
+                        {
+                            const int own = (int) std::lround(cont);
+                            if (own != final)
+                            {
+                                sRoot = juce::jlimit(final - 2, final + 2, own);
+                                tune = (float) juce::jlimit(
+                                    -75.0, 75.0,
+                                    ((double) sRoot - cont) * 100.0);
+                            }
+                        }
+                    }
+                    s->rootNote = sRoot;
+                    s->tuneCents = tune;
+                }
+            }
 
-        std::fprintf(stderr, "[ezorq] loadProgram(%d): %zu sounds, keys %d-%d\n",
-                     index, fresh.size(),
-                     fresh.empty() ? -1 : fresh.front()->rootNote,
-                     fresh.empty() ? -1 : fresh.back()->rootNote);
-        {
             int lo = 127, hi = 0;
             for (const auto& snd : fresh)
             {
@@ -1820,12 +2449,18 @@ private:
             }
             rangeLo_.store(fresh.empty() ? -1 : lo, std::memory_order_relaxed);
             rangeHi_.store(fresh.empty() ? -1 : hi, std::memory_order_relaxed);
+            std::fprintf(stderr,
+                         "[ezorq] mapa(%d): %zu grupos, %zu sonidos, "
+                         "shift %+d, rango %d-%d\n",
+                         index, gs.size(), fresh.size(), logShift, lo, hi);
         }
 
-        // Key ranges: per UNIQUE root note — every velocity layer of a note
-        // shares its span. Ranges per SAMPLE gave the 2nd..Nth layers an
-        // inverted (empty) span, so the exact-match pick never saw them and
-        // every loud note fell back to the quiet pp layer.
+        // Key ranges: per UNIQUE root note, now that every root is FINAL —
+        // the trigger zone follow the true pitch of the recording. Keeping
+        // zones on the filename label made the sampler stretch the wrong
+        // sample by up to three octaves: correct pitch, wrong timbre.
+        for (auto& e : entries)
+            e.note = e.sound->rootNote;
         std::sort(entries.begin(), entries.end(),
                   [](const Entry& a, const Entry& b) {
                       if (a.note != b.note)
@@ -1849,6 +2484,27 @@ private:
                 {
                     entries[k].sound->keyLo = lo;
                     entries[k].sound->keyHi = hi;
+                }
+                i = j;
+            }
+        }
+
+        // Velocity layers of the same note tile 0..127: the pack's labels
+        // are dynamics (p/mf/ff), not MIDI velocities, so a plain 100±16
+        // window would leave whole notes unreachable at soft/hard dynamics.
+        {
+            size_t i = 0;
+            while (i < entries.size())
+            {
+                size_t j = i;
+                while (j < entries.size() && entries[j].note == entries[i].note)
+                    ++j;
+                const int layers = (int) (j - i);
+                for (int k = 0; k < layers; ++k)
+                {
+                    auto* snd = entries[i + (size_t) k].sound;
+                    snd->velLo = (k * 128) / layers;
+                    snd->velHi = (((k + 1) * 128) / layers) - 1;
                 }
                 i = j;
             }

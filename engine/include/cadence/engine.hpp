@@ -197,6 +197,9 @@ public:
     // With deferHeavyPlugins, NEW plugin instances are queued and applied
     // one per message-loop pass (project load stays UI-responsive); false
     // builds everything inline (tests, offline render).
+    // Envuelve reconcileNodesBody con try/catch (VSTs de terceros lanzan).
+    void reconcileNodesBody(const Project& project, PluginHost& host,
+                            int blockSize, bool deferHeavyPlugins);
     void reconcileNodes(const Project& project, PluginHost& host,
                         int blockSize, bool deferHeavyPlugins = false);
     // Drains one queued plugin job inline (message thread).

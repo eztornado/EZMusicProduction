@@ -27,6 +27,7 @@ class Intent {
     this.structureHints = const [],
     this.prompt,
     this.soloMode = false,
+    this.instrumentsOnly = false,
   });
 
   final BrainTask task;
@@ -63,6 +64,10 @@ class Intent {
   /// exactamente una pista (la línea instrumental protagonista).
   final bool soloMode;
 
+  /// «sin otros instrumentos», «solo pianos»: la instrumentación pedida es
+  /// la lista COMPLETA; no se añaden roles del estilo (ni VSTs al azar).
+  final bool instrumentsOnly;
+
   /// Copia el intent con overrides del LLM (ánimo/instrumentos/energía que
   /// el modelo traduce de referencias culturales que el parser local no
   /// conoce: artistas, bandas sonoras, subgéneros…).
@@ -83,6 +88,7 @@ class Intent {
         structureHints: structureHints,
         prompt: prompt,
         soloMode: soloMode,
+        instrumentsOnly: instrumentsOnly,
       );
 
   final String? prompt;
@@ -130,7 +136,10 @@ String roleNameEs(InstrumentRole role) => switch (role) {
 /// task: a prompt over an empty project composes; over material it extends
 /// unless the prompt asks for fixing/mixing explicitly.
 Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
-  final text = ' ${foldAccents(prompt.toLowerCase())} ';
+  // La puntuación se convierte en espacio: «sin cuerdas, sin flauta» debe
+  // detectar las exclusiones (antes la coma rompía el límite de palabra).
+  final text =
+      ' ${foldAccents(prompt.toLowerCase()).replaceAll(RegExp(r'[,.;:!?()\[\]{}"“”«»—–]'), ' ')} ';
   final evidence = <String>[];
 
   // ---- task ------------------------------------------------------------
@@ -375,6 +384,7 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
   }
 
   final soloMode = _detectSoloMode(text);
+  final instrumentsOnly = _detectInstrumentsOnly(text);
   return Intent(
     task: task,
     style: style ?? styleById('pop')!,
@@ -391,8 +401,18 @@ Intent interpretIntent(String prompt, {bool projectHasMaterial = false}) {
     structureHints: structure,
     prompt: prompt,
     soloMode: soloMode,
+    instrumentsOnly: instrumentsOnly,
   );
 }
+
+/// «sin otros instrumentos», «solo pianos»…: restringe el plan a lo pedido.
+bool _detectInstrumentsOnly(String text) => RegExp(
+  r'sin otros instrumentos|sin ningun otro instrumento|'
+  r'ningun otro instrumento|only (?:these )?instruments|'
+  r'solo (?:pianos?|cuerdas?|violines?|violas?|cellos?|guitarras?|sintes?|'
+  r'synths?|flautas?|metales|vientos|bateria)\b',
+  caseSensitive: false,
+).hasMatch(text);
 
 /// "una sola pista", "piano solo", "only piano"… (instrumento protagonista
 /// único). No confunde "solo" temporal ("solo el intro") porque exige

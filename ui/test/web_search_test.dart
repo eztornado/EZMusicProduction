@@ -30,7 +30,90 @@ const _articleHtml = '''
 </body></html>
 ''';
 
+/// MIDI mínimo pero válido: 2 negras C5/E5 en Do mayor (tempo por defecto).
+List<int> _midiBytes() {
+  const tpq = 480;
+  const pitches = [72, 74, 76, 77, 79, 81, 83, 84];
+  final body = <int>[];
+  for (var i = 0; i < pitches.length; i++) {
+    body.addAll([i == 0 ? 0x00 : 0x60, 0x90, pitches[i], 100]);
+    body.addAll([0x60, 0x80, pitches[i], 0x00]);
+  }
+  body.addAll([0x00, 0xFF, 0x2F, 0x00]);
+  final bytes = <int>[
+    ...'MThd'.codeUnits,
+    0,
+    0,
+    0,
+    6,
+    0,
+    1,
+    0,
+    1,
+    (tpq >> 8) & 0xFF,
+    tpq & 0xFF,
+    ...'MTrk'.codeUnits,
+    (body.length >> 24) & 0xFF,
+    (body.length >> 16) & 0xFF,
+    (body.length >> 8) & 0xFF,
+    body.length & 0xFF,
+    ...body,
+  ];
+  return bytes;
+}
+
 void main() {
+  test(
+    'searchMidi parsea BitMIDI y fetchMidiSummary lee el .mid real',
+    () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      final bitmidiHtml = '''
+<html><body>
+<h2 class="f4">Genshin Impact - Main Theme.mid</h2><a href="/genshin-impact-main-theme-mid">ver</a>
+<h2 class="f4">Otra cosa.mid</h2><a href="/otra-cosa-mid">ver</a>
+</body></html>
+''';
+      final detailHtml =
+          '<html><body><a href="/uploads/99.mid">descargar</a></body></html>';
+      server.listen((request) async {
+        await request.drain<void>();
+        final path = request.uri.path;
+        if (path.startsWith('/search')) {
+          request.response.headers.contentType = ContentType.html;
+          request.response.write(bitmidiHtml);
+        } else if (path.contains('-mid')) {
+          request.response.headers.contentType = ContentType.html;
+          request.response.write(detailHtml);
+        } else if (path.startsWith('/uploads/')) {
+          request.response.headers.contentType = ContentType.binary;
+          request.response.add(_midiBytes());
+        }
+        await request.response.close();
+      });
+      addTearDown(() async {
+        WebSearchService.midiSearchEndpoint = null;
+        WebSearchService.overrideEndpoint = null;
+        await server.close(force: true);
+      });
+      final base = 'http://127.0.0.1:${server.port}';
+      WebSearchService.midiSearchEndpoint = base;
+      WebSearchService.overrideEndpoint = '$base/lite/';
+
+      final candidates = await WebSearchService.searchMidi('genshin theme');
+      expect(candidates, isNotEmpty);
+      expect(candidates.first['url'], '$base/genshin-impact-main-theme-mid');
+
+      // La página de detalle se resuelve hasta el .mid y se analiza.
+      final summary = await WebSearchService.fetchMidiSummary(
+        '$base/genshin-impact-main-theme-mid',
+      );
+      expect(summary['error'], isNull, reason: '\$summary');
+      expect(summary['ok'], isTrue);
+      // El motivo sale en grados relativos: escala de Do mayor completa.
+      expect((summary['motivo'] as List), [0, 1, 2, 3, 4, 5, 6, 7]);
+    },
+  );
+
   test('parseWebResults extrae títulos, urls decodificadas y snippets', () {
     final results = WebSearchService.parseWebResults(_ddgHtml);
     expect(results, hasLength(2));
@@ -42,7 +125,8 @@ void main() {
   });
 
   test('descarta enlaces internos de duckduckgo', () {
-    final html = '<a rel="nofollow" '
+    final html =
+        '<a rel="nofollow" '
         'href="https://duckduckgo.com/l/?uddg=x&amp;rut=y">internal</a>';
     expect(WebSearchService.parseWebResults(html), isEmpty);
   });
@@ -57,33 +141,34 @@ void main() {
     expect(text, isNot(contains('<b>')));
   });
 
-  test('fetchPage lee una página real (servidor local) y devuelve texto',
-      () async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    server.listen((request) async {
-      request.response.headers.contentType = ContentType.html;
-      request.response.write(_articleHtml);
-      await request.response.close();
-    });
-    try {
-      final page = await WebSearchService.fetchPage(
-        'http://127.0.0.1:${server.port}/analisis',
-      );
-      expect(page['title'], contains('Made in Abyss'));
-      expect(page['text'], contains('Mi menor'));
-      expect(page['text'], isNot(contains('tracking')));
-    } finally {
-      await server.close(force: true);
-    }
-  });
+  test(
+    'fetchPage lee una página real (servidor local) y devuelve texto',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType.html;
+        request.response.write(_articleHtml);
+        await request.response.close();
+      });
+      try {
+        final page = await WebSearchService.fetchPage(
+          'http://127.0.0.1:${server.port}/analisis',
+        );
+        expect(page['title'], contains('Made in Abyss'));
+        expect(page['text'], contains('Mi menor'));
+        expect(page['text'], isNot(contains('tracking')));
+      } finally {
+        await server.close(force: true);
+      }
+    },
+  );
 
   test('fetchPage rechaza urls que no son http(s)', () async {
     final page = await WebSearchService.fetchPage('file:///etc/passwd');
     expect(page['error'], contains('url no válida'));
   });
 
-  test('researchReference agrega búsquedas y lee las fuentes',
-      () async {
+  test('researchReference agrega búsquedas y lee las fuentes', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final base = 'http://127.0.0.1:${server.port}';
     server.listen((request) async {
@@ -110,8 +195,11 @@ void main() {
       final results = research['results'] as List;
       expect(results, isNotEmpty);
       final pages = research['pages'] as List;
-      expect(pages, isNotEmpty,
-          reason: 'debe LEER las fuentes, no quedarse en el snippet');
+      expect(
+        pages,
+        isNotEmpty,
+        reason: 'debe LEER las fuentes, no quedarse en el snippet',
+      );
       expect((pages.first as Map)['text'], contains('Mi menor'));
     } finally {
       WebSearchService.overrideEndpoint = null;

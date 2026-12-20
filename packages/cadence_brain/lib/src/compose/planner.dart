@@ -37,6 +37,7 @@ class CompositionOptions {
     this.energyOverride,
     this.melodyIdea,
     this.forceSections,
+    this.strictInstruments = false,
   });
 
   /// Deterministic seed; null derives one from the prompt.
@@ -81,6 +82,11 @@ class CompositionOptions {
   /// viene, sustituye a la forma por defecto del estilo.
   final List<SectionPlan>? forceSections;
 
+  /// La lista de [extraInstruments] es la instrumentación COMPLETA: no se
+  /// añaden roles del estilo ni se cambian timbres al azar (VSTs). Lo activa
+  /// el agente cuando el modelo traduce la instrumentación real del prompt.
+  final bool strictInstruments;
+
   /// Learned preferences that bias progression and groove choices.
   final PreferenceModel? preferences;
 
@@ -104,6 +110,7 @@ class CompositionOptions {
     double? energyOverride,
     MelodyIdea? melodyIdea,
     List<SectionPlan>? forceSections,
+    bool? strictInstruments,
   }) => CompositionOptions(
     seed: seed ?? this.seed,
     forceStyleId: forceStyleId ?? this.forceStyleId,
@@ -121,6 +128,7 @@ class CompositionOptions {
     energyOverride: energyOverride ?? this.energyOverride,
     melodyIdea: melodyIdea ?? this.melodyIdea,
     forceSections: forceSections ?? this.forceSections,
+    strictInstruments: strictInstruments ?? this.strictInstruments,
   );
 }
 
@@ -284,6 +292,11 @@ CompositionPlan planComposition(
   );
 
   // ---- sections --------------------------------------------------------
+  // Instrumentación investigada/pedida: manda sobre la plantilla del estilo.
+  final strictRoles =
+      (options.strictInstruments || intent.instrumentsOnly)
+          ? _strictRoles(project, intent, options)
+          : null;
   final sections = <PlannedSection>[];
   final harmonicBars = <HarmonicBar>[];
   var bar = 0;
@@ -293,7 +306,12 @@ CompositionPlan planComposition(
       0.05,
       1.0,
     );
-    final roles = _rolesForSection(style, intent, intensity);
+    final roles = _rolesForSection(
+      style,
+      intent,
+      intensity,
+      strict: strictRoles,
+    );
     // Si el prompt trae un motivo melódico, la melodía suena también en las
     // secciones donde el estilo no la pondría (menos intro/outro).
     if (options.melodyIdea != null &&
@@ -428,10 +446,12 @@ double _decideTempo(
   // 1. Petición EXPLÍCITA del usuario manda, incluso con material abierto
   // (antes el tempo del proyecto pisaba "haz una intro relajante").
   if (intent.tempoHint != null) {
-    return intent.tempoHint!.clamp(style.tempo.min, style.tempo.max);
+    // El tempo pedido manda aunque salga del rango típico del estilo: un
+    // trap a 74 BPM es legítimo (half-time), no un error a corregir.
+    return intent.tempoHint!.clamp(20.0, 300.0);
   }
   if (options.forceTempo != null) {
-    return options.forceTempo!.clamp(style.tempo.min, style.tempo.max);
+    return options.forceTempo!.clamp(20.0, 300.0);
   }
   // 2. Energía traducida por el LLM desde la referencia del usuario.
   if (options.energyOverride != null) {
@@ -609,16 +629,71 @@ ProgressionChoice? _pickSecondaryProgression(
   return null;
 }
 
+/// Roles que la instrumentación pedida/investigada permite. Vacío → el
+/// estilo decide (no se restringe nada).
+List<InstrumentRole> _strictRoles(
+  ProjectState project,
+  Intent intent,
+  CompositionOptions options,
+) {
+  final roles = <InstrumentRole>[];
+  void add(InstrumentRole? role) {
+    if (role == null || role == InstrumentRole.other) return;
+    if (intent.excludedRoles.contains(role)) return;
+    if (!roles.contains(role)) roles.add(role);
+  }
+
+  // Roles nombrados en el texto («piano de arpegios» → arp, «bajo» → bass).
+  for (final role in intent.requestedRoles) {
+    add(role);
+  }
+  // Roles de los instrumentos concretos (piano, cellos, Padshop…).
+  for (final name in intent.requestedInstruments) {
+    add(resolveRequestedInstrument(project.catalog, name)?.profile.role);
+  }
+  // El motivo investigado siempre necesita su línea melódica.
+  if (options.melodyIdea?.isValid ?? false) add(InstrumentRole.melody);
+  return roles;
+}
+
 List<InstrumentRole> _rolesForSection(
   StyleDef style,
   Intent intent,
-  double intensity,
-) {
+  double intensity, {
+  List<InstrumentRole>? strict,
+}) {
   // "Una sola pista / piano solo": exactamente una pista protagonista.
   if (intent.soloMode) {
     return intent.excludedRoles.contains(InstrumentRole.melody)
         ? const []
         : const [InstrumentRole.melody];
+  }
+  // Instrumentación cerrada: solo lo pedido, respetando la dinámica de la
+  // sección cuando el estilo conoce ese rol (intro sin batería, etc.).
+  if (strict != null && strict.isNotEmpty) {
+    final roles = <InstrumentRole>[];
+    for (final range in style.rolePlan) {
+      if (!strict.contains(range.role)) continue;
+      if (intensity < range.minIntensity || intensity > range.maxIntensity) {
+        continue;
+      }
+      if (intent.excludedRoles.contains(range.role)) continue;
+      if (!roles.contains(range.role)) roles.add(range.role);
+    }
+    for (final role in strict) {
+      if (roles.contains(role)) continue;
+      if (intent.excludedRoles.contains(role)) continue;
+      // Si el estilo ya lo gobierna por intensidad, no se fuerza aquí.
+      if (style.rolePlan.any((r) => r.role == role)) continue;
+      roles.add(role);
+    }
+    if (roles.isNotEmpty) return roles;
+    return strict
+        .where(
+          (r) => r != InstrumentRole.drums && r != InstrumentRole.percussion,
+        )
+        .take(2)
+        .toList();
   }
   final roles = <InstrumentRole>[];
   for (final range in style.rolePlan) {
@@ -661,12 +736,68 @@ Map<InstrumentRole, ResolvedInstrument> _castInstruments(
   }
   // Explicit instrument requests override the style default for their role
   // ("con piano y flauta" must land on real sounds, not be ignored).
-  for (final name in intent.requestedInstruments) {
+  final strictRequests = options.strictInstruments || intent.instrumentsOnly;
+  // Con instrumentación investigada, la lista del LLM es la fuente: los
+  // «piano» genéricos del texto no deben diluir 3 pianos concretos en uno.
+  final requestNames =
+      strictRequests && options.extraInstruments.isNotEmpty
+          ? options.extraInstruments
+          : intent.requestedInstruments;
+  final resolvedRequests = <ResolvedInstrument>[];
+  for (final name in requestNames) {
     final resolved = resolveRequestedInstrument(project.catalog, name);
     if (resolved == null) continue;
     final role = resolved.profile.role;
+    // «sin flauta» también aparece como palabra de instrumento en el texto:
+    // un rol excluido nunca entra al casting ni al reparto de timbres.
+    if (intent.excludedRoles.contains(role)) continue;
+    resolvedRequests.add(resolved);
     if (role == InstrumentRole.other || role == InstrumentRole.drums) continue;
     casting[role] = resolved;
+  }
+  if (strictRequests) {
+    final pool =
+        resolvedRequests
+            .where(
+              (r) =>
+                  r.profile.role != InstrumentRole.drums &&
+                  r.profile.role != InstrumentRole.percussion,
+            )
+            .toList();
+    if (pool.isNotEmpty) {
+      // La instrumentación pedida es la ÚNICA fuente de timbres tonales:
+      // 3 pianos → melodía/acordes/arpegio/bajo con pianos, nunca cellos
+      // ni flautas del estilo (el caso de la captura).
+      const tonalOrder = [
+        InstrumentRole.melody,
+        InstrumentRole.chords,
+        InstrumentRole.arp,
+        InstrumentRole.pad,
+        InstrumentRole.bass,
+        InstrumentRole.texture,
+        InstrumentRole.strings,
+        InstrumentRole.brass,
+        InstrumentRole.woodwinds,
+        InstrumentRole.fx,
+      ];
+      final present = <InstrumentRole>{};
+      for (final section in sections) {
+        present.addAll(
+          section.roles.where(
+            (r) => r != InstrumentRole.drums && r != InstrumentRole.percussion,
+          ),
+        );
+      }
+      final ordered = [
+        for (final role in tonalOrder)
+          if (present.contains(role)) role,
+        for (final role in present)
+          if (!tonalOrder.contains(role)) role,
+      ];
+      for (var i = 0; i < ordered.length; i++) {
+        casting[ordered[i]] = pool[i % pool.length];
+      }
+    }
   }
   // Modo solo: el instrumento pedido (p. ej. piano) es la única pista y
   // canta la melodía.
@@ -709,7 +840,12 @@ Map<InstrumentRole, ResolvedInstrument> _castInstruments(
           ResolvedInstrument(token: v.token, profile: profile, label: v.name),
         );
   }
+  // Con instrumentación cerrada (o instrumentos pedidos) NO se cambia el
+  // timbre al azar: el usuario (o la referencia investigada) manda.
+  final allowExternalSwap =
+      !strictRequests && intent.requestedInstruments.isEmpty;
   for (final role in casting.keys.toList()) {
+    if (!allowExternalSwap) break;
     if (role == InstrumentRole.drums) continue;
     final candidates = externalByRole[role];
     if (candidates == null || candidates.isEmpty) continue;
@@ -781,6 +917,11 @@ CompositionPlan planContinuation(
   );
   final progression = progressionChoice.chords;
 
+  // Instrumentación investigada/pedida: manda sobre la plantilla del estilo.
+  final strictRoles =
+      (options.strictInstruments || intent.instrumentsOnly)
+          ? _strictRoles(project, intent, options)
+          : null;
   final sections = <PlannedSection>[];
   final harmonicBars = <HarmonicBar>[];
   var bar = startBar;
@@ -790,7 +931,12 @@ CompositionPlan planContinuation(
       0.05,
       1.0,
     );
-    final roles = _rolesForSection(style, intent, intensity);
+    final roles = _rolesForSection(
+      style,
+      intent,
+      intensity,
+      strict: strictRoles,
+    );
     final chords = <Chord>[];
     for (var b = 0; b < section.bars; b++) {
       final chord = progression[(b + si * 2) % progression.length];
@@ -896,11 +1042,16 @@ CompositionPlan planComplement(
           ? (project.lastMaterialBeat / 4).ceil().clamp(4, 64)
           : 8;
   final intensity = 0.8;
+  final strictRoles =
+      (options.strictInstruments || intent.instrumentsOnly)
+          ? _strictRoles(project, intent, options)
+          : null;
   final roles =
       _rolesForSection(
         style,
         intent,
         intensity,
+        strict: strictRoles,
       ).where((r) => !presentRoles.contains(r)).toList();
   if (roles.isEmpty) roles.addAll([InstrumentRole.pad, InstrumentRole.texture]);
 

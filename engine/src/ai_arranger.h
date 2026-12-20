@@ -48,6 +48,9 @@ struct ArrangementPlan
 {
     juce::String title;
     juce::String summary;
+    // Tempo con el que se compuso el plan (0 = no lo declara). Al aplicar,
+    // el proyecto adopta este BPM en la misma entrada de undo.
+    double tempoBpm = 0.0;
     std::vector<PlanTrack> tracks;
     std::vector<juce::int64> clearTracks; // erase these tracks' MIDI clips
     int totalNotes = 0;

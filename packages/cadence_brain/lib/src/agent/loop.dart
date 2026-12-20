@@ -117,7 +117,13 @@ class AgentLoop {
     this.onDebugEvent,
     HttpClient? client,
   }) : _client = client ?? HttpClient(),
-       _ownsClient = client == null;
+       _ownsClient = client == null {
+    // Un socket keep-alive que pasa mucho tiempo sin uso (p. ej. mientras un
+    // VST externo carga ~90s) llega muerto: el proveedor lo cierra y el
+    // siguiente request falla con «Connection closed before full header»
+    // (caso real 15/12/2026). Tras una pausa larga, conexión nueva.
+    _client.idleTimeout = const Duration(seconds: 15);
+  }
 
   final AgentConfig config;
   final List<AgentTool> tools;
@@ -276,43 +282,15 @@ class AgentLoop {
   String _clip(String text, int max) =>
       text.length > max ? '${text.substring(0, max)}…' : text;
 
-  Future<Map<String, dynamic>> _chatCompletion(
-    List<AgentMessage> messages,
-  ) async {
-    final uri = Uri.parse(
-      '${config.baseUrl.replaceAll(RegExp(r'/$'), '')}/chat/completions',
-    );
-    final request = await _client.postUrl(uri);
-    request.headers.set('Content-Type', 'application/json');
-    if (config.apiKey.isNotEmpty) {
-      request.headers.set('Authorization', 'Bearer ${config.apiKey}');
-    }
-    final body = jsonEncode({
+  Future<Map<String, dynamic>> _chatCompletion(List<AgentMessage> messages) {
+    return postChatWithRetry(_client, config, {
       'model': config.model,
       'messages': messages.map((m) => m.toJson()).toList(),
       'tools': toolsForRequest,
       'tool_choice': 'auto',
       'temperature': config.temperature,
       if (config.maxTokens > 0) 'max_tokens': config.maxTokens,
-    });
-    request.add(utf8.encode(body));
-
-    final response = await request.close().timeout(
-      Duration(seconds: config.timeoutSeconds),
-      onTimeout:
-          () =>
-              throw AgentException(
-                'el endpoint no respondió en ${config.timeoutSeconds}s',
-              ),
-    );
-    final text = await response.transform(utf8.decoder).join();
-    if (response.statusCode != 200) {
-      throw AgentException(
-        'HTTP ${response.statusCode}: '
-        '${text.length > 300 ? text.substring(0, 300) : text}',
-      );
-    }
-    return jsonDecode(text) as Map<String, dynamic>;
+    }, onDebugEvent: onDebugEvent);
   }
 
   Future<void> close() async {
@@ -330,38 +308,14 @@ Future<String> completeText({
 }) async {
   final owns = client == null;
   final http = client ?? HttpClient();
+  http.idleTimeout = const Duration(seconds: 15);
   try {
-    final uri = Uri.parse(
-      '${config.baseUrl.replaceAll(RegExp(r'/$'), '')}/chat/completions',
-    );
-    final request = await http.postUrl(uri);
-    request.headers.set('Content-Type', 'application/json');
-    if (config.apiKey.isNotEmpty) {
-      request.headers.set('Authorization', 'Bearer ${config.apiKey}');
-    }
-    final body = jsonEncode({
+    final decoded = await postChatWithRetry(http, config, {
       'model': config.model,
       'messages': messages.map((m) => m.toJson()).toList(),
       'temperature': config.temperature,
       if (config.maxTokens > 0) 'max_tokens': config.maxTokens,
     });
-    request.add(utf8.encode(body));
-    final response = await request.close().timeout(
-      Duration(seconds: config.timeoutSeconds),
-      onTimeout:
-          () =>
-              throw AgentException(
-                'el endpoint no respondió en ${config.timeoutSeconds}s',
-              ),
-    );
-    final text = await response.transform(utf8.decoder).join();
-    if (response.statusCode != 200) {
-      throw AgentException(
-        'HTTP ${response.statusCode}: '
-        '${text.length > 300 ? text.substring(0, 300) : text}',
-      );
-    }
-    final decoded = jsonDecode(text) as Map<String, dynamic>;
     final choices = decoded['choices'] as List?;
     if (choices == null || choices.isEmpty) {
       throw AgentException('la respuesta no contiene choices');
@@ -371,6 +325,71 @@ Future<String> completeText({
   } finally {
     if (owns) http.close(force: true);
   }
+}
+
+/// POST a /chat/completions con reintentos ante fallos de red TRANSITORIOS.
+///
+/// El caso real (15/12/2026): mientras un VST externo cargaba (~96s), la
+/// conexión keep-alive con el proveedor expiró; el siguiente request
+/// reutilizó el socket muerto y el turno entero murió después de haber
+/// investigado, compuesto y aplicado el arreglo. Ahora se reintenta con
+/// conexión nueva (tras 2s y 6s) antes de rendirse.
+Future<Map<String, dynamic>> postChatWithRetry(
+  HttpClient client,
+  AgentConfig config,
+  Map<String, dynamic> payload, {
+  void Function(Map<String, dynamic> event)? onDebugEvent,
+}) async {
+  final uri = Uri.parse(
+    '${config.baseUrl.replaceAll(RegExp(r'/$'), '')}/chat/completions',
+  );
+  for (var attempt = 1; ; attempt++) {
+    try {
+      final request = await client.postUrl(uri);
+      request.headers.set('Content-Type', 'application/json');
+      if (config.apiKey.isNotEmpty) {
+        request.headers.set('Authorization', 'Bearer ${config.apiKey}');
+      }
+      request.add(utf8.encode(jsonEncode(payload)));
+      final response = await request.close().timeout(
+        Duration(seconds: config.timeoutSeconds),
+        onTimeout:
+            () =>
+                throw AgentException(
+                  'el endpoint no respondió en ${config.timeoutSeconds}s',
+                ),
+      );
+      final text = await response.transform(utf8.decoder).join();
+      if (response.statusCode != 200) {
+        throw AgentException(
+          'HTTP ${response.statusCode}: '
+          '${text.length > 300 ? text.substring(0, 300) : text}',
+        );
+      }
+      return jsonDecode(text) as Map<String, dynamic>;
+    } catch (error) {
+      if (attempt >= 3 || !_isRetryableNetworkError(error)) rethrow;
+      final wait = attempt == 1 ? 2 : 6;
+      onDebugEvent?.call({
+        'type': 'llm_retry',
+        'attempt': attempt + 1,
+        'wait_seconds': wait,
+        'error': error.toString(),
+      });
+      await Future<void>.delayed(Duration(seconds: wait));
+    }
+  }
+}
+
+/// ¿Merece la pena reintentar? Solo fallos TRANSITORIOS de red o del
+/// proveedor. Un timeout largo NO se reintenta: podría duplicar una espera
+/// de minutos cuando el usuario ya lleva demasiado esperando.
+bool _isRetryableNetworkError(Object error) {
+  if (error is SocketException || error is HttpException) return true;
+  if (error is AgentException) {
+    return RegExp(r'^HTTP (429|500|502|503|504|529):').hasMatch(error.message);
+  }
+  return false;
 }
 
 extension _FirstOrNull<T> on List<T> {
@@ -439,16 +458,23 @@ Si el usuario menciona un artista, obra, BSO, proyecto o subgénero:
    "<obra> chords site:hooktheory.com", "<obra> partitura análisis";
    y web_fetch para leer la fuente más relevante (Wikipedia, IMSLP,
    MuseScore, análisis). No te quedes con el snippet: lee.
+   IMPORTANTE sobre fuentes: MuseScore NO es legible (JS tras Cloudflare,
+   solo da el título) y Hooktheory da la línea de acordes en TEXTO. Para
+   las NOTAS exactas (melodía, motivo, acordes por compás) usa find_midi
+   ("<obra> midi") y read_midi sobre el candidato elegido.
 4. Extrae HECHOS concretos: tonalidad/modo, tempo, compás, forma (secciones
    y nº de compases), instrumentación real, progresión (grados) y el motivo
    melódico principal (contorno, saltos, ritmo, registro).
+   Si read_midi devolvió `motivo`/`ritmo`/`acordes_por_compas`, usa esos
+   valores VERBATIM en compose (son la transcripción real de la obra).
 5. Pásalos a compose: modo, bpm, estructura [{tipo, compases}], instrumentos,
    chords (si conoces la progresión) y melody. Si no encuentras el motivo
    exacto, diseña uno ORIGINAL en el estilo del autor (no copies la obra).
 
 MELODÍA (el prompt la compone, no solo la condiciona):
 `melody.motivo` son GRADOS de escala relativos a la tónica (0=tónica, 1=2ª,
-2=3ª, 4=5ª, 7=octava; negativos hacia abajo), 4–16 valores. `ritmo` es la
+2=3ª, 4=5ª, 7=octava; negativos hacia abajo), 4–16 valores. read_midi los
+genera por ti desde un MIDI real: úsalos tal cual. `ritmo` es la
 duración en tiempos de cada nota (opcional). `registro`: grave|medio|agudo.
 `caracter`: descripción breve. El motor convierte ese ADN en una melodía real
 y la desarrolla (pregunta/respuesta, secuencias, inversión, aumentación)

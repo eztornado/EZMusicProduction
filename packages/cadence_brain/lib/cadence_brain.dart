@@ -9,6 +9,7 @@ library;
 export 'src/knowledge/effects.dart';
 export 'src/knowledge/builtin_fx_docs.dart';
 export 'src/knowledge/instruments.dart';
+export 'src/knowledge/midi_summary.dart';
 export 'src/knowledge/program_manual.dart';
 export 'src/knowledge/styles.dart';
 export 'src/knowledge/theory.dart';

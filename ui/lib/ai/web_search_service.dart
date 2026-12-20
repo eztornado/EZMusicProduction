@@ -8,12 +8,18 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
+
+import 'package:cadence_brain/cadence_brain.dart' show summarizeMidi;
 
 class WebSearchService {
   WebSearchService._();
 
   /// Tests: apunta a un servidor local mock en vez de DuckDuckGo.
   static String? overrideEndpoint;
+
+  /// Tests: base de BitMIDI sustituible por un servidor local mock.
+  static String? midiSearchEndpoint;
 
   static const _endpoint = 'https://lite.duckduckgo.com/lite/';
   static const int _maxResults = 5;
@@ -34,14 +40,13 @@ class WebSearchService {
     final owns = client == null;
     final http = client ?? HttpClient();
     try {
-      final uri = Uri.parse(
-          '$endpoint?q=${Uri.encodeQueryComponent(q)}');
+      final uri = Uri.parse('$endpoint?q=${Uri.encodeQueryComponent(q)}');
       final request = await http.getUrl(uri);
       request.headers.set('User-Agent', _userAgent);
       final response = await request.close().timeout(
-            const Duration(seconds: 15),
-            onTimeout: () => throw Exception('búsqueda sin respuesta (15s)'),
-          );
+        const Duration(seconds: 15),
+        onTimeout: () => throw Exception('búsqueda sin respuesta (15s)'),
+      );
       final body = await response.transform(utf8.decoder).join();
       if (response.statusCode != 200) {
         return {
@@ -50,9 +55,8 @@ class WebSearchService {
           'nota': 'búsqueda no disponible (HTTP ${response.statusCode})',
         };
       }
-      final html = body.length > _maxChars
-          ? body.substring(0, _maxChars)
-          : body;
+      final html =
+          body.length > _maxChars ? body.substring(0, _maxChars) : body;
       return {'query': q, 'results': parseWebResults(html)};
     } catch (error) {
       return {
@@ -82,17 +86,15 @@ class WebSearchService {
       request.headers.set('User-Agent', _userAgent);
       request.headers.set('Accept', 'text/html,text/plain,*/*');
       final response = await request.close().timeout(
-            const Duration(seconds: 20),
-            onTimeout: () => throw Exception('página sin respuesta (20s)'),
-          );
-      final body = await response
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .join();
+        const Duration(seconds: 20),
+        onTimeout: () => throw Exception('página sin respuesta (20s)'),
+      );
+      final body =
+          await response
+              .transform(const Utf8Decoder(allowMalformed: true))
+              .join();
       if (response.statusCode != 200) {
-        return {
-          'url': target,
-          'error': 'HTTP ${response.statusCode}',
-        };
+        return {'url': target, 'error': 'HTTP ${response.statusCode}'};
       }
       final titleMatch = RegExp(
         r'<title[^>]*>([^<]*)</title>',
@@ -202,6 +204,147 @@ class WebSearchService {
 
   /// HTML → texto legible: quita scripts/estilos/etiquetas y normaliza.
   /// Función pura (testeable sin red).
+  /// Busca archivos MIDI de una referencia: BitMIDI dedicado + resultados
+  /// generales con .mid (DuckDuckGo). Devuelve candidatos {titulo, url,
+  /// directa}.
+  static Future<List<Map<String, dynamic>>> searchMidi(
+    String query, {
+    HttpClient? client,
+  }) async {
+    final q = query.trim();
+    final candidates = <Map<String, dynamic>>[];
+    final seen = <String>{};
+    void add(String title, String url, {bool direct = false}) {
+      if (url.isEmpty || !seen.add(url)) return;
+      candidates.add({'titulo': title.trim(), 'url': url, 'directa': direct});
+    }
+
+    final owns = client == null;
+    final http = client ?? HttpClient();
+    try {
+      // 1) BitMIDI (catálogo dedicado de .mid libres).
+      final bitBase = midiSearchEndpoint ?? 'https://bitmidi.com';
+      final bitHtml = await _get(
+        http,
+        '$bitBase/search?q=${Uri.encodeQueryComponent(q)}',
+        accept: 'text/html,*/*',
+      );
+      if (bitHtml != null) {
+        final titles =
+            RegExp(r'<h2[^>]*>([^<]*)</h2>').allMatches(bitHtml).toList();
+        final slugs =
+            RegExp(
+              r'href="(/[a-z0-9-]+-mid)"',
+              caseSensitive: false,
+            ).allMatches(bitHtml).toList();
+        for (var i = 0; i < slugs.length; i++) {
+          final slug = slugs[i].group(1)!;
+          final title =
+              i < titles.length
+                  ? _htmlUnescape(titles[i].group(1) ?? '')
+                  : slug;
+          add(title, '$bitBase$slug');
+        }
+      }
+      // 2) Búsqueda general: enlaces .mid directos o páginas de descarga.
+      final results = await search('$q midi download');
+      for (final r in results['results'] as List? ?? const []) {
+        final url = (r['url'] ?? '').toString();
+        final title = (r['title'] ?? '').toString();
+        if (url.toLowerCase().contains('.mid')) {
+          add(title, url, direct: true);
+        }
+      }
+    } catch (_) {
+      // Sin red o sin resultados: devuelve lo que haya.
+    } finally {
+      if (owns) http.close();
+    }
+    return candidates.take(8).toList();
+  }
+
+  /// Descarga y analiza un .mid (o una página de detalle que lo enlaza).
+  static Future<Map<String, dynamic>> fetchMidiSummary(
+    String url, {
+    HttpClient? client,
+  }) async {
+    var target = url.trim();
+    if (!target.startsWith('http')) {
+      return {'error': 'url no válida'};
+    }
+    final owns = client == null;
+    final http = client ?? HttpClient();
+    try {
+      // Página de detalle (p. ej. BitMIDI /slug-mid): extrae el enlace real.
+      if (!RegExp(r'\.mid($|\?)', caseSensitive: false).hasMatch(target)) {
+        final html = await _get(http, target, accept: 'text/html,*/*');
+        if (html == null) return {'error': 'no pude leer la página'};
+        final link = RegExp(
+          r'href="([^"]+\.mid)"',
+          caseSensitive: false,
+        ).firstMatch(html)?.group(1);
+        if (link == null) {
+          return {'error': 'la página no enlaza ningún .mid'};
+        }
+        target =
+            link.startsWith('http')
+                ? link
+                : Uri.parse(target).resolve(link).toString();
+      }
+      final request = await http.getUrl(Uri.parse(target));
+      request.headers.set('User-Agent', _userAgent);
+      request.headers.set('Accept', 'audio/midi,audio/*,*/*');
+      final response = await request.close().timeout(
+        const Duration(seconds: 30),
+        onTimeout: () => throw Exception('descarga sin respuesta (30s)'),
+      );
+      if (response.statusCode != 200) {
+        return {'error': 'HTTP ${response.statusCode} al bajar el .mid'};
+      }
+      final builder = BytesBuilder();
+      await for (final chunk in response) {
+        builder.add(chunk);
+        if (builder.length > 3 * 1024 * 1024) {
+          return {'error': 'el .mid supera 3 MB'};
+        }
+      }
+      final bytes = builder.takeBytes();
+      if (bytes.length < 14 || bytes[0] != 0x4D || bytes[1] != 0x54) {
+        return {'error': 'la url no devolvió un MIDI (¿HTML/Cloudflare?)'};
+      }
+      final summary = summarizeMidi(bytes);
+      final json = summary.toJson();
+      json['url'] = target;
+      return json;
+    } catch (error) {
+      return {'error': '$error'};
+    } finally {
+      if (owns) http.close();
+    }
+  }
+
+  static Future<String?> _get(
+    HttpClient http,
+    String url, {
+    String accept = '*/*',
+  }) async {
+    try {
+      final request = await http.getUrl(Uri.parse(url));
+      request.headers.set('User-Agent', _userAgent);
+      request.headers.set('Accept', accept);
+      final response = await request.close().timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => throw Exception('sin respuesta'),
+      );
+      if (response.statusCode != 200) return null;
+      return await response
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join();
+    } catch (_) {
+      return null;
+    }
+  }
+
   static String htmlToText(String html) {
     var text = html
         .replaceAll(
@@ -219,10 +362,11 @@ class WebSearchService {
           '\n',
         )
         .replaceAll(RegExp(r'<[^>]+>'), ' ');
-    text = _htmlUnescape(text)
-        .replaceAll(RegExp(r'[ \t]+'), ' ')
-        .replaceAll(RegExp(r'\n\s*\n+'), '\n')
-        .trim();
+    text =
+        _htmlUnescape(text)
+            .replaceAll(RegExp(r'[ \t]+'), ' ')
+            .replaceAll(RegExp(r'\n\s*\n+'), '\n')
+            .trim();
     return text;
   }
 
@@ -239,10 +383,11 @@ class WebSearchService {
       caseSensitive: false,
       dotAll: true,
     );
-    final snippets = snippetRegExp
-        .allMatches(html)
-        .map((m) => _stripTags(m.group(1) ?? ''))
-        .toList();
+    final snippets =
+        snippetRegExp
+            .allMatches(html)
+            .map((m) => _stripTags(m.group(1) ?? ''))
+            .toList();
 
     var snippetIndex = 0;
     for (final match in linkRegExp.allMatches(html)) {
@@ -260,8 +405,7 @@ class WebSearchService {
         results.add({
           'title': title,
           'url': url,
-          if (snippetIndex < snippets.length)
-            'snippet': snippets[snippetIndex],
+          if (snippetIndex < snippets.length) 'snippet': snippets[snippetIndex],
         });
       }
       snippetIndex++;
@@ -272,9 +416,7 @@ class WebSearchService {
 
   static String _stripTags(String html) {
     final noTags = html.replaceAll(RegExp(r'<[^>]+>'), ' ');
-    return _htmlUnescape(noTags)
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+    return _htmlUnescape(noTags).replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   static String _htmlUnescape(String text) => text

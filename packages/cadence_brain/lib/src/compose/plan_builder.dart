@@ -86,6 +86,7 @@ ArrangementPlan buildArrangementPlan(CompositionPlan composition, int seed) {
   final out = ArrangementPlan(
     title: _title(composition),
     summary: _summary(composition),
+    tempoBpm: composition.tempoBpm,
   );
 
   final roles = <InstrumentRole>{};

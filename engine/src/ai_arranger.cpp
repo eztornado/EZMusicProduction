@@ -190,6 +190,9 @@ bool parseArrangementPlan(const juce::String& json, ArrangementPlan& out,
     out.title = textValue(firstProperty(root, { "title", "name" }));
     out.summary = textValue(firstProperty(root, { "summary", "description",
                                                   "notes" }));
+    const auto tempoValue = firstProperty(root, { "tempo_bpm", "tempo" });
+    if (tempoValue.isDouble() || tempoValue.isInt() || tempoValue.isInt64())
+        out.tempoBpm = (double) tempoValue;
 
     const auto tracksValue = property(root, "tracks");
     const auto* tracks = tracksValue.getArray();

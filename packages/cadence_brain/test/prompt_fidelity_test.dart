@@ -34,6 +34,52 @@ List<AgentTool> _tools({
   );
 }
 
+const _pianoCasePrompt =
+    'hazme un arreglo a piano o varios pianos inspirado en Theme of Reg de '
+    'Kevin Penkin — SOLO PIANOS (piano acústico para la melodía, piano de '
+    'arpegios y piano grave de bajo); sin cuerdas, sin flauta, sin batería, '
+    'sin otros instrumentos';
+
+/// Catálogo con el orden real del engine: EZSynth incluye «Keys · Toy Piano»
+/// antes que el GM «Acoustic Grand Piano» (el caso que resolvía mal).
+InstrumentCatalog _realCatalog() => InstrumentCatalog(
+  ezsynthPresets: const ['Keys · Toy Piano', 'Keys · Electric', 'Pad · Warm'],
+  gmPrograms: [
+    for (var i = 0; i < 128; i++)
+      switch (i) {
+        0 => 'Acoustic Grand Piano',
+        1 => 'Bright Acoustic Piano',
+        2 => 'Electric Grand Piano',
+        8 => 'Toy Piano',
+        _ => 'Program $i',
+      },
+  ],
+  ezorqPrograms: const ['Cellos_Longs', 'Basses_Longs', 'Flute_Longs'],
+  ezdrumsKits: const ['Studio'],
+  vstInstruments: const [
+    VstInstrument(
+      token: 'vst:padshop',
+      name: 'Padshop',
+      manufacturer: 'Steinberg',
+      format: 'VST3',
+    ),
+    VstInstrument(
+      token: 'vst:crystal',
+      name: 'Crystal',
+      manufacturer: 'Green Oak',
+      format: 'VST3',
+    ),
+  ],
+);
+
+ProjectState _projectWithCatalog() => ProjectState(
+  projectName: 'test',
+  tempoBpm: 120,
+  timeSignature: const TimeSignature(4, 4),
+  tracks: const [],
+  catalog: _realCatalog(),
+);
+
 void main() {
   group('compose tool → motor', () {
     test('reenvía todos los campos del prompt (mood, modo, instrumentos, '
@@ -109,6 +155,101 @@ void main() {
       expect(without.map((t) => t.name), isNot(contains('research_reference')));
       expect(without.map((t) => t.name), isNot(contains('web_fetch')));
     });
+  });
+
+  group('instrumentación pedida (captura: solo pianos)', () {
+    const brain = MusicBrain();
+
+    test('los tokens gm:N resuelven al programa EXACTO, no al Toy Piano', () {
+      final catalog = _realCatalog();
+      final gm0 = resolveRequestedInstrument(
+        catalog,
+        'gm:0 Acoustic Grand Piano',
+      );
+      expect(gm0!.token, 'gm:0');
+      expect(gm0.label, 'Acoustic Grand Piano');
+      // «piano» genérico debe ser un piano de verdad, no el preset de juguete.
+      final p = resolveRequestedInstrument(catalog, 'piano');
+      expect(p!.token, 'gm:0');
+      expect(p.label, 'Acoustic Grand Piano');
+      // Un VST instalado por nombre se resuelve a su token real.
+      final vst = resolveRequestedInstrument(catalog, 'Padshop');
+      expect(vst!.token, 'vst:padshop');
+    });
+
+    test('las exclusiones se detectan aunque haya comas', () {
+      final intent = interpretIntent(
+        'SOLO PIANOS: sin cuerdas, sin flauta, sin batería, '
+        'sin otros instrumentos',
+      );
+      expect(
+        intent.excludedRoles,
+        containsAll([
+          InstrumentRole.strings,
+          InstrumentRole.woodwinds,
+          InstrumentRole.drums,
+        ]),
+      );
+      expect(intent.instrumentsOnly, isTrue);
+    });
+
+    test(
+      'solo pianos: únicamente pianos, sin drums/cuerdas/flauta ni VSTs',
+      () {
+        final result = brain.compose(
+          _pianoCasePrompt,
+          _projectWithCatalog(),
+          options: const CompositionOptions(
+            seed: 11,
+            forceStyleId: 'cinematic',
+            forceTempo: 74,
+            strictInstruments: true,
+            extraInstruments: [
+              'gm:0 Acoustic Grand Piano',
+              'gm:1 Bright Acoustic Piano',
+              'gm:2 Electric Grand Piano',
+            ],
+            melodyIdea: MelodyIdea(
+              degrees: [4, 7, 7, 6, 5, 4, 4, 2, 0],
+              register: 'medio',
+            ),
+          ),
+        );
+        final roles = result.plan.tracks.map((t) => t.role).toSet();
+        expect(roles, contains('melody'));
+        expect(roles, isNot(contains('drums')));
+        expect(roles, isNot(contains('strings')));
+        expect(roles, isNot(contains('woodwinds')));
+        expect(result.plan.tracks, isNotEmpty);
+        for (final track in result.plan.tracks) {
+          expect(
+            '${track.instrument} ${track.instrumentName}'.toLowerCase(),
+            contains('piano'),
+            reason:
+                'pista ${track.role} con timbre no pedido: '
+                '${track.instrument} ${track.instrumentName}',
+          );
+        }
+      },
+    );
+  });
+
+  test('el tempo pedido manda aunque el estilo prefiera otro rango', () {
+    const brain = MusicBrain();
+    // Trap declara 130-160 BPM; el usuario pidió 74 (half-time).
+    final result = brain.compose(
+      'trap lento y pesado',
+      ProjectState.empty(),
+      options: const CompositionOptions(
+        seed: 3,
+        forceStyleId: 'trap',
+        forceTempo: 74,
+      ),
+    );
+    expect(result.composition.tempoBpm, 74);
+    // El plan viaja con el tempo para que apply_plan lo adopte.
+    expect(result.plan.tempoBpm, 74);
+    expect(result.plan.toJsonString(), contains('"tempo_bpm":74'));
   });
 
   group('«una sola pista»', () {
