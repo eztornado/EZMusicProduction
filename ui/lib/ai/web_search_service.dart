@@ -54,6 +54,11 @@ class WebSearchService {
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
       'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
 
+  /// Direcciones ya validadas por hop para cada HttpClient. La fábrica de
+  /// conexión las consume directamente, sin volver a resolver DNS.
+  static final Expando<Map<String, List<InternetAddress>>> _validatedHosts =
+      Expando<Map<String, List<InternetAddress>>>('validatedHosts');
+
   static bool _isPrivateV4(List<int> b) {
     final b0 = b[0], b1 = b[1], b2 = b[2];
     return b0 == 0 ||
@@ -129,21 +134,36 @@ class WebSearchService {
     return addresses;
   }
 
-  static Future<bool> _isAllowedTarget(String value) async {
-    final uri = Uri.tryParse(value);
-    if (uri == null) return false;
-    return (await _resolveAllowedTargetUri(uri)).isNotEmpty;
+  static Map<String, List<InternetAddress>> _validatedFor(HttpClient http) =>
+      _validatedHosts[http] ??= <String, List<InternetAddress>>{};
+
+  static String _targetKey(Uri uri) {
+    var host = uri.host.toLowerCase();
+    if (host.startsWith('[') && host.endsWith(']')) {
+      host = host.substring(1, host.length - 1);
+    }
+    final port =
+        uri.port == 0
+            ? (uri.scheme == 'https'
+                ? HttpClient.defaultHttpsPort
+                : HttpClient.defaultHttpPort)
+            : uri.port;
+    return '${uri.scheme}://$host:$port';
   }
 
   /// Fuerza conexiones directas al IP validado (sin proxy ni segunda
   /// resolución DNS que permita DNS rebinding).
   static void _configureHttp(HttpClient http) {
+    final validated = _validatedFor(http);
     http.findProxy = (_) => 'DIRECT';
-    http.connectionFactory = _pinnedConnection;
+    http.connectionFactory =
+        (uri, proxyHost, proxyPort) =>
+            _pinnedConnection(validated, uri, proxyHost, proxyPort);
     http.connectionTimeout = const Duration(seconds: 15);
   }
 
   static Future<ConnectionTask<Socket>> _pinnedConnection(
+    Map<String, List<InternetAddress>> validated,
     Uri uri,
     String? proxyHost,
     int? proxyPort,
@@ -151,8 +171,10 @@ class WebSearchService {
     if (proxyHost != null || proxyPort != null) {
       throw SocketException('proxy no permitido');
     }
-    final addresses = await _resolveAllowedTargetUri(uri);
-    if (addresses.isEmpty) throw const _UrlNotAllowedException();
+    final addresses = validated[_targetKey(uri)];
+    if (addresses == null || addresses.isEmpty) {
+      throw const _UrlNotAllowedException();
+    }
     final port =
         uri.port == 0
             ? (uri.scheme == 'https'
@@ -169,6 +191,9 @@ class WebSearchService {
           timeout: const Duration(seconds: 15),
         );
         if (uri.scheme == 'https') {
+          // Con connectionFactory, dart:io NO envuelve el socket en TLS:
+          // debemos devolver el SecureSocket ya cifrado (SNI y verificación
+          // de certificado contra el host original).
           final socket = raw;
           final secure = await SecureSocket.secure(
             socket,
@@ -218,14 +243,17 @@ class WebSearchService {
     Duration timeout = const Duration(seconds: 20),
     int maxRedirects = 8,
   }) async {
+    final validated = _validatedFor(http);
     _configureHttp(http);
     var current = uri.removeFragment();
     for (var redirects = 0; ; redirects++) {
       if ((current.scheme != 'http' && current.scheme != 'https') ||
-          current.host.isEmpty ||
-          (await _resolveAllowedTargetUri(current)).isEmpty) {
+          current.host.isEmpty) {
         throw const _UrlNotAllowedException();
       }
+      final addresses = await _resolveAllowedTargetUri(current);
+      if (addresses.isEmpty) throw const _UrlNotAllowedException();
+      validated[_targetKey(current)] = addresses;
       final request = await http
           .getUrl(current)
           .timeout(timeout, onTimeout: () => throw Exception('sin respuesta'));
@@ -532,9 +560,6 @@ class WebSearchService {
     if (!target.startsWith('http://') && !target.startsWith('https://')) {
       return {'error': 'url no válida'};
     }
-    if (!await _isAllowedTarget(target)) {
-      return {'error': 'url no permitida'};
-    }
     final owns = client == null;
     final http = client ?? HttpClient();
     try {
@@ -550,9 +575,6 @@ class WebSearchService {
           return {'error': 'la página no enlaza ningún .mid'};
         }
         target = page.uri.resolve(link).toString();
-        if (!await _isAllowedTarget(target)) {
-          return {'error': 'url no permitida'};
-        }
       }
       final safe = await _openSafe(
         http,
