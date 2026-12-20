@@ -12,6 +12,27 @@ import 'dart:typed_data' show BytesBuilder;
 
 import 'package:cadence_brain/cadence_brain.dart' show summarizeMidi;
 
+class _UrlNotAllowedException implements Exception {
+  const _UrlNotAllowedException();
+
+  @override
+  String toString() => 'url no permitida';
+}
+
+class _SafeResponse {
+  const _SafeResponse(this.uri, this.response);
+
+  final Uri uri;
+  final HttpClientResponse response;
+}
+
+class _FetchedText {
+  const _FetchedText(this.uri, this.text);
+
+  final Uri uri;
+  final String text;
+}
+
 class WebSearchService {
   WebSearchService._();
 
@@ -68,35 +89,173 @@ class WebSearchService {
     return true;
   }
 
-  /// Valida esquema y destino resolviendo DNS para bloquear SSRF a loopback,
-  /// metadatos cloud y rangos privados (incluidos IPv4 mapeados en IPv6).
-  static Future<bool> _isAllowedTarget(String value) async {
-    final uri = Uri.tryParse(value);
-    if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty) {
-      return false;
+  /// Resuelve y valida un destino HTTP(S). Devuelve solo direcciones
+  /// permitidas; si alguna dirección resuelta es privada se rechaza todo el
+  /// host para evitar respuestas DNS mixtas.
+  static Future<List<InternetAddress>> _resolveAllowedTargetUri(Uri uri) async {
+    if ((uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+      return const [];
     }
-    if (allowLocalNetworkForTests) return true;
     var host = uri.host.toLowerCase();
     if (host.startsWith('[') && host.endsWith(']')) {
       host = host.substring(1, host.length - 1);
     }
-    if (host.isEmpty ||
-        host == 'localhost' ||
-        host.endsWith('.localhost') ||
-        host.endsWith('.local') ||
-        host.endsWith('.internal')) {
-      return false;
+    if (host.isEmpty) return const [];
+    if (!allowLocalNetworkForTests &&
+        (host == 'localhost' ||
+            host.endsWith('.localhost') ||
+            host.endsWith('.local') ||
+            host.endsWith('.internal'))) {
+      return const [];
     }
     final literal = InternetAddress.tryParse(host);
-    if (literal != null) return !_isPrivateIp(literal);
-    try {
-      final addresses = await InternetAddress.lookup(host);
-      return addresses.isNotEmpty &&
-          addresses.every((address) => !_isPrivateIp(address));
-    } catch (_) {
-      return false;
+    List<InternetAddress> addresses;
+    if (literal != null) {
+      addresses = [literal];
+    } else {
+      try {
+        addresses = await InternetAddress.lookup(
+          host,
+        ).timeout(const Duration(seconds: 10));
+      } catch (_) {
+        return const [];
+      }
+    }
+    if (addresses.isEmpty) return const [];
+    if (!allowLocalNetworkForTests &&
+        addresses.any((address) => _isPrivateIp(address))) {
+      return const [];
+    }
+    return addresses;
+  }
+
+  static Future<bool> _isAllowedTarget(String value) async {
+    final uri = Uri.tryParse(value);
+    if (uri == null) return false;
+    return (await _resolveAllowedTargetUri(uri)).isNotEmpty;
+  }
+
+  /// Fuerza conexiones directas al IP validado (sin proxy ni segunda
+  /// resolución DNS que permita DNS rebinding).
+  static void _configureHttp(HttpClient http) {
+    http.findProxy = (_) => 'DIRECT';
+    http.connectionFactory = _pinnedConnection;
+    http.connectionTimeout = const Duration(seconds: 15);
+  }
+
+  static Future<ConnectionTask<Socket>> _pinnedConnection(
+    Uri uri,
+    String? proxyHost,
+    int? proxyPort,
+  ) async {
+    if (proxyHost != null || proxyPort != null) {
+      throw SocketException('proxy no permitido');
+    }
+    final addresses = await _resolveAllowedTargetUri(uri);
+    if (addresses.isEmpty) throw const _UrlNotAllowedException();
+    final port =
+        uri.port == 0
+            ? (uri.scheme == 'https'
+                ? HttpClient.defaultHttpsPort
+                : HttpClient.defaultHttpPort)
+            : uri.port;
+    Object? lastError;
+    for (final address in addresses) {
+      Socket? raw;
+      try {
+        raw = await Socket.connect(
+          address,
+          port,
+          timeout: const Duration(seconds: 15),
+        );
+        if (uri.scheme == 'https') {
+          final socket = raw;
+          final secure = await SecureSocket.secure(
+            socket,
+            host: uri.host,
+          ).timeout(
+            const Duration(seconds: 15),
+            onTimeout: () {
+              socket.destroy();
+              throw Exception('TLS sin respuesta');
+            },
+          );
+          return ConnectionTask.fromSocket<Socket>(
+            Future<Socket>.value(secure),
+            () {
+              secure.destroy();
+            },
+          );
+        }
+        final socket = raw;
+        return ConnectionTask.fromSocket<Socket>(
+          Future<Socket>.value(socket),
+          () {
+            socket.destroy();
+          },
+        );
+      } catch (error) {
+        raw?.destroy();
+        lastError = error;
+      }
+    }
+    throw lastError ?? SocketException('sin conexión');
+  }
+
+  static bool _isRedirectStatus(int status) =>
+      status == 301 ||
+      status == 302 ||
+      status == 303 ||
+      status == 307 ||
+      status == 308;
+
+  /// Abre una petición GET siguiendo redirecciones manualmente y
+  /// revalidando cada salto (sin proxy y con la IP ya validada fijada).
+  static Future<_SafeResponse> _openSafe(
+    HttpClient http,
+    Uri uri, {
+    String accept = '*/*',
+    Duration timeout = const Duration(seconds: 20),
+    int maxRedirects = 8,
+  }) async {
+    _configureHttp(http);
+    var current = uri.removeFragment();
+    for (var redirects = 0; ; redirects++) {
+      if ((current.scheme != 'http' && current.scheme != 'https') ||
+          current.host.isEmpty ||
+          (await _resolveAllowedTargetUri(current)).isEmpty) {
+        throw const _UrlNotAllowedException();
+      }
+      final request = await http
+          .getUrl(current)
+          .timeout(timeout, onTimeout: () => throw Exception('sin respuesta'));
+      request.followRedirects = false;
+      request.headers.set('User-Agent', _userAgent);
+      request.headers.set('Accept', accept);
+      final response = await request.close().timeout(
+        timeout,
+        onTimeout: () => throw Exception('sin respuesta'),
+      );
+      if (_isRedirectStatus(response.statusCode)) {
+        final location = response.headers.value(HttpHeaders.locationHeader);
+        try {
+          await response.drain<void>().timeout(const Duration(seconds: 5));
+        } catch (_) {}
+        if (location == null || location.trim().isEmpty) {
+          throw Exception('redirección sin Location');
+        }
+        if (redirects >= maxRedirects) {
+          throw Exception('demasiadas redirecciones');
+        }
+        final next = current.resolve(location.trim());
+        if ((next.scheme != 'http' && next.scheme != 'https') ||
+            next.host.isEmpty) {
+          throw const _UrlNotAllowedException();
+        }
+        current = next.removeFragment();
+        continue;
+      }
+      return _SafeResponse(current, response);
     }
   }
 
@@ -109,9 +268,7 @@ class WebSearchService {
       builder.add(chunk);
       if (builder.length > maxBytes) return null;
     }
-    return const Utf8Decoder(
-      allowMalformed: true,
-    ).convert(builder.takeBytes());
+    return const Utf8Decoder(allowMalformed: true).convert(builder.takeBytes());
   }
 
   /// Busca y devuelve {query, results: [{title, snippet, url}], nota?}.
@@ -126,18 +283,30 @@ class WebSearchService {
     final http = client ?? HttpClient();
     try {
       final uri = Uri.parse('$endpoint?q=${Uri.encodeQueryComponent(q)}');
-      final request = await http.getUrl(uri);
-      request.headers.set('User-Agent', _userAgent);
-      final response = await request.close().timeout(
-        const Duration(seconds: 15),
-        onTimeout: () => throw Exception('búsqueda sin respuesta (15s)'),
+      final safe = await _openSafe(
+        http,
+        uri,
+        accept: 'text/html,*/*',
+        timeout: const Duration(seconds: 15),
       );
-      final body = await response.transform(utf8.decoder).join();
+      final response = safe.response;
       if (response.statusCode != 200) {
+        await response.drain<void>();
         return {
           'query': q,
           'results': const [],
           'nota': 'búsqueda no disponible (HTTP ${response.statusCode})',
+        };
+      }
+      final body = await _readText(response, _maxFetchBytes).timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => throw Exception('lectura sin respuesta (15s)'),
+      );
+      if (body == null) {
+        return {
+          'query': q,
+          'results': const [],
+          'nota': 'búsqueda no disponible (respuesta demasiado grande)',
         };
       }
       final html =
@@ -164,20 +333,16 @@ class WebSearchService {
     if (!target.startsWith('http://') && !target.startsWith('https://')) {
       return {'url': target, 'error': 'url no válida (usa http/https)'};
     }
-    if (!await _isAllowedTarget(target)) {
-      return {'url': target, 'error': 'url no permitida'};
-    }
     final owns = client == null;
     final http = client ?? HttpClient();
     try {
-      final request = await http.getUrl(Uri.parse(target));
-      request.followRedirects = false;
-      request.headers.set('User-Agent', _userAgent);
-      request.headers.set('Accept', 'text/html,text/plain,*/*');
-      final response = await request.close().timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => throw Exception('página sin respuesta (20s)'),
+      final safe = await _openSafe(
+        http,
+        Uri.parse(target),
+        accept: 'text/html,text/plain,*/*',
+        timeout: const Duration(seconds: 20),
       );
+      final response = safe.response;
       if (response.statusCode != 200) {
         await response.drain<void>();
         return {'url': target, 'error': 'HTTP ${response.statusCode}'};
@@ -202,6 +367,8 @@ class WebSearchService {
         'title': _htmlUnescape(titleMatch?.group(1) ?? ''),
         'text': text,
       };
+    } on _UrlNotAllowedException {
+      return {'url': target, 'error': 'url no permitida'};
     } catch (error) {
       return {'url': target, 'error': 'no se pudo leer: $error'};
     } finally {
@@ -373,31 +540,28 @@ class WebSearchService {
     try {
       // Página de detalle (p. ej. BitMIDI /slug-mid): extrae el enlace real.
       if (!RegExp(r'\.mid($|\?)', caseSensitive: false).hasMatch(target)) {
-        final html = await _get(http, target, accept: 'text/html,*/*');
-        if (html == null) return {'error': 'no pude leer la página'};
+        final page = await _getText(http, target, accept: 'text/html,*/*');
+        if (page == null) return {'error': 'no pude leer la página'};
         final link = RegExp(
           r'href="([^"]+\.mid)"',
           caseSensitive: false,
-        ).firstMatch(html)?.group(1);
+        ).firstMatch(page.text)?.group(1);
         if (link == null) {
           return {'error': 'la página no enlaza ningún .mid'};
         }
-        target =
-            link.startsWith('http')
-                ? link
-                : Uri.parse(target).resolve(link).toString();
+        target = page.uri.resolve(link).toString();
         if (!await _isAllowedTarget(target)) {
           return {'error': 'url no permitida'};
         }
       }
-      final request = await http.getUrl(Uri.parse(target));
-      request.followRedirects = false;
-      request.headers.set('User-Agent', _userAgent);
-      request.headers.set('Accept', 'audio/midi,audio/*,*/*');
-      final response = await request.close().timeout(
-        const Duration(seconds: 30),
-        onTimeout: () => throw Exception('descarga sin respuesta (30s)'),
+      final safe = await _openSafe(
+        http,
+        Uri.parse(target),
+        accept: 'audio/midi,audio/*,*/*',
+        timeout: const Duration(seconds: 30),
       );
+      target = safe.uri.toString();
+      final response = safe.response;
       if (response.statusCode != 200) {
         await response.drain<void>();
         return {'error': 'HTTP ${response.statusCode} al bajar el .mid'};
@@ -420,10 +584,44 @@ class WebSearchService {
       final json = summary.toJson();
       json['url'] = target;
       return json;
+    } on _UrlNotAllowedException {
+      return {'error': 'url no permitida'};
     } catch (error) {
       return {'error': '$error'};
     } finally {
       if (owns) http.close();
+    }
+  }
+
+  static Future<_FetchedText?> _getText(
+    HttpClient http,
+    String url, {
+    String accept = '*/*',
+  }) async {
+    try {
+      final safe = await _openSafe(
+        http,
+        Uri.parse(url),
+        accept: accept,
+        timeout: const Duration(seconds: 20),
+      );
+      final response = safe.response;
+      if (response.statusCode != 200) {
+        try {
+          await response.drain<void>().timeout(const Duration(seconds: 5));
+        } catch (_) {}
+        return null;
+      }
+      final text = await _readText(response, _maxFetchBytes).timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => throw Exception('lectura sin respuesta (20s)'),
+      );
+      if (text == null) return null;
+      return _FetchedText(safe.uri, text);
+    } on _UrlNotAllowedException {
+      rethrow;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -433,22 +631,7 @@ class WebSearchService {
     String accept = '*/*',
   }) async {
     try {
-      final request = await http.getUrl(Uri.parse(url));
-      request.followRedirects = false;
-      request.headers.set('User-Agent', _userAgent);
-      request.headers.set('Accept', accept);
-      final response = await request.close().timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => throw Exception('sin respuesta'),
-      );
-      if (response.statusCode != 200) {
-        await response.drain<void>();
-        return null;
-      }
-      return await _readText(response, _maxFetchBytes).timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => throw Exception('lectura sin respuesta (20s)'),
-      );
+      return (await _getText(http, url, accept: accept))?.text;
     } catch (_) {
       return null;
     }

@@ -81,6 +81,14 @@ void main() {
         if (path.startsWith('/search')) {
           request.response.headers.contentType = ContentType.html;
           request.response.write(bitmidiHtml);
+        } else if (path == '/redir.mid' || path == '/old-detail-mid') {
+          request.response.statusCode = HttpStatus.found;
+          request.response.headers.set(
+            HttpHeaders.locationHeader,
+            path == '/redir.mid'
+                ? '/uploads/99.mid'
+                : '/genshin-impact-main-theme-mid',
+          );
         } else if (path.contains('-mid')) {
           request.response.headers.contentType = ContentType.html;
           request.response.write(detailHtml);
@@ -113,6 +121,20 @@ void main() {
       expect(summary['ok'], isTrue);
       // El motivo sale en grados relativos: escala de Do mayor completa.
       expect((summary['motivo'] as List), [0, 1, 2, 3, 4, 5, 6, 7]);
+
+      // Una redirección HTTP también se sigue al descargar el .mid.
+      final redirected = await WebSearchService.fetchMidiSummary(
+        '$base/redir.mid',
+      );
+      expect(redirected['error'], isNull, reason: '$redirected');
+      expect(redirected['ok'], isTrue);
+
+      // Y al resolver una página de detalle redirigida.
+      final redirectedDetail = await WebSearchService.fetchMidiSummary(
+        '$base/old-detail-mid',
+      );
+      expect(redirectedDetail['error'], isNull, reason: '$redirectedDetail');
+      expect(redirectedDetail['ok'], isTrue);
     },
   );
 
@@ -148,8 +170,19 @@ void main() {
     () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
-        request.response.headers.contentType = ContentType.html;
-        request.response.write(_articleHtml);
+        if (request.uri.path == '/redirige') {
+          request.response.statusCode = HttpStatus.found;
+          request.response.headers.set(HttpHeaders.locationHeader, '/analisis');
+        } else if (request.uri.path == '/redirige-file') {
+          request.response.statusCode = HttpStatus.found;
+          request.response.headers.set(
+            HttpHeaders.locationHeader,
+            'file:///etc/passwd',
+          );
+        } else {
+          request.response.headers.contentType = ContentType.html;
+          request.response.write(_articleHtml);
+        }
         await request.response.close();
       });
       WebSearchService.allowLocalNetworkForTests = true;
@@ -160,6 +193,18 @@ void main() {
         expect(page['title'], contains('Made in Abyss'));
         expect(page['text'], contains('Mi menor'));
         expect(page['text'], isNot(contains('tracking')));
+
+        final redirected = await WebSearchService.fetchPage(
+          'http://127.0.0.1:${server.port}/redirige',
+        );
+        expect(redirected['error'], isNull, reason: '$redirected');
+        expect(redirected['title'], contains('Made in Abyss'));
+        expect(redirected['text'], contains('Mi menor'));
+
+        final blocked = await WebSearchService.fetchPage(
+          'http://127.0.0.1:${server.port}/redirige-file',
+        );
+        expect(blocked['error'], contains('no permitida'));
       } finally {
         WebSearchService.allowLocalNetworkForTests = false;
         await server.close(force: true);
@@ -172,17 +217,20 @@ void main() {
     expect(page['error'], contains('url no válida'));
   });
 
-  test('fetchMidiSummary rechaza SSRF a loopback y metadatos privados', () async {
-    WebSearchService.allowLocalNetworkForTests = false;
-    final loopback = await WebSearchService.fetchMidiSummary(
-      'http://127.0.0.1:8765/pista.mid',
-    );
-    expect(loopback['error'], contains('no permitida'));
-    final metadata = await WebSearchService.fetchPage(
-      'http://169.254.169.254/latest/meta-data',
-    );
-    expect(metadata['error'], contains('no permitida'));
-  });
+  test(
+    'fetchMidiSummary rechaza SSRF a loopback y metadatos privados',
+    () async {
+      WebSearchService.allowLocalNetworkForTests = false;
+      final loopback = await WebSearchService.fetchMidiSummary(
+        'http://127.0.0.1:8765/pista.mid',
+      );
+      expect(loopback['error'], contains('no permitida'));
+      final metadata = await WebSearchService.fetchPage(
+        'http://169.254.169.254/latest/meta-data',
+      );
+      expect(metadata['error'], contains('no permitida'));
+    },
+  );
 
   test('researchReference agrega búsquedas y lee las fuentes', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

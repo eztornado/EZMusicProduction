@@ -1133,6 +1133,17 @@ private:
         int timestampMs = 0;
     };
     static constexpr int kMidiMonitorCapacity = 512;
+    // Must be the first data member so its destructor runs AFTER every other
+    // member: it keeps g_ezinstSkipFluidTeardown active while plugin hosts
+    // and transport tear down their EzInstProcessor instances.
+    struct FluidTeardownGuard
+    {
+        bool active = false;
+        bool previous = false;
+        void activate();
+        ~FluidTeardownGuard();
+    };
+    FluidTeardownGuard fluidTeardownGuard_;
     std::array<MidiMonitorEvent, kMidiMonitorCapacity> midiMonitor_ {};
     int midiMonitorWrite_ = 0;
     int midiMonitorCount_ = 0;

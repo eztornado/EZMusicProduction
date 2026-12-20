@@ -3163,28 +3163,32 @@ Engine::Engine()
     aiService_ = std::make_unique<ai::Service>();
 }
 
+void Engine::FluidTeardownGuard::activate()
+{
+    if (active)
+        return;
+    previous = ::g_ezinstSkipFluidTeardown.exchange(true,
+                                                   std::memory_order_acq_rel);
+    active = true;
+}
+
+Engine::FluidTeardownGuard::~FluidTeardownGuard()
+{
+    // Runs after every other Engine member has been destroyed (the guard is
+    // declared first in Engine), so EzInstProcessor instances owned by
+    // pluginHost_/transport_ still see the flag active during teardown.
+    if (active)
+        ::g_ezinstSkipFluidTeardown.store(previous,
+                                          std::memory_order_release);
+}
+
 Engine::~Engine()
 {
     shuttingDown_.store(true, std::memory_order_release);
-    // Los EZInstruments internos dejan de liberar FluidSynth durante esta
-    // ventana de apagado: al destruir sus voces puede SEGV (ver
-    // g_ezinstSkipFluidTeardown). Restauramos la bandera al salir del
-    // destructor para que motores posteriores (CLI, renderToFile, tests)
-    // vuelvan a liberar FluidSynth en lugar de acumular memoria/descriptores.
-    struct ScopedSkipFluidTeardown
-    {
-        const bool previous;
-        ScopedSkipFluidTeardown()
-            : previous(::g_ezinstSkipFluidTeardown.exchange(
-                  true, std::memory_order_acq_rel))
-        {
-        }
-        ~ScopedSkipFluidTeardown()
-        {
-            ::g_ezinstSkipFluidTeardown.store(previous,
-                                              std::memory_order_release);
-        }
-    } skipFluidTeardownScope;
+    // Keep FluidSynth alive while this Engine's members are torn down: their
+    // EzInstProcessor destructors can SEGV while unloading samples. The guard
+    // restores the previous value only after those members are gone.
+    fluidTeardownGuard_.activate();
     // Stop accepting commands before any engine member is torn down: the
     // server threads call back into the Engine while they are running.
     if (remoteServer_ != nullptr)
