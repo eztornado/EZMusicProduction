@@ -90,9 +90,11 @@ void main() {
         }
         await request.response.close();
       });
+      WebSearchService.allowLocalNetworkForTests = true;
       addTearDown(() async {
         WebSearchService.midiSearchEndpoint = null;
         WebSearchService.overrideEndpoint = null;
+        WebSearchService.allowLocalNetworkForTests = false;
         await server.close(force: true);
       });
       final base = 'http://127.0.0.1:${server.port}';
@@ -150,6 +152,7 @@ void main() {
         request.response.write(_articleHtml);
         await request.response.close();
       });
+      WebSearchService.allowLocalNetworkForTests = true;
       try {
         final page = await WebSearchService.fetchPage(
           'http://127.0.0.1:${server.port}/analisis',
@@ -158,6 +161,7 @@ void main() {
         expect(page['text'], contains('Mi menor'));
         expect(page['text'], isNot(contains('tracking')));
       } finally {
+        WebSearchService.allowLocalNetworkForTests = false;
         await server.close(force: true);
       }
     },
@@ -166,6 +170,18 @@ void main() {
   test('fetchPage rechaza urls que no son http(s)', () async {
     final page = await WebSearchService.fetchPage('file:///etc/passwd');
     expect(page['error'], contains('url no válida'));
+  });
+
+  test('fetchMidiSummary rechaza SSRF a loopback y metadatos privados', () async {
+    WebSearchService.allowLocalNetworkForTests = false;
+    final loopback = await WebSearchService.fetchMidiSummary(
+      'http://127.0.0.1:8765/pista.mid',
+    );
+    expect(loopback['error'], contains('no permitida'));
+    final metadata = await WebSearchService.fetchPage(
+      'http://169.254.169.254/latest/meta-data',
+    );
+    expect(metadata['error'], contains('no permitida'));
   });
 
   test('researchReference agrega búsquedas y lee las fuentes', () async {
@@ -187,6 +203,7 @@ void main() {
       await request.response.close();
     });
     WebSearchService.overrideEndpoint = '$base/search/';
+    WebSearchService.allowLocalNetworkForTests = true;
     try {
       final research = await WebSearchService.researchReference(
         'Kevin Penkin — Made in Abyss',
@@ -203,6 +220,7 @@ void main() {
       expect((pages.first as Map)['text'], contains('Mi menor'));
     } finally {
       WebSearchService.overrideEndpoint = null;
+      WebSearchService.allowLocalNetworkForTests = false;
       await server.close(force: true);
     }
   });

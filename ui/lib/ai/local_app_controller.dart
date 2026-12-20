@@ -50,14 +50,6 @@ class LocalAppController implements CommandController {
         _lastError ?? 'the engine rejected the plan',
       );
     }
-    // El plan se compone a un BPM concreto (p. ej. 74 en una balada): el
-    // transporte debe adoptarlo. Antes el resumen decía 74 pero el proyecto
-    // seguía a 120 y la pieza sonaba al doble de velocidad.
-    var planTempo = _planTempo(planJson);
-    if (planTempo != null && planTempo >= 20 && planTempo <= 300 &&
-        (engine.tempoBpm - planTempo).abs() > 0.01) {
-      engine.setTempoBpm(planTempo);
-    }
     return {
       'revision': engine.projectRevision,
       'previousRevision': before,
@@ -358,25 +350,4 @@ class LocalAppController implements CommandController {
 
   @override
   Future<void> close() async {}
-}
-
-/// BPM declarado por un plan de arreglo (`tempo_bpm`, raíz o dentro de
-/// `plan`/`arrangement`). null si el plan no lo trae.
-double? _planTempo(String planJson) {
-  try {
-    var root = jsonDecode(planJson);
-    if (root is! Map) return null;
-    for (final wrapper in const ['plan', 'arrangement']) {
-      final nested = root[wrapper];
-      if (nested is Map) {
-        root = nested;
-        break;
-      }
-    }
-    final raw = root['tempo_bpm'] ?? root['tempo'];
-    if (raw is num) return raw.toDouble();
-    return double.tryParse('${raw ?? ''}');
-  } on FormatException {
-    return null;
-  }
 }

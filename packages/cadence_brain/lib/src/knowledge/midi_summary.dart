@@ -176,10 +176,6 @@ MidiSummary summarizeMidi(List<int> bytes) {
       if (r.remaining < 8) break;
       final chunkId = r.u32();
       final chunkLen = r.u32();
-      // ignore: avoid_print
-      print(
-        '[dbg] ti=$ti chunk=${chunkId.toRadixString(16)} len=$chunkLen eof=${r.eof}',
-      );
       final end = r.offset + chunkLen;
       if (chunkId != 0x4D54726B) {
         // MTrk
@@ -274,7 +270,6 @@ MidiSummary summarizeMidi(List<int> bytes) {
       }
       trackInfos.add((trackInfos.length, name));
       // ignore: avoid_print
-      print('[dbg] fin track $ti offset=${r.offset} notas=${notes.length}');
     }
 
     if (notes.isEmpty) return MidiSummary(error: 'el MIDI no tiene notas');

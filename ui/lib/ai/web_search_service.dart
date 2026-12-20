@@ -21,13 +21,98 @@ class WebSearchService {
   /// Tests: base de BitMIDI sustituible por un servidor local mock.
   static String? midiSearchEndpoint;
 
+  /// Solo tests: permite peticiones a loopback/red privada para mocks locales.
+  static bool allowLocalNetworkForTests = false;
+
   static const _endpoint = 'https://lite.duckduckgo.com/lite/';
   static const int _maxResults = 5;
   static const int _maxChars = 20000;
   static const int _maxPageChars = 7000;
+  static const int _maxFetchBytes = 2 * 1024 * 1024;
   static const String _userAgent =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
       'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
+
+  static bool _isPrivateV4(List<int> b) {
+    final b0 = b[0], b1 = b[1], b2 = b[2];
+    return b0 == 0 ||
+        b0 == 10 ||
+        (b0 == 100 && b1 >= 64 && b1 <= 127) ||
+        b0 == 127 ||
+        (b0 == 169 && b1 == 254) ||
+        (b0 == 172 && b1 >= 16 && b1 <= 31) ||
+        (b0 == 192 && b1 == 168) ||
+        (b0 == 192 && b1 == 0 && (b2 == 0 || b2 == 2)) ||
+        (b0 == 198 && (b1 == 18 || b1 == 19)) ||
+        (b0 == 198 && b1 == 51 && b2 == 100) ||
+        (b0 == 203 && b1 == 0 && b2 == 113) ||
+        b0 >= 224;
+  }
+
+  static bool _isPrivateIp(InternetAddress ip) {
+    final b = ip.rawAddress;
+    if (b.length == 4) return _isPrivateV4(b);
+    if (b.length == 16) {
+      if (b.sublist(0, 12).every((x) => x == 0)) return true;
+      final mappedV4 =
+          b.sublist(0, 10).every((x) => x == 0) &&
+          b[10] == 0xff &&
+          b[11] == 0xff;
+      if (mappedV4) return _isPrivateV4(b.sublist(12));
+      final uniqueLocal = (b[0] & 0xfe) == 0xfc;
+      final linkLocal = b[0] == 0xfe && (b[1] & 0xc0) == 0x80;
+      final siteLocal = b[0] == 0xfe && (b[1] & 0xc0) == 0xc0;
+      final multicast = b[0] == 0xff;
+      return uniqueLocal || linkLocal || siteLocal || multicast;
+    }
+    return true;
+  }
+
+  /// Valida esquema y destino resolviendo DNS para bloquear SSRF a loopback,
+  /// metadatos cloud y rangos privados (incluidos IPv4 mapeados en IPv6).
+  static Future<bool> _isAllowedTarget(String value) async {
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return false;
+    }
+    if (allowLocalNetworkForTests) return true;
+    var host = uri.host.toLowerCase();
+    if (host.startsWith('[') && host.endsWith(']')) {
+      host = host.substring(1, host.length - 1);
+    }
+    if (host.isEmpty ||
+        host == 'localhost' ||
+        host.endsWith('.localhost') ||
+        host.endsWith('.local') ||
+        host.endsWith('.internal')) {
+      return false;
+    }
+    final literal = InternetAddress.tryParse(host);
+    if (literal != null) return !_isPrivateIp(literal);
+    try {
+      final addresses = await InternetAddress.lookup(host);
+      return addresses.isNotEmpty &&
+          addresses.every((address) => !_isPrivateIp(address));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String?> _readText(
+    HttpClientResponse response,
+    int maxBytes,
+  ) async {
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in response.timeout(const Duration(seconds: 20))) {
+      builder.add(chunk);
+      if (builder.length > maxBytes) return null;
+    }
+    return const Utf8Decoder(
+      allowMalformed: true,
+    ).convert(builder.takeBytes());
+  }
 
   /// Busca y devuelve {query, results: [{title, snippet, url}], nota?}.
   static Future<Map<String, dynamic>> search(
@@ -79,22 +164,30 @@ class WebSearchService {
     if (!target.startsWith('http://') && !target.startsWith('https://')) {
       return {'url': target, 'error': 'url no válida (usa http/https)'};
     }
+    if (!await _isAllowedTarget(target)) {
+      return {'url': target, 'error': 'url no permitida'};
+    }
     final owns = client == null;
     final http = client ?? HttpClient();
     try {
       final request = await http.getUrl(Uri.parse(target));
+      request.followRedirects = false;
       request.headers.set('User-Agent', _userAgent);
       request.headers.set('Accept', 'text/html,text/plain,*/*');
       final response = await request.close().timeout(
         const Duration(seconds: 20),
         onTimeout: () => throw Exception('página sin respuesta (20s)'),
       );
-      final body =
-          await response
-              .transform(const Utf8Decoder(allowMalformed: true))
-              .join();
       if (response.statusCode != 200) {
+        await response.drain<void>();
         return {'url': target, 'error': 'HTTP ${response.statusCode}'};
+      }
+      final body = await _readText(response, _maxFetchBytes).timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => throw Exception('lectura sin respuesta (20s)'),
+      );
+      if (body == null) {
+        return {'url': target, 'error': 'respuesta demasiado grande'};
       }
       final titleMatch = RegExp(
         r'<title[^>]*>([^<]*)</title>',
@@ -269,8 +362,11 @@ class WebSearchService {
     HttpClient? client,
   }) async {
     var target = url.trim();
-    if (!target.startsWith('http')) {
+    if (!target.startsWith('http://') && !target.startsWith('https://')) {
       return {'error': 'url no válida'};
+    }
+    if (!await _isAllowedTarget(target)) {
+      return {'error': 'url no permitida'};
     }
     final owns = client == null;
     final http = client ?? HttpClient();
@@ -290,8 +386,12 @@ class WebSearchService {
             link.startsWith('http')
                 ? link
                 : Uri.parse(target).resolve(link).toString();
+        if (!await _isAllowedTarget(target)) {
+          return {'error': 'url no permitida'};
+        }
       }
       final request = await http.getUrl(Uri.parse(target));
+      request.followRedirects = false;
       request.headers.set('User-Agent', _userAgent);
       request.headers.set('Accept', 'audio/midi,audio/*,*/*');
       final response = await request.close().timeout(
@@ -299,16 +399,20 @@ class WebSearchService {
         onTimeout: () => throw Exception('descarga sin respuesta (30s)'),
       );
       if (response.statusCode != 200) {
+        await response.drain<void>();
         return {'error': 'HTTP ${response.statusCode} al bajar el .mid'};
       }
-      final builder = BytesBuilder();
-      await for (final chunk in response) {
-        builder.add(chunk);
-        if (builder.length > 3 * 1024 * 1024) {
-          return {'error': 'el .mid supera 3 MB'};
+      final bytes = await () async {
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in response.timeout(
+          const Duration(seconds: 30),
+        )) {
+          builder.add(chunk);
+          if (builder.length > 3 * 1024 * 1024) return null;
         }
-      }
-      final bytes = builder.takeBytes();
+        return builder.takeBytes();
+      }().timeout(const Duration(seconds: 30));
+      if (bytes == null) return {'error': 'el .mid supera 3 MB'};
       if (bytes.length < 14 || bytes[0] != 0x4D || bytes[1] != 0x54) {
         return {'error': 'la url no devolvió un MIDI (¿HTML/Cloudflare?)'};
       }
@@ -330,16 +434,21 @@ class WebSearchService {
   }) async {
     try {
       final request = await http.getUrl(Uri.parse(url));
+      request.followRedirects = false;
       request.headers.set('User-Agent', _userAgent);
       request.headers.set('Accept', accept);
       final response = await request.close().timeout(
         const Duration(seconds: 20),
         onTimeout: () => throw Exception('sin respuesta'),
       );
-      if (response.statusCode != 200) return null;
-      return await response
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .join();
+      if (response.statusCode != 200) {
+        await response.drain<void>();
+        return null;
+      }
+      return await _readText(response, _maxFetchBytes).timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => throw Exception('lectura sin respuesta (20s)'),
+      );
     } catch (_) {
       return null;
     }

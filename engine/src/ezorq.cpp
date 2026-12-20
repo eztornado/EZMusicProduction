@@ -329,20 +329,35 @@ double detectPitchHzEx(const float* data, int numSamples, double sampleRate,
         // high partials. Multiplying by the normalised autocorrelation at
         // the candidate's own period rewards a real periodic fundamental
         // while leaving a phantom (constructed from unrelated peaks) low.
-        auto combAt = [&](double f0) {
-            double s = scoreAt(f0);
-            const double a = juce::jmax(0.0, acfAt(f0));
-            s *= a; // gamma = 1
-            return s;
-        };
-        double bestF = cand[0], bestS = combAt(bestF);
+        // The ACF is clamped to [0, 1], so evaluate all cheap spectral
+        // scores first and only run expensive ACF while a candidate can
+        // still beat the current winner.
+        std::vector<std::pair<double, double>> ranked;
+        ranked.reserve(cand.size());
         for (const double c : cand)
+            ranked.push_back({ c, scoreAt(c) });
+        std::sort(ranked.begin(), ranked.end(),
+                  [](const auto& a, const auto& b) {
+                      if (a.second != b.second)
+                          return a.second > b.second;
+                      return a.first < b.first;
+                  });
+
+        double bestF = ranked.front().first;
+        double bestS = ranked.front().second
+                       * juce::jlimit(0.0, 1.0, acfAt(bestF));
+        for (size_t i = 1; i < ranked.size(); ++i)
         {
-            const double s = combAt(c);
+            const double spectral = ranked[i].second;
+            const double upper = juce::jmax(0.0, spectral);
+            if (bestS >= upper)
+                break;
+            const double s =
+                spectral * juce::jlimit(0.0, 1.0, acfAt(ranked[i].first));
             if (s > bestS)
             {
                 bestS = s;
-                bestF = c;
+                bestF = ranked[i].first;
             }
         }
 
