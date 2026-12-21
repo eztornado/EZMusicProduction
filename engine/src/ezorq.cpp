@@ -1426,10 +1426,12 @@ static void analyseSampleEnvelope(OrqSound& snd, bool allowLoop)
         = (sr / rootHz) * std::pow(2.0, (double) snd.tuneCents / 1200.0);
     {
         const int minR = L + juce::jmax(3 * X, (int) (0.25 * sr));
-        const int maxR = juce::jmin(len - 1, a1 * hop);
+        // Only search at or BEFORE the chosen window end: moving past R
+        // would push the loop end toward the recorded release and could
+        // bring back the very level fall-off the plateau loop avoids.
         const int span = (int) (1.5 * period) + 2;
         const int lo = juce::jmax(minR, R - span);
-        const int hi = juce::jmin(maxR, R + span);
+        const int hi = R;
         if (hi > lo)
         {
             const int coarse = juce::jmax(1, (int) period / 32);
@@ -1510,6 +1512,29 @@ struct PerformanceParams
     std::atomic<float> expression { 1.f };
     std::atomic<float> velocitySensitivity { 0.65f };
 };
+
+// Equal-power crossfade gains (cos/sin) sampled once into a table so the
+// audio loop never calls trigonometry per sample.
+struct CrossfadeTable
+{
+    float cosv[4097];
+    float sinv[4097];
+    CrossfadeTable()
+    {
+        for (int k = 0; k <= 4096; ++k)
+        {
+            const float t = (float) k / 4096.f;
+            cosv[k] = std::cos(t * 1.5707963f);
+            sinv[k] = std::sin(t * 1.5707963f);
+        }
+    }
+};
+
+static const CrossfadeTable& crossfadeTable()
+{
+    static const CrossfadeTable table;
+    return table;
+}
 
 struct OrqVoice : juce::SynthesiserVoice
 {
@@ -1733,8 +1758,12 @@ struct OrqVoice : juce::SynthesiserVoice
                              / (double) xfade_));
                 const float b = readAt(bpos);
                 if (xfadeEqualPower_)
-                    sm = sm * std::cos(t * 1.5707963f)
-                         + b * std::sin(t * 1.5707963f);
+                {
+                    const int idx = juce::jlimit(
+                        0, 4096, (int) (t * 4096.f + 0.5f));
+                    const auto& tbl = crossfadeTable();
+                    sm = sm * tbl.cosv[idx] + b * tbl.sinv[idx];
+                }
                 else
                     sm = sm * (1.f - t) + b * t;
             }
