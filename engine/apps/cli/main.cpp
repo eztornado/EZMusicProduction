@@ -3440,6 +3440,292 @@ int cmdEzOrqPitch()
 }
 
 
+// EZOrchestra held notes must behave like real players:
+//  * sustaining articulations (strings arco/longs/vibrato/tremolo, winds,
+//    brass) keep a steady, natural level while the key is down — the sustain
+//    loop lives inside the recorded plateau, so there is no "loud → fade →
+//    loud → fade" pulse from the old tail loop;
+//  * decaying articulations (pizzicato, spiccato, staccato/_St) fall silent
+//    even if the key stays down — no loop, and no later take of a
+//    multi-take file sneaking in.
+// Without arguments it checks a synthetic library (deterministic); with
+// `all` it also audits every installed program.
+int cmdEzOrqSustainTest(bool all)
+{
+    const auto root = juce::File("/tmp/ezorq_hold_lib");
+    root.deleteRecursively();
+    root.createDirectory();
+
+    auto writeWav = [](const juce::File& f,
+                       const std::vector<float>& samples, double sr) {
+        f.getParentDirectory().createDirectory();
+        const float* chans[1] = { samples.data() };
+        f.deleteFile();
+        auto stream = std::unique_ptr<juce::OutputStream>(
+            f.createOutputStream());
+        juce::AudioFormatWriterOptions o;
+        o = o.withSampleRate(sr).withNumChannels(1).withBitsPerSample(16);
+        juce::WavAudioFormat wav;
+        auto writer = wav.createWriterFor(stream, o);
+        if (writer != nullptr)
+        {
+            writer->writeFromFloatArrays(chans, 1, (int) samples.size());
+            writer.reset();
+        }
+        if (stream != nullptr)
+            stream->flush();
+    };
+
+    constexpr double sr = 44100.0;
+    const double twoPi = juce::MathConstants<double>::twoPi;
+    // Sustaining string samples (3.0 s): flat plateau until 2.4 s, then the
+    // recorded release tail. Holding longer than 3 s MUST loop in the
+    // plateau at a constant level.
+    for (const auto& [label, hz] : { std::pair { "C4", 261.626 },
+                                     std::pair { "E4", 329.628 } })
+    {
+        const int n = (int) (sr * 3.0);
+        std::vector<float> s((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / sr;
+            const double env = t < 2.4 ? 1.0
+                                       : juce::jmax(0.0, (3.0 - t) / 0.6);
+            s[(size_t) i] = (float) (0.5 * env
+                                     * std::sin(twoPi * hz * t));
+        }
+        writeWav(root.getChildFile(
+                     juce::String("Strings/Samples/ATestHoldLongs/atestholdlongs ")
+                     + label + " f.wav"),
+                 s, sr);
+    }
+    // Plucked samples (3.0 s): a fast-decaying pluck at 0 s plus a SECOND
+    // take cut in at 2.5 s (like the real multi-take packs). Holding the key
+    // must play the first pluck, let it die and stop — never loop the tail
+    // and never reach the second take.
+    for (const auto& [label, hz] : { std::pair { "C4", 261.626 },
+                                     std::pair { "E4", 329.628 } })
+    {
+        const int n = (int) (sr * 3.0);
+        std::vector<float> s((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / sr;
+            const double e1 = std::exp(-t / 0.25);
+            const double e2 = t >= 2.5 ? std::exp(-(t - 2.5) / 0.25) : 0.0;
+            s[(size_t) i] = (float) (0.5 * (e1 + e2)
+                                     * std::sin(twoPi * hz * t));
+        }
+        writeWav(root.getChildFile(
+                     juce::String("Strings/Samples/ATestHoldPizz/atestholdpizz ")
+                     + label + " f.wav"),
+                 s, sr);
+    }
+
+    const auto outDir = juce::File::getSpecialLocation(
+                            juce::File::userApplicationDataDirectory)
+                            .getChildFile("EZMusicProduction/Orchestra");
+    const auto homeDir
+        = juce::File::getSpecialLocation(juce::File::userHomeDirectory)
+              .getChildFile("Library/EZMusicProduction/Orchestra");
+    auto cleanup = [&]() {
+        for (const auto& dir : { outDir, homeDir })
+            for (const auto& f : dir.findChildFiles(
+                     juce::File::findFiles, false, "*.json"))
+                if (f.getFileName().contains("ATestHold"))
+                    f.deleteFile();
+    };
+
+    if (ezorq::scanLibrary(root, outDir) < 2)
+    {
+        std::printf("ezorqsustain: FAIL — scan sin programas\n");
+        cleanup();
+        return 1;
+    }
+    int sustIdx = -1, pluckIdx = -1, shortIdx = -1;
+    const auto names = ezorq::availablePrograms();
+    for (int i = 0; i < names.size(); ++i)
+    {
+        if (names[i].containsIgnoreCase("ATestHoldLongs"))
+        {
+            if (names[i].endsWithIgnoreCase("_St"))
+                shortIdx = i;
+            else
+                sustIdx = i;
+        }
+        if (names[i].containsIgnoreCase("ATestHoldPizz"))
+            pluckIdx = i;
+    }
+    if (sustIdx < 0 || pluckIdx < 0 || shortIdx < 0)
+    {
+        std::printf("ezorqsustain: FAIL — programas de prueba no encontrados "
+                    "(sust=%d pluck=%d st=%d)\n",
+                    sustIdx, pluckIdx, shortIdx);
+        cleanup();
+        return 1;
+    }
+
+    auto findFloat = [](juce::AudioProcessor& proc, const char* id)
+        -> juce::AudioParameterFloat* {
+        for (auto* param : proc.getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param);
+                ranged != nullptr && ranged->getParameterID() == id)
+                return dynamic_cast<juce::AudioParameterFloat*>(param);
+        return nullptr;
+    };
+    auto renderHeld = [&](int programIndex, int midiNote, float velocity,
+                          double seconds) {
+        ezorq::setProbeProgram(programIndex);
+        ezorq::clearProgramCache();
+        std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
+        proc->setPlayConfigDetails(0, 2, sr, 512);
+        if (auto* p = findFloat(*proc, "rmix"))
+            p->setValueNotifyingHost(p->convertTo0to1(0.f));
+        proc->prepareToPlay(sr, 512);
+        ezorq::waitProgramsLoaded();
+        juce::AudioBuffer<float> buffer(2, (int) (sr * seconds));
+        buffer.clear();
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, midiNote, velocity), 1);
+        proc->processBlock(buffer, midi);
+        return buffer;
+    };
+    auto rms = [&](const juce::AudioBuffer<float>& b, double start,
+                   double len) {
+        const int first
+            = juce::jlimit(0, b.getNumSamples() - 1, (int) (start * sr));
+        const int count = juce::jlimit(1, b.getNumSamples() - first,
+                                       (int) (len * sr));
+        double sum = 0.0;
+        for (int c = 0; c < b.getNumChannels(); ++c)
+            for (int i = 0; i < count; ++i)
+            {
+                const double v = b.getSample(c, first + i);
+                sum += v * v;
+            }
+        return std::sqrt(sum / (double) (count * b.getNumChannels()));
+    };
+
+    int failures = 0;
+
+    // 1) Sustaining string held 5 s (sample is 3 s): steady level all the
+    //    way through, no fade-out pulse, audible well past the sample end.
+    {
+        const auto buf = renderHeld(sustIdx, 60, 0.9f, 5.0);
+        std::vector<double> bins;
+        for (double t = 1.0; t + 0.1 <= 4.9; t += 0.1)
+            bins.push_back(rms(buf, t, 0.1));
+        std::sort(bins.begin(), bins.end());
+        const double mn = bins.empty() ? 0.0 : bins.front();
+        const double med = bins.empty() ? 0.0 : bins[bins.size() / 2];
+        const double mx = bins.empty() ? 0.0 : bins.back();
+        const double late = rms(buf, 4.0, 0.5);
+        const bool ok = mn > 0.05 && late > 0.05 && mx / mn < 1.6;
+        std::printf("ezorqsustain: sostenido sostenible  min=%.4f med=%.4f "
+                    "max=%.4f late=%.4f -> %s\n",
+                    mn, med, mx, late, ok ? "ok" : "FAIL");
+        if (! ok)
+            ++failures;
+    }
+
+    // 2) Plucked held 4.5 s: first pluck sounds, then it dies and stays
+    //    silent (the second take at 2.5 s must never be reached).
+    {
+        const auto buf = renderHeld(pluckIdx, 60, 0.9f, 4.5);
+        const double early = rms(buf, 0.02, 0.2);
+        const double late = rms(buf, 2.0, 2.2);
+        const bool ok = early > 0.05 && late < 0.004;
+        std::printf("ezorqsustain: pizzicato se apaga  early=%.4f late=%.4f "
+                    "-> %s\n",
+                    early, late, ok ? "ok" : "FAIL");
+        if (! ok)
+            ++failures;
+    }
+
+    // 3) Synthetic staccato (`_St`) held 4.5 s: a brief stab, then silence.
+    {
+        const auto buf = renderHeld(shortIdx, 60, 0.9f, 4.5);
+        const double early = rms(buf, 0.02, 0.2);
+        const double late = rms(buf, 2.0, 2.2);
+        const bool ok = early > 0.02 && late < 0.004;
+        std::printf("ezorqsustain: staccato _St se apaga  early=%.4f "
+                    "late=%.4f -> %s\n",
+                    early, late, ok ? "ok" : "FAIL");
+        if (! ok)
+            ++failures;
+    }
+
+    ezorq::setProbeProgram(-1);
+    cleanup();
+    ezorq::clearProgramCache();
+
+    // 4) Optional audit of every installed program.
+    if (all)
+    {
+        const auto progNames = ezorq::availablePrograms();
+        std::printf("ezorqsustain: auditando %d programas instalados...\n",
+                    progNames.size());
+        int bad = 0;
+        for (int i = 0; i < progNames.size(); ++i)
+        {
+            const bool sustains = ezorq::programSustains(progNames[i]);
+            // Find a playable note for this program.
+            ezorq::setProbeProgram(i);
+            ezorq::clearProgramCache();
+            int note = 60;
+            {
+                std::unique_ptr<juce::AudioProcessor> probe(ezorq::create());
+                probe->setPlayConfigDetails(0, 2, sr, 512);
+                probe->prepareToPlay(sr, 512);
+                ezorq::waitProgramsLoaded();
+                int lo = -1, hi = -1;
+                if (ezorq::probeRange(&lo, &hi))
+                    note = juce::jlimit(lo, hi, (lo + hi) / 2);
+            }
+            const auto buf = renderHeld(i, note, 0.9f, 5.0);
+            std::vector<double> lateBins;
+            for (double t = 1.5; t + 0.25 <= 4.9; t += 0.25)
+                lateBins.push_back(rms(buf, t, 0.25));
+            std::sort(lateBins.begin(), lateBins.end());
+            const double lateMed = lateBins.empty() ? 0.0 : lateBins[lateBins.size() / 2];
+            const double lateMin = lateBins.empty() ? 0.0 : lateBins.front();
+            const double lateMax = lateBins.empty() ? 0.0 : lateBins.back();
+            const double early = rms(buf, 0.02, 0.3);
+            if (sustains)
+            {
+                const bool ok = lateMed > 0.01 && lateMin > 0.25 * lateMed
+                                && lateMax < 4.0 * lateMed;
+                if (! ok)
+                    ++bad;
+                std::printf("ezorqsustain: %-44s sostenido med=%.4f "
+                            "min=%.4f max=%.4f %s\n",
+                            progNames[i].toRawUTF8(), lateMed, lateMin,
+                            lateMax, ok ? "ok" : "FAIL");
+            }
+            else
+            {
+                const bool ok = early > 0.003 && lateMax < 0.004;
+                if (! ok)
+                    ++bad;
+                std::printf("ezorqsustain: %-44s se apaga  early=%.4f "
+                            "lateMax=%.4f %s\n",
+                            progNames[i].toRawUTF8(), early, lateMax,
+                            ok ? "ok" : "FAIL");
+            }
+        }
+        std::printf("ezorqsustain all: %d programas con fallos\n", bad);
+        failures += bad;
+        ezorq::setProbeProgram(-1);
+        ezorq::clearProgramCache();
+    }
+
+    std::printf("ezorqsustain: %s\n",
+                failures == 0 ? "sostenido realista OK"
+                              : "FALLOS DE SOSTENIDO");
+    return failures == 0 ? 0 : 1;
+}
+
+
 int cmdEzInstShots(int program = 0)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -6000,6 +6286,10 @@ int main(int argc, char** argv)
 
     if (cmd == "ezorqpitch")
         return cmdEzOrqPitch();
+
+    if (cmd == "ezorqsustain")
+        return cmdEzOrqSustainTest(argc > 2
+                                   && std::strcmp(argv[2], "all") == 0);
 
     if (cmd == "orqlive" && argc >= 3)
         return cmdOrqLive(argv[2]);

@@ -45,4 +45,10 @@ void clearProgramCache();
 // Root-note range of the first ready instance's loaded program (test hook).
 bool probeRange(int* lo, int* hi);
 
+// True when the program's articulation can be held indefinitely (strings
+// arco/longs/vibrato/tremolo, blown longs/sustain...). Plucked/struck/short
+// articulations decay naturally and EZOrchestra lets them fall silent while
+// the key is held instead of looping them.
+bool programSustains(const juce::String& programStem);
+
 } // namespace ezorq

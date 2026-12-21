@@ -1178,10 +1178,291 @@ struct OrqSound
     // already absolute; the loader must not "correct" them with a detector
     // that has trouble with tremolo/noise.
     char rootKind = 'd';
+    // Envelope analysis (computed once at load, see analyseSampleEnvelope):
+    //  * naturalEnd: where the first recorded note has decayed to ~-28 dB.
+    //    Decaying articulations (pizzicato, spiccato, staccato) stop there
+    //    even when the key is held — a held pluck must fall silent, and a
+    //    multi-take file must not run into the next take cut into it.
+    //  * sustain loop [loopStart, loopEnd) with crossfade xfade: sustaining
+    //    articulations (strings arco, winds, brass) loop inside their steady
+    //    plateau, so holding the key sustains at a natural, constant level.
+    //    loopEnd == 0 means the sound plays through once and dies naturally.
+    int naturalEnd = -1;
+    int loopStart = 0, loopEnd = 0, xfade = 0;
+    bool xfadeEqualPower = false;
 };
 
 using Snd = std::shared_ptr<OrqSound>;
 using SndList = std::vector<Snd>;
+
+// Can a real player hold this articulation indefinitely? Plucked, struck
+// and short articulation samples decay on their own: holding the key must
+// NOT loop them. Sustained articulations (across strings arco/longs,
+// vibrato/tremolo, blown longs/sustain/straight/harmon) can be held and
+// their recording is looped inside its steady plateau.
+static bool articulationSustains(const juce::String& artic,
+                                 const juce::String& instrument)
+{
+    const auto text = (artic + " " + instrument).toLowerCase();
+    for (const char* word :
+         { "pizz", "spic", "stacc", "stac", "short", "shrt", "marc",
+           "piano", "pluck", "guitar", "harp", "banjo", "mandolin",
+           "perc", "drum", "timpani", "marimba", "xylophone",
+           "vibraphone", "celesta", "harpsichord", "clav" })
+        if (text.contains(word))
+            return false;
+    return true;
+}
+
+// Envelope analysis run once per sample when a program loads.
+//
+// Why: the old sustain loop wrapped the LAST half second of the file. On
+// packs whose recording reaches the end of the file (horns, oboes, tuba,
+// trumpets...) that stretch is the recorded release tail — and the tail
+// ramp multiplied it too — so while the key was held the level climbed,
+// faded almost to zero, jumped back to full level and faded again, forever
+// ("se oye y baja, se oye y baja"). Decaying instruments had the opposite
+// problem: they looped the tail/noise forever while held (and multi-take
+// files could even repeat a later pluck cut into the same file).
+//
+// Now:
+//  * every sample gets naturalEnd (first note decayed below ~-28 dB);
+//  * sustaining articulations get a loop region chosen inside the steadiest
+//    stretch of the recorded plateau (never the release tail), crossfaded
+//    into itself with a correlation-aligned boundary so the level stays
+//    flat; plucked/struck articulations get no loop and simply die.
+static void analyseSampleEnvelope(OrqSound& snd, bool allowLoop)
+{
+    snd.naturalEnd = -1;
+    snd.loopStart = snd.loopEnd = snd.xfade = 0;
+    snd.xfadeEqualPower = false;
+    if (snd.data == nullptr || snd.data->getNumChannels() < 1)
+        return;
+    const auto& d = *snd.data;
+    const int len = d.getNumSamples();
+    if (len < 64)
+        return;
+    const float* x = d.getReadPointer(0);
+    const double sr = snd.sampleRate > 0.0 ? snd.sampleRate : 44100.0;
+
+    // 50 ms RMS frames every 25 ms: long enough to average several periods
+    // of a bass note. A shorter window ripples with the waveform itself
+    // below ~100 Hz and made the envelope analysis meaningless there.
+    const int win = juce::jmax(1, (int) (0.05 * sr));
+    const int hop = juce::jmax(1, (int) (0.025 * sr));
+    const int nF = (len - win) / hop + 1;
+    if (nF < 4)
+        return;
+    std::vector<float> env((size_t) nF, 0.f);
+    float peak = 0.f;
+    for (int f = 0; f < nF; ++f)
+    {
+        const float* p = x + f * hop;
+        double acc = 0.0;
+        for (int i = 0; i < win; ++i)
+            acc += (double) p[i] * (double) p[i];
+        env[(size_t) f] = (float) std::sqrt(acc / (double) win);
+        peak = juce::jmax(peak, env[(size_t) f]);
+    }
+    if (peak <= 1e-6f)
+        return;
+    const double hopSec = (double) hop / sr;
+    const int onsetF = juce::jlimit(0, nF - 1, snd.onset / hop);
+
+    // ---- Where the first note naturally dies --------------------------
+    {
+        // Reference peak: loudest frame of the FIRST note (first 0.75 s from
+        // the onset) — a louder later take cut into the same file must not
+        // move the reference or the end scan.
+        const int scanEnd = juce::jmin(nF, onsetF + (int) (0.75 / hopSec));
+        float anchorPeak = 0.f;
+        int anchor = onsetF;
+        for (int f = onsetF; f < scanEnd; ++f)
+            if (env[(size_t) f] > anchorPeak)
+            {
+                anchorPeak = env[(size_t) f];
+                anchor = f;
+            }
+        if (anchorPeak <= 0.f)
+            anchorPeak = peak;
+        const float quiet = anchorPeak * 0.04f; // ~-28 dB
+        const int holdFrames = juce::jmax(1, (int) (0.10 / hopSec));
+        int run = 0;
+        for (int f = anchor; f < nF; ++f)
+        {
+            if (env[(size_t) f] < quiet)
+            {
+                if (++run >= holdFrames)
+                {
+                    snd.naturalEnd = (f - run + 1) * hop;
+                    break;
+                }
+            }
+            else
+                run = 0;
+        }
+        if (snd.naturalEnd > 0)
+            snd.naturalEnd = juce::jlimit(0, len - 1, snd.naturalEnd);
+    }
+
+    if (! allowLoop)
+        return;
+
+    // ---- Sustain loop: steadiest stretch of the plateau ---------------
+    std::vector<float> active;
+    active.reserve((size_t) nF);
+    for (int f = onsetF; f < nF; ++f)
+        if (env[(size_t) f] >= peak * 0.10f)
+            active.push_back(env[(size_t) f]);
+    if (active.size() < 6)
+        return;
+    std::nth_element(active.begin(),
+                     active.begin() + (std::ptrdiff_t) (active.size() / 2),
+                     active.end());
+    const float ref = active[active.size() / 2];
+    const float steadyThr = ref * 0.45f;
+
+    // Longest contiguous steady run from the onset (the plateau; the
+    // recorded release fall-off is below steadyThr and stays out).
+    int runStart = 0, runLen = 0;
+    for (int f = onsetF; f < nF;)
+    {
+        if (env[(size_t) f] < steadyThr)
+        {
+            ++f;
+            continue;
+        }
+        int g = f;
+        while (g < nF && env[(size_t) g] >= steadyThr)
+            ++g;
+        if (g - f > runLen)
+        {
+            runLen = g - f;
+            runStart = f;
+        }
+        f = g;
+    }
+    if (runLen * hopSec < 0.45) // too short to loop convincingly
+        return;
+
+    // Trim the attack and the start of the recorded release.
+    const int trimA = (int) std::lround(
+        juce::jmin(0.15, 0.15 * runLen * hopSec) / hopSec);
+    const int trimB = (int) std::lround(
+        juce::jmin(0.25, 0.20 * runLen * hopSec) / hopSec);
+    const int a0 = runStart + trimA;
+    const int a1 = runStart + runLen - trimB;
+    if (a1 <= a0 || (a1 - a0) * hopSec < 0.30)
+        return;
+
+    // Best ~1 s window: low level variance, similar level at both edges,
+    // representative loudness (prefer the body over a whisper).
+    const int wFrames
+        = juce::jmin(a1 - a0, (int) std::lround(1.0 / hopSec));
+    if (wFrames < 8)
+        return;
+    double bestScore = 1e30;
+    int bestStart = a0;
+    for (int s = a0; s + wFrames <= a1; ++s)
+    {
+        double mean = 0.0;
+        for (int k = 0; k < wFrames; ++k)
+            mean += (double) env[(size_t) (s + k)];
+        mean /= (double) wFrames;
+        if (mean <= 1e-9)
+            continue;
+        double var = 0.0;
+        for (int k = 0; k < wFrames; ++k)
+        {
+            const double dv = (double) env[(size_t) (s + k)] - mean;
+            var += dv * dv;
+        }
+        const double cv = std::sqrt(var / (double) wFrames) / mean;
+        const double edge
+            = std::abs((double) env[(size_t) s]
+                       - (double) env[(size_t) (s + wFrames - 1)])
+              / mean;
+        const double score = cv + 0.5 * edge + 0.05 * (1.0 - mean / peak);
+        if (score < bestScore)
+        {
+            bestScore = score;
+            bestStart = s;
+        }
+    }
+    int L = bestStart * hop;
+    int R = (bestStart + wFrames) * hop;
+    if (R > len - 1)
+        R = len - 1;
+    if (L < 0)
+        L = 0;
+
+    // Crossfade window: 30 ms — short enough that vibrato cannot rotate its
+    // phase much, long enough to smooth the splice.
+    int X = (int) (0.03 * sr);
+    X = juce::jlimit(8, juce::jmax(8, (R - L) / 4), X);
+
+    // Phase alignment: choose the exact position R where the blend lands by
+    // correlating [R-X, R) with [L, L+X). A quasi-periodic tone lines up
+    // within one period, and then a linear blend is level-flat (no dip, no
+    // +3 dB bump). Uncorrelated boundaries use an equal-power blend.
+    auto correlation = [&](int r) {
+        const int w = juce::jmin(X, 1024);
+        const float* pb = x + L;
+        const float* pa = x + r - X;
+        double ab = 0.0, aa = 0.0, bb = 0.0;
+        for (int k = 0; k < w; ++k)
+        {
+            ab += (double) pa[k] * (double) pb[k];
+            aa += (double) pa[k] * (double) pa[k];
+            bb += (double) pb[k] * (double) pb[k];
+        }
+        if (aa <= 1e-12 || bb <= 1e-12)
+            return 0.0;
+        return ab / std::sqrt(aa * bb);
+    };
+    const double rootHz
+        = 440.0 * std::pow(2.0, (double) (snd.rootNote - 69) / 12.0);
+    const double period
+        = (sr / rootHz) * std::pow(2.0, (double) snd.tuneCents / 1200.0);
+    {
+        const int minR = L + juce::jmax(3 * X, (int) (0.25 * sr));
+        const int maxR = juce::jmin(len - 1, a1 * hop);
+        const int span = (int) (1.5 * period) + 2;
+        const int lo = juce::jmax(minR, R - span);
+        const int hi = juce::jmin(maxR, R + span);
+        if (hi > lo)
+        {
+            const int coarse = juce::jmax(1, (int) period / 32);
+            double bestC = -2.0;
+            int bestR = R;
+            for (int r = lo; r <= hi; r += coarse)
+            {
+                const double c = correlation(r);
+                if (c > bestC) { bestC = c; bestR = r; }
+            }
+            for (int r = juce::jmax(lo, bestR - coarse);
+                 r <= juce::jmin(hi, bestR + coarse); ++r)
+            {
+                const double c = correlation(r);
+                if (c > bestC) { bestC = c; bestR = r; }
+            }
+            if (bestC > 0.5)
+            {
+                R = bestR;
+                snd.xfadeEqualPower = false;
+            }
+            else
+                snd.xfadeEqualPower = true;
+        }
+        else
+            snd.xfadeEqualPower = true;
+    }
+    if (R - L <= 2 * X)
+        return; // degenerate: fall back to natural play-through
+    snd.loopStart = L;
+    snd.loopEnd = R;
+    snd.xfade = X;
+}
 
 // The published sound table. Voices copy the list (cheap shared_ptr
 // copies) at note-start; a program swap therefore never frees a sound a
@@ -1280,8 +1561,6 @@ struct OrqVoice : juce::SynthesiserVoice
                      current_->keyHi, current_->velLo, current_->velHi);
         note_ = midiNote;
         setKeyBit(true);
-        const double hz = 440.0
-                          * std::pow(2.0, (midiNote - 69) / 12.0);
         pos_ = current_->onset;
         active_ = true;
         releasing_ = false;
@@ -1305,35 +1584,42 @@ struct OrqVoice : juce::SynthesiserVoice
             releaseCoef_ =
                 std::exp(-1.0 / (0.08 * juce::jmax(1.0, sampleRate_)));
         }
-        // Phase-coherent sustain loop: length = whole periods of the played
-        // note (in INPUT frames), so the wrap lands on the same waveform
-        // phase — no click. While the note is held the sound sustains
-        // indefinitely; on release it continues to the natural tail.
-        {
-            const double periodSmp = sampleRate_ / hz; // output smp/period
-            const double target = 0.5 * sampleRate_;   // ~0.5s of loop
-            const double periods =
-                juce::jmax(1.0, std::floor(target / periodSmp));
-            loopLen_ = (int) (periodSmp * periods * ratio_);
-            if (current_->shortMode)
-                loopLen_ = 0; // staccato: let the recording die naturally
-            // Wrap just before the file's final noise floor.
-            loopEnd_ = juce::jmax(
-                current_->onset + 2,
-                current_->data->getNumSamples() - (int) (0.05 * sampleRate_)
-                    - 1);
-            if (loopLen_ <= 0 || loopLen_ > loopEnd_ - current_->onset)
-                loopLen_ = 0; // too short to loop — play through
-        }
+        // Sustain loop, analysed once per sample at load: sustaining
+        // articulations loop inside their steady plateau (crossfaded, not
+        // the old tail wrap that pulsed "loud → fade → loud → fade");
+        // plucked/struck articulations have no loop and die naturally.
+        loopStart_ = current_->loopStart;
+        loopEnd_ = current_->loopEnd;
+        xfade_ = current_->xfade;
+        xfadeEqualPower_ = current_->xfadeEqualPower;
+        naturalEnd_ = current_->naturalEnd;
+        // A short decay for the synthetic staccato variants (Alpine's
+        // script plays its sustains SHORT with a fast envelope). Holding a
+        // key on a `_St` program must behave like a staccato — a brief stab
+        // that dies — not like a held long note.
+        shortMode_ = current_->shortMode;
+        // 0.35 s time constant: a staccato-like stab that dies well within
+        // ~2.5 s even if the key stays down, while keeping enough body in
+        // the first 0.8 s for the chromatic pitch audit to identify it.
+        shortDecay_ = shortMode_
+                          ? (float) std::exp(-1.0 / (0.35 * sampleRate_))
+                          : 1.f;
+        loopActive_ = loopStart_ > 0 && loopEnd_ - loopStart_ > 2 * xfade_;
     }
 
     void stopNote(float, bool allowTailOff) override
     {
         releasing_ = true;
         setKeyBit(false);
+        // Lifted inside the loop's crossfade zone: let this pass finish its
+        // blend (cutting it mid-fade would click); anywhere else the loop
+        // simply stops and the recording continues into its natural tail.
+        if (loopActive_ && pos_ < (double) (loopEnd_ - xfade_))
+            loopActive_ = false;
         if (! allowTailOff)
         {
             active_ = false;
+            loopActive_ = false;
             clearCurrentNote();
         }
     }
@@ -1372,7 +1658,16 @@ struct OrqVoice : juce::SynthesiserVoice
 
         // Natural tail: fade out over the last 1s of the sample so it
         // doesn't end abruptly. This is how a wind player runs out of air.
-        const int fadeStart = juce::jmax(0, len - (int) sampleRate_);
+        // Only applied OUTSIDE the sustain loop — the old code multiplied
+        // this ramp into the loop region at the end of the file, which made
+        // every loop pass fade out again.
+        const double srcRate
+            = current_->sampleRate > 0.0 ? current_->sampleRate : 44100.0;
+        const int fadeStart = juce::jmax(0, len - (int) srcRate);
+        const int stopAt = naturalEnd_ > 0
+                               ? juce::jmin(naturalEnd_, len - 1)
+                               : len - 1;
+        const double edgeFade = juce::jmax(1.0, 0.03 * sampleRate_);
 
         // Pitch bend is the only pitch gesture. Fixed ±2 semitones, sampled
         // once per block: no synthetic vibrato or pitch envelope fighting
@@ -1381,34 +1676,84 @@ struct OrqVoice : juce::SynthesiserVoice
                                      ? perf_->pitchBend.load() * 2.0
                                      : 0.0;
         const double ratioNow = ratio_ * std::exp2(bendSemis / 12.0);
+        // Channel 0 holds the mono image made at load time (the same
+        // signal the pitch detector measured).
+        auto readAt = [&d, len](double p) -> float {
+            if (p <= 0.0)
+                return d.getSample(0, 0);
+            const int i0 = (int) p;
+            if (i0 >= len - 1)
+                return d.getSample(0, len - 1);
+            const float frac = (float) (p - (double) i0);
+            return d.getSample(0, i0) * (1.f - frac)
+                   + d.getSample(0, i0 + 1) * frac;
+        };
 
         for (int i = 0; i < numSamples; ++i)
         {
-            int ip = (int) pos_;
-            // Sustain: while held, wrap back a whole-period length instead
-            // of running off the end of the recording.
-            if (! releasing_ && loopLen_ > 0 && ip >= loopEnd_)
+            bool blending = false;
+            double bpos = 0.0;
+            if (loopActive_)
             {
-                pos_ -= loopLen_;
-                ip = (int) pos_;
+                // Sustain: while held, wrap back to the loop body (the
+                // crossfade already landed on loopStart + xfade).
+                if (pos_ >= (double) loopEnd_)
+                {
+                    pos_ -= (double) (loopEnd_ - loopStart_ - xfade_);
+                    if (releasing_)
+                        loopActive_ = false;
+                }
+                if (loopActive_)
+                {
+                    const double blendStart
+                        = (double) (loopEnd_ - xfade_);
+                    if (pos_ >= blendStart)
+                    {
+                        blending = true;
+                        bpos = (double) loopStart_ + (pos_ - blendStart);
+                    }
+                }
             }
-            if (ip >= len - 1)
+            if (! loopActive_ && pos_ >= (double) stopAt)
             {
+                // A decaying articulation (pizzicato, spiccato...) has run
+                // out of sound even though the key is still down: stop it
+                // instead of looping its silence.
                 setKeyBit(false);
                 active_ = false;
                 clearCurrentNote();
                 break;
             }
-            const float frac = (float) (pos_ - ip);
-            // Channel 0 holds the mono image made at load time (the same
-            // signal the pitch detector measured).
-            float sm = d.getSample(0, ip) * (1.f - frac)
-                       + d.getSample(0, ip + 1) * frac;
-            // Natural tail fade at the end of the recording.
-            float tail = 1.f;
-            if (ip >= fadeStart)
-                tail = (float) (len - ip) / (float) (len - fadeStart);
-            sm *= tail;
+            float sm = readAt(pos_);
+            if (blending)
+            {
+                const float t = juce::jlimit(
+                    0.f, 1.f,
+                    (float) ((pos_ - (double) (loopEnd_ - xfade_))
+                             / (double) xfade_));
+                const float b = readAt(bpos);
+                if (xfadeEqualPower_)
+                    sm = sm * std::cos(t * 1.5707963f)
+                         + b * std::sin(t * 1.5707963f);
+                else
+                    sm = sm * (1.f - t) + b * t;
+            }
+            else if (! loopActive_)
+            {
+                // Natural tail fade at the end of the recording, plus a
+                // short fade when a decaying sample is stopped early.
+                float tail = 1.f;
+                const int ip = (int) pos_;
+                if (ip >= fadeStart)
+                    tail = (float) (len - ip) / (float) (len - fadeStart);
+                if (naturalEnd_ > 0 && stopAt < len - 1)
+                {
+                    const double remain = (double) stopAt - pos_;
+                    if (remain < edgeFade)
+                        tail *= (float) juce::jmax(0.0, remain / edgeFade);
+                }
+                sm *= tail;
+            }
             sm *= env_ * lvl * velocityGain_;
             for (int c = 0; c < out.getNumChannels(); ++c)
                 out.addSample(c, startSample + i, sm);
@@ -1427,6 +1772,8 @@ struct OrqVoice : juce::SynthesiserVoice
             }
             if (releasing_)
                 env_ *= releaseCoef_;
+            else if (shortMode_)
+                env_ *= shortDecay_;
             if (env_ < 0.0005)
             {
                 setKeyBit(false);
@@ -1523,7 +1870,11 @@ private:
     }
     double sampleRate_ = 48000.0;
     double pos_ = 0.0, ratio_ = 1.0;
-    int loopLen_ = 0, loopEnd_ = 0;
+    int loopStart_ = 0, loopEnd_ = 0, xfade_ = 0;
+    int naturalEnd_ = -1;
+    bool loopActive_ = false, xfadeEqualPower_ = false;
+    bool shortMode_ = false;
+    float shortDecay_ = 1.f;
     float env_ = 1.0f, releaseCoef_ = 0.999f;
     float atkRate_ = 0.f;
     bool attacking_ = false;
@@ -2061,7 +2412,15 @@ private:
         }
 
         // Decode everything first, then swap atomically for the voices.
-        const bool shortProgram = x->getBoolAttribute("short", false);
+        const bool shortProgram
+            = x->getBoolAttribute("short", false)
+              || file.getFileNameWithoutExtension().endsWithIgnoreCase("_St");
+        // Only genuinely sustained articulations may loop while held;
+        // plucked/struck/staccato ones must die naturally.
+        const bool allowLoop
+            = ! shortProgram
+              && articulationSustains(x->getStringAttribute("artic"),
+                                      x->getStringAttribute("instrument"));
         SndList fresh;
         auto& formats = sharedFormats();
 
@@ -2469,6 +2828,12 @@ private:
                          "shift %+d, rango %d-%d\n",
                          index, gs.size(), fresh.size(), logShift, lo, hi);
         }
+
+        // Envelope analysis (sustain loop inside the plateau + natural end
+        // of the first note) needs the FINAL root note and tuning of every
+        // sample. Done once per program (results are cached with it).
+        for (const auto& snd : fresh)
+            analyseSampleEnvelope(*snd, allowLoop);
 
         // Key ranges: per UNIQUE root note, now that every root is FINAL —
         // the trigger zone follow the true pitch of the recording. Keeping
@@ -4108,6 +4473,27 @@ bool probeRange(int* lo, int* hi)
                 return true;
             }
         }
+    return false;
+}
+
+bool programSustains(const juce::String& programStem)
+{
+    const juce::String fname = programStem.replace(" ", "_") + ".json";
+    for (const auto& dir : programDirectories())
+    {
+        const auto f = dir.getChildFile(fname);
+        if (! f.existsAsFile())
+            continue;
+        auto x = juce::parseXML(f);
+        if (x == nullptr)
+            return false;
+        const bool shortProgram
+            = x->getBoolAttribute("short", false)
+              || programStem.endsWithIgnoreCase("_St");
+        return ! shortProgram
+               && articulationSustains(x->getStringAttribute("artic"),
+                                       x->getStringAttribute("instrument"));
+    }
     return false;
 }
 
