@@ -1770,17 +1770,15 @@ struct OrqVoice : juce::SynthesiserVoice
             else if (! loopActive_)
             {
                 // Natural tail fade at the end of the recording, plus a
-                // short fade when a decaying sample is stopped early.
+                // short fade right before the stop point (naturalEnd or the
+                // end of the sample) so the voice never cuts in a click.
                 float tail = 1.f;
                 const int ip = (int) pos_;
                 if (ip >= fadeStart)
                     tail = (float) (len - ip) / (float) (len - fadeStart);
-                if (naturalEnd_ > 0 && stopAt < len - 1)
-                {
-                    const double remain = (double) stopAt - pos_;
-                    if (remain < edgeFade)
-                        tail *= (float) juce::jmax(0.0, remain / edgeFade);
-                }
+                const double remain = (double) stopAt - pos_;
+                if (remain < edgeFade)
+                    tail *= (float) juce::jmax(0.0, remain / edgeFade);
                 sm *= tail;
             }
             sm *= env_ * lvl * velocityGain_;
