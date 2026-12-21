@@ -1430,8 +1430,8 @@ static void analyseSampleEnvelope(OrqSound& snd, bool allowLoop)
         // would push the loop end toward the recorded release and could
         // bring back the very level fall-off the plateau loop avoids.
         const int span = (int) (1.5 * period) + 2;
-        const int lo = juce::jmax(minR, R - span);
         const int hi = R;
+        const int lo = juce::jmin(hi, juce::jmax(minR, R - span));
         if (hi > lo)
         {
             const int coarse = juce::jmax(1, (int) period / 32);
@@ -1530,11 +1530,9 @@ struct CrossfadeTable
     }
 };
 
-static const CrossfadeTable& crossfadeTable()
-{
-    static const CrossfadeTable table;
-    return table;
-}
+// Constructed once at library load (not lazily on the audio thread): the
+// audio loop must not pay ~8k trig calls on its first crossfade.
+static const CrossfadeTable g_crossfadeTable;
 
 struct OrqVoice : juce::SynthesiserVoice
 {
@@ -1761,8 +1759,8 @@ struct OrqVoice : juce::SynthesiserVoice
                 {
                     const int idx = juce::jlimit(
                         0, 4096, (int) (t * 4096.f + 0.5f));
-                    const auto& tbl = crossfadeTable();
-                    sm = sm * tbl.cosv[idx] + b * tbl.sinv[idx];
+                    sm = sm * g_crossfadeTable.cosv[idx]
+                         + b * g_crossfadeTable.sinv[idx];
                 }
                 else
                     sm = sm * (1.f - t) + b * t;
