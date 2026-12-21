@@ -1774,9 +1774,11 @@ struct OrqVoice : juce::SynthesiserVoice
                 const int ip = (int) pos_;
                 if (ip >= fadeStart)
                     tail = (float) (len - ip) / (float) (len - fadeStart);
+                const double fadeLen = juce::jmin(
+                    edgeFade, juce::jmax(1.0, (double) stopAt * 0.5));
                 const double remain = (double) stopAt - pos_;
-                if (remain < edgeFade)
-                    tail *= (float) juce::jmax(0.0, remain / edgeFade);
+                if (remain < fadeLen)
+                    tail *= (float) juce::jmax(0.0, remain / fadeLen);
                 sm *= tail;
             }
             sm *= env_ * lvl * velocityGain_;
