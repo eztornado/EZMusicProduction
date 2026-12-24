@@ -14,7 +14,12 @@ set -euo pipefail
 DEST="${1:-$HOME/Library/Application Support/EZMusicProduction/soundfonts}"
 mkdir -p "$DEST"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+cleanup() {
+  rm -rf "$TMP"
+  rm -f "$DEST/.UprightPianoKW-20220221.sf2.tmp" \
+    "$DEST/.GeneralUser-GS.sf2.tmp"
+}
+trap cleanup EXIT
 
 download() { # $1 = url, $2 = salida
   curl -fL --retry 3 --retry-delay 2 --max-time 300 -o "$2" "$1"

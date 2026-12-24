@@ -561,6 +561,8 @@ int velocityFromLayer(int layer)
 // Explicit words (pp..ff, SOFT/MID/LOUD/HARD) win over ordinal layer tags
 // `_vN` / `_vel_N`. Require the underscore separator and a token boundary so
 // version markers such as "Violin v2 C4.wav" are not read as layers.
+// Libraries naming layers `Violin-v2` or `VlnV2` (no underscore) are
+// intentionally not detected here: the supported convention is `_vN`.
 int velocityTagFromStem(const juce::String& stem)
 {
     const auto tokens = juce::StringArray::fromTokens(stem, "_- .", "");
@@ -1231,6 +1233,7 @@ struct OrqSound
     // False only for a JSON without `v`/`vel` whose filename also carries no
     // dynamics marker: such legacy entries fall back to count-based tiling.
     bool velTagExplicit = true;
+    bool velTagInJson = false;
     juce::String rrKey;
     bool shortMode = false;
     // Provenance of rootNote: 'n' = filename note name, 'i' = calibrated
@@ -2545,6 +2548,7 @@ private:
                 snd->rootKind = kind.isNotEmpty() ? kind[0] : 'd';
                 if (e->hasAttribute("v"))
                 {
+                    snd->velTagInJson = true;
                     snd->velTag = e->getIntAttribute("v", 100);
                     // JSON from the previous scanner collapsed Alpine `_vN`
                     // and SOFT/LOUD packs to v=100. Recover their real layers
@@ -2560,6 +2564,7 @@ private:
                 else if (e->hasAttribute("vel"))
                 {
                     // Alternate/legacy schema that named the field `vel`.
+                    snd->velTagInJson = true;
                     snd->velTag = e->getIntAttribute("vel", 100);
                 }
                 else
@@ -3035,11 +3040,19 @@ private:
                 size_t j = i;
                 while (j < entries.size() && entries[j].note == entries[i].note)
                     ++j;
-                bool legacyUnexplicit = false;
+                bool anyJsonTag = false, anyUnexplicit = false;
                 for (size_t k = i; k < j; ++k)
+                {
+                    if (entries[k].sound->velTagInJson)
+                        anyJsonTag = true;
                     if (! entries[k].sound->velTagExplicit)
-                        legacyUnexplicit = true;
-                if (legacyUnexplicit)
+                        anyUnexplicit = true;
+                }
+                // Only a note whose entries carry NO stored JSON tag and
+                // include entries with no name-derived tag is truly legacy.
+                // If any entry came with `v`/`vel`, mixed metadata must not
+                // override the explicit tags with count-based tiling.
+                if (! anyJsonTag && anyUnexplicit)
                 {
                     // Old JSON without any dynamics metadata: preserve the
                     // previous count-based layer tiling.
