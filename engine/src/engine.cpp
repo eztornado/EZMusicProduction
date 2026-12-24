@@ -4498,6 +4498,31 @@ juce::Result Engine::newProject(double sampleRate)
     return juce::Result::ok();
 }
 
+namespace {
+// Instrument tracks start with an EZ Reverb insert: dry samples (GM piano,
+// orchestra) sound flat and synthetic. EZ Reverb's default mix is 32 %, the
+// intended room level. Existing tracks/projects are never modified.
+void addDefaultInstrumentFx(PluginHost& host, Track& track)
+{
+    if (track.type != Track::Type::Instrument)
+        return;
+    for (const auto& slot : track.fx)
+        if (slot.name.equalsIgnoreCase("EZ Reverb")
+            || slot.pluginUid.containsIgnoreCase("ezverb"))
+            return;
+    for (int i = 0; i < host.builtinCount(); ++i)
+        if (auto desc = host.descriptionAt(i))
+            if (desc->fileOrIdentifier == "internal:ezverb")
+            {
+                FxSlot slot;
+                slot.pluginUid = desc->createIdentifierString();
+                slot.name = desc->name;
+                track.fx.push_back(slot);
+                return;
+            }
+}
+} // namespace
+
 TrackId Engine::addTrack(const juce::String& name, int colorIndex, Track::Type type)
 {
     const std::scoped_lock lock(editMutex_);
@@ -4512,6 +4537,7 @@ TrackId Engine::addTrack(const juce::String& name, int colorIndex, Track::Type t
     track.name = name.isEmpty() ? "Track " + juce::String((int) track.id) : name;
     track.colorIndex = colorIndex;
     track.type = type;
+    addDefaultInstrumentFx(pluginHost_, track);
     const TrackId newId = track.id;
     project->tracks.push_back(std::move(track));
 
@@ -6252,6 +6278,7 @@ juce::Result Engine::applyAiArrangement(const juce::String& json)
                         juce::Decibels::decibelsToGain((float) planned.volumeDb));
                 if (planned.hasPan)
                     fresh.pan = (float) planned.pan;
+                addDefaultInstrumentFx(pluginHost_, fresh);
                 project.tracks.push_back(std::move(fresh));
                 track = &project.tracks.back();
                 created = true;
@@ -8792,6 +8819,7 @@ juce::Result Engine::importMidiProject(const juce::File& file)
             newTrack.name += juce::String::fromUTF8(" (batería)");
         newTrack.type = Track::Type::Instrument;
         newTrack.clips.push_back(std::move(clip));
+        addDefaultInstrumentFx(pluginHost_, newTrack);
         project.tracks.push_back(std::move(newTrack));
         ++imported;
     }

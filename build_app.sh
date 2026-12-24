@@ -81,6 +81,16 @@ sign_bundle() { # $1 = ruta del .app
 }
 APP=build/macos/Build/Products/Release/EZMusicProduction.app
 cp "../$BUILD_DIR/engine/libcadence_engine.dylib" "$APP/Contents/MacOS/"
+# SF2 redistribuibles empaquetados (la build universal no puede cargar SF3):
+# piano Upright KW (CC0) y GM GeneralUser GS. Se cachean en la carpeta de
+# usuario; si no hay red se reutiliza lo ya descargado.
+SF_CACHE="${EZ_SOUNDFONTS_CACHE:-$HOME/Library/Application Support/EZMusicProduction/soundfonts}"
+../tools/fetch_soundfonts.sh "$SF_CACHE" || echo "aviso: soundfonts no descargados"
+SF_DEST="$APP/Contents/Resources/soundfonts"
+mkdir -p "$SF_DEST"
+for f in "GeneralUser GS.sf2" "UprightPianoKW-20220221.sf2" "UprightPianoKW.sf2"; do
+  if [ -f "$SF_CACHE/$f" ]; then cp "$SF_CACHE/$f" "$SF_DEST/"; fi
+done
 sign_bundle "$APP"
 # The Debug bundle (left over from `flutter run` sessions) must not keep a
 # stale engine: launching it would silently run old code.

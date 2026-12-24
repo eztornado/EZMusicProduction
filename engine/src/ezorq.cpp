@@ -535,12 +535,26 @@ int instrumentRangeHigh(const juce::String& instrumentLower)
 int velocityFromDynamic(const juce::String& dyn)
 {
     if (dyn == "pp") return 24;
-    if (dyn == "p") return 48;
-    if (dyn == "mp") return 72;
+    if (dyn == "p" || dyn == "soft") return 48;
+    if (dyn == "mp" || dyn == "mid") return 72;
     if (dyn == "mf") return 88;
-    if (dyn == "f") return 104;
+    if (dyn == "f" || dyn == "loud" || dyn == "hard") return 104;
     if (dyn == "ff") return 120;
     return 100;
+}
+
+// Library layer tags (`_v1.._v3` in Alpine/VSCO, `_vel_1.._vel_5` in the
+// Violas spiccato pack) are ordinal dynamics: 1 = softest, 5 = loudest.
+// Some packs repeat the five layers for a second take set (`_vel_6..10`);
+// wrapping beyond 5 merges those takes into the same velocity range so the
+// loader cycles them as round-robins instead of inventing middle layers
+// that jump loud→soft.
+int velocityFromLayer(int layer)
+{
+    if (layer < 1)
+        layer = 1;
+    const int wrapped = ((layer - 1) % 5) + 1;
+    return wrapped * 24;
 }
 
 // Source-family key: separates different sample packs that a scanned JSON
@@ -901,16 +915,47 @@ int scanLibrary(const juce::File& root, const juce::File& outDir)
                              f.getFileName().toRawUTF8(), note, hz);
             }
 
-            // Dynamics token (_ff/_f/_p/_pp/_mf/_mp) if present.
+            // Dynamics token (_ff/_f/_p/_pp/_mf/_mp) if present. Explicit
+            // dynamics win; otherwise parse ordinal layer tags: Alpine and
+            // VSCO encode them as `_v1/_v2/_v3`, the Alpine Violas spiccato
+            // pack as `_vel_1.._vel_10`. Without this every take landed in
+            // the same layer and real soft/loud layers alternated as bogus
+            // round-robins.
             int vel = 100;
+            bool velSet = false;
             for (const auto& tok : tokens)
             {
                 const juce::String d = tok.toLowerCase();
                 if (d == "pp" || d == "p" || d == "mp" || d == "mf"
-                    || d == "f" || d == "ff")
+                    || d == "f" || d == "ff" || d == "soft"
+                    || d == "mid" || d == "loud" || d == "hard")
                 {
                     vel = velocityFromDynamic(d);
+                    velSet = true;
                     break;
+                }
+            }
+            if (! velSet)
+            {
+                for (int ti = 0; ti < tokens.size(); ++ti)
+                {
+                    const juce::String d = tokens[ti].toLowerCase();
+                    if (d.length() >= 2 && d[0] == 'v'
+                        && d.substring(1).containsOnly("0123456789"))
+                    {
+                        vel = velocityFromLayer(
+                            d.substring(1).getIntValue());
+                        velSet = true;
+                        break;
+                    }
+                    if (d == "vel" && ti + 1 < tokens.size()
+                        && tokens[ti + 1].containsOnly("0123456789"))
+                    {
+                        vel = velocityFromLayer(
+                            tokens[ti + 1].getIntValue());
+                        velSet = true;
+                        break;
+                    }
                 }
             }
 
@@ -1171,6 +1216,10 @@ struct OrqSound
     float tuneCents = 0.f;
     int keyLo = 0, keyHi = 127;
     int velLo = 0, velHi = 127;
+    // Dynamics label written by the scanner (p=48, mf=88, ff=120, layer
+    // tags 24..120). Used to group true velocity layers; duplicates with
+    // the same label are round-robin takes, not extra layers.
+    int velTag = 100;
     juce::String rrKey;
     bool shortMode = false;
     // Provenance of rootNote: 'n' = filename note name, 'i' = calibrated
@@ -1851,8 +1900,16 @@ public:
                     same.push_back(s);
             if (same.size() > 1)
             {
-                rr_ = (rr_ + 1) % (int) same.size();
-                best = same[(size_t) rr_];
+                // Shared per-note counter: a per-voice counter starts at 0
+                // on every fresh voice, so repeated notes sung by different
+                // voices restarted on the same take (machine-gun effect).
+                const auto n = (std::uint32_t) same.size();
+                const std::uint32_t tick =
+                    rrCounters_ != nullptr
+                        ? (*rrCounters_)[(size_t) (note & 127)].fetch_add(
+                              1, std::memory_order_relaxed)
+                        : (std::uint32_t) rr_++;
+                best = same[(size_t) (tick % n)];
             }
             return best;
         }
@@ -1875,13 +1932,15 @@ public:
     void bind(TableRef* tables, const std::atomic<float>* level,
               std::atomic<std::uint64_t>* mask,
               const std::array<std::atomic<float>, 2>* adsr = nullptr,
-              PerformanceParams* perf = nullptr)
+              PerformanceParams* perf = nullptr,
+              std::array<std::atomic<std::uint32_t>, 128>* rrCounters = nullptr)
     {
         tables_ = tables;
         level_ = level;
         mask_ = mask;
         adsr_ = adsr;
         perf_ = perf;
+        rrCounters_ = rrCounters;
     }
 
 private:
@@ -1911,6 +1970,7 @@ private:
     const std::atomic<float>* level_ = nullptr;
     std::atomic<std::uint64_t>* mask_ = nullptr;
     PerformanceParams* perf_ = nullptr;
+    std::array<std::atomic<std::uint32_t>, 128>* rrCounters_ = nullptr;
 
     float velocity_ = 0.8f;
     float velocityGain_ = 1.f;
@@ -2012,11 +2072,13 @@ public:
         addParameter(reverbDamp_);
 
         synth_.addSound(new AnySound());
+        for (auto& c : rrCounter_)
+            c.store(0, std::memory_order_relaxed);
         for (int v = 0; v < 16; ++v)
         {
             auto* voice = new OrqVoice();
             voice->bind(&tableRef_, &voiceLevel_, &activeMask_, &adsr_,
-                        &perf_);
+                        &perf_, &rrCounter_);
             synth_.addVoice(voice);
         }
         {
@@ -2470,8 +2532,10 @@ private:
                 snd->rootNote = e->getIntAttribute("n", 60);
                 const auto kind = e->getStringAttribute("k", "d");
                 snd->rootKind = kind.isNotEmpty() ? kind[0] : 'd';
-                snd->velLo = e->getIntAttribute("v", 100) - 16;
-                snd->velHi = e->getIntAttribute("v", 100) + 16;
+                snd->velTag = e->getIntAttribute("v", 100);
+                snd->velLo = snd->velTag - 16;
+                snd->velHi = snd->velTag + 16;
+                snd->rrKey = e->getStringAttribute("rr");
                 snd->shortMode = shortProgram;
                 // AudioBuffer::read does NOT resize the destination —
                 // an unsized buffer reads 0 samples (silent instrument).
@@ -2896,27 +2960,6 @@ private:
             }
         }
 
-        // Velocity layers of the same note tile 0..127: the pack's labels
-        // are dynamics (p/mf/ff), not MIDI velocities, so a plain 100±16
-        // window would leave whole notes unreachable at soft/hard dynamics.
-        {
-            size_t i = 0;
-            while (i < entries.size())
-            {
-                size_t j = i;
-                while (j < entries.size() && entries[j].note == entries[i].note)
-                    ++j;
-                const int layers = (int) (j - i);
-                for (int k = 0; k < layers; ++k)
-                {
-                    auto* snd = entries[i + (size_t) k].sound;
-                    snd->velLo = (k * 128) / layers;
-                    snd->velHi = (((k + 1) * 128) / layers) - 1;
-                }
-                i = j;
-            }
-        }
-
         // Loudness normalization: field-recording packs sit at wildly
         // different levels (Alpine flutes peak at -34 dB). Scale the whole
         // program to 0.5 peak, preserving relative dynamics.
@@ -2940,6 +2983,12 @@ private:
         // Velocity layers must TILE 0..127 per root note — packs ship sparse
         // dynamics (pp=24, ff=120) and a velocity in the gap (e.g. 100)
         // matches NO layer: silent notes.
+        //
+        // Group by the dynamics label, not by sample count: several takes
+        // with the same label are round-robin alternatives of ONE layer.
+        // Counting them as separate layers made repeated notes alternate
+        // between a soft and a loud take ("phantom round-robin") instead of
+        // varying timbre with real dynamics.
         {
             size_t i = 0;
             while (i < entries.size())
@@ -2947,14 +2996,22 @@ private:
                 size_t j = i;
                 while (j < entries.size() && entries[j].note == entries[i].note)
                     ++j;
-                const size_t layers = j - i;
-                for (size_t k = 0; k < layers; ++k)
+                std::vector<int> tags;
+                tags.reserve(j - i);
+                for (size_t k = i; k < j; ++k)
+                    tags.push_back(entries[k].sound->velTag);
+                std::sort(tags.begin(), tags.end());
+                tags.erase(std::unique(tags.begin(), tags.end()), tags.end());
+                const int layers = (int) tags.size();
+                for (size_t k = i; k < j; ++k)
                 {
-                    const int vlo = (int) ((k * 128) / layers);
-                    const int vhi = (int) (((k + 1) * 128) / layers) - 1;
-                    auto* snd = entries[i + k].sound;
-                    snd->velLo = vlo;
-                    snd->velHi = vhi;
+                    auto* snd = entries[k].sound;
+                    const int rank = (int) (std::lower_bound(
+                                                tags.begin(), tags.end(),
+                                                snd->velTag)
+                                            - tags.begin());
+                    snd->velLo = (rank * 128) / layers;
+                    snd->velHi = (((rank + 1) * 128) / layers) - 1;
                 }
                 i = j;
             }
@@ -2977,6 +3034,10 @@ private:
     std::array<std::atomic<float>, 2> adsr_ { { 0.f, 0.15f } };
 
     PerformanceParams perf_;
+    // Round-robin tick per MIDI note, shared by all voices so repeated
+    // notes rotate takes even when the synthesizer hands them to a
+    // different voice each time.
+    std::array<std::atomic<std::uint32_t>, 128> rrCounter_ {};
     juce::Synthesiser synth_;
     TableRef tableRef_;
     juce::Reverb reverb_;
