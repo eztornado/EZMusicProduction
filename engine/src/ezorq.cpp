@@ -2240,6 +2240,15 @@ public:
             out.emplace_back(snd->velLo, snd->velHi);
         return out;
     }
+    std::vector<int> velocityTags() const
+    {
+        const auto list = tableRef_.copy();
+        std::vector<int> out;
+        out.reserve(list.size());
+        for (const auto& snd : list)
+            out.push_back(snd->velTag);
+        return out;
+    }
     std::uint64_t activeMask() const
     {
         return activeMask_.load(std::memory_order_relaxed);
@@ -4652,6 +4661,15 @@ std::vector<std::pair<int, int>> probeVelocityRanges()
     for (auto* p : EzOrqProcessor::liveList())
         if (p->ready())
             return p->velocityRanges();
+    return {};
+}
+
+std::vector<int> probeVelocityTags()
+{
+    juce::SpinLock::ScopedLockType lk(EzOrqProcessor::liveLock());
+    for (auto* p : EzOrqProcessor::liveList())
+        if (p->ready())
+            return p->velocityTags();
     return {};
 }
 
