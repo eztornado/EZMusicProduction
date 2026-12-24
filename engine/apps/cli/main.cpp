@@ -3547,6 +3547,9 @@ int cmdEzOrqSustainTest(bool all)
                  sine(0.15f, 329.628), sr);
         writeWav(root.getChildFile(dir + "E4 loud.wav"),
                  sine(0.5f, 329.628), sr);
+        // Version marker without `_` must NOT be read as a velocity layer.
+        writeWav(root.getChildFile(dir + "D4 v2.wav"),
+                 sine(0.22f, 293.665), sr);
     }
 
     const auto outDir = juce::File::getSpecialLocation(
@@ -3698,7 +3701,7 @@ int cmdEzOrqSustainTest(bool all)
                 for (auto* e : ss->getChildWithTagNameIterator("s"))
                     tags.push_back(e->getIntAttribute("v", -1));
             std::sort(tags.begin(), tags.end());
-            tagsOk = tags == std::vector<int>({ 24, 24, 48, 72, 104 });
+            tagsOk = tags == std::vector<int>({ 24, 24, 48, 72, 100, 104 });
         }
         const auto soft = renderHeld(layerIdx, 60, 0.25f, 1.2);
         const auto hard = renderHeld(layerIdx, 60, 0.85f, 1.2);
@@ -3707,7 +3710,7 @@ int cmdEzOrqSustainTest(bool all)
         const bool ok = tagsOk && rHard > rSoft * 2.0 && rSoft > 0.01;
         std::printf("ezorqsustain: capas _vN  tags=%s soft=%.4f hard=%.4f "
                     "-> %s\n",
-                    tagsOk ? "[24,24,48,72,104]" : "mal", rSoft, rHard,
+                    tagsOk ? "[24,24,48,72,100,104]" : "mal", rSoft, rHard,
                     ok ? "ok" : "FAIL");
         if (! ok)
             ++failures;

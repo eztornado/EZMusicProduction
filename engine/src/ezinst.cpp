@@ -24,6 +24,7 @@ std::atomic<bool> g_ezinstSkipFluidTeardown{false};
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace ezinst {
@@ -386,16 +387,33 @@ public:
     juce::AudioParameterFloat* attackParam() { return attackP_; }
     juce::AudioParameterFloat* releaseParam() { return releaseP_; }
 
-    // Snapshot for the editor (written from setupSynth/syncProgram).
+    // Immutable snapshot for the editor (written from setupSynth/syncProgram).
+    // The audio thread never takes a mutex the editor timer can hold: readers
+    // atomically load a shared_ptr to a const snapshot and copy its strings.
+    struct SoundFontInfo
+    {
+        juce::String file, label, preset;
+    };
     juce::String loadedSoundFontLabel() const
     {
-        const juce::ScopedLock sl(infoLock_);
-        return loadedSfLabel_;
+        const auto info = std::atomic_load(&infoSnapshot_);
+        return info != nullptr ? info->label : juce::String();
     }
     juce::String loadedPresetName() const
     {
-        const juce::ScopedLock sl(infoLock_);
-        return loadedPreset_;
+        const auto info = std::atomic_load(&infoSnapshot_);
+        return info != nullptr ? info->preset : juce::String();
+    }
+
+    void publishInfo(const juce::String& file, const juce::String& label,
+                     const juce::String& preset)
+    {
+        auto next = std::make_shared<SoundFontInfo>();
+        next->file = file;
+        next->label = label;
+        next->preset = preset;
+        std::atomic_store(&infoSnapshot_,
+                          std::shared_ptr<const SoundFontInfo>(std::move(next)));
     }
 
     // ---- state ----
@@ -494,14 +512,13 @@ private:
             pianoSfid_ = -1;
         }
         {
-            const juce::ScopedLock sl(infoLock_);
-            loadedSfFile_ = gmPath.isNotEmpty()
-                                ? juce::File(gmPath).getFileName()
-                                : juce::String();
-            loadedSfLabel_ = gmPath.isNotEmpty()
-                                 ? soundFontLabelForFile(loadedSfFile_)
-                                 : juce::String();
-            loadedPreset_.clear();
+            const auto file = gmPath.isNotEmpty()
+                                  ? juce::File(gmPath).getFileName()
+                                  : juce::String();
+            publishInfo(file,
+                        gmPath.isNotEmpty() ? soundFontLabelForFile(file)
+                                            : juce::String(),
+                        {});
         }
         progDirty_ = true;
         ctrlDirty_ = true;
@@ -534,10 +551,7 @@ private:
         sfid_ = -1;
         pianoSfid_ = -1;
         pianoProgMask_ = 0;
-        const juce::ScopedLock sl(infoLock_);
-        loadedSfFile_.clear();
-        loadedSfLabel_.clear();
-        loadedPreset_.clear();
+        publishInfo({}, {}, {});
     }
 
     // Push program/kit parameter state into the synth (changed values only).
@@ -569,8 +583,10 @@ private:
             const juce::String name =
                 juce::String::fromUTF8(fluid_preset_get_name(preset));
             {
-                const juce::ScopedLock sl(infoLock_);
-                loadedPreset_ = name;
+                const auto current = std::atomic_load(&infoSnapshot_);
+                publishInfo(current != nullptr ? current->file : juce::String(),
+                            current != nullptr ? current->label : juce::String(),
+                            name);
             }
             juce::Logger::writeToLog(
                 "[ezinst] program " + juce::String(prog)
@@ -627,8 +643,10 @@ private:
     int sfid_ = -1;       // main GM bank
     int pianoSfid_ = -1;  // dedicated acoustic piano bank (optional)
     unsigned pianoProgMask_ = 0; // programs 0..3 present in pianoSfid_
-    mutable juce::CriticalSection infoLock_;
-    juce::String loadedSfFile_, loadedSfLabel_, loadedPreset_;
+    // Immutable info snapshot shared between the audio thread (writer) and
+    // the editor timer (reader) without locks in the render path.
+    std::shared_ptr<const SoundFontInfo> infoSnapshot_
+        = std::make_shared<const SoundFontInfo>();
     double sampleRate_ = 48000.0;
     int lastProg_ = -1;
     bool lastKit_ = false;
