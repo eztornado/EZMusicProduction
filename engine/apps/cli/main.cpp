@@ -3716,6 +3716,114 @@ int cmdEzOrqSustainTest(bool all)
             ++failures;
     }
 
+    // 5) Legacy/mixed JSON velocity grouping regression:
+    //   L = pure legacy (no v/vel, no name marker) -> count tiling;
+    //   M = mixed (one v=24 + one untagged) -> tag grouping {24,100};
+    //   U = uniform v=100 -> one layer 0..127 (all takes round-robin);
+    //   R = v=100 but names carry _v1/_v2 -> two layers recovered.
+    {
+        const auto wavDir
+            = root.getChildFile("Strings/Samples/ATestHoldLegacy");
+        auto makeSine = [&](float amp, double hz) {
+            const int n = (int) (sr * 2.0);
+            std::vector<float> s((size_t) n);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / sr;
+                s[(size_t) i] = (float) (amp * std::sin(twoPi * hz * t));
+            }
+            return s;
+        };
+        const auto fa = wavDir.getChildFile("legacy C4 a.wav");
+        const auto fb = wavDir.getChildFile("legacy C4 b.wav");
+        const auto fc = wavDir.getChildFile("legacy C4 c.wav");
+        const auto fr1 = wavDir.getChildFile("legacyr C4 _v1.wav");
+        const auto fr2 = wavDir.getChildFile("legacyr C4 _v2.wav");
+        writeWav(fa, makeSine(0.20f, 261.626), sr);
+        writeWav(fb, makeSine(0.30f, 261.626), sr);
+        writeWav(fc, makeSine(0.40f, 261.626), sr);
+        writeWav(fr1, makeSine(0.20f, 261.626), sr);
+        writeWav(fr2, makeSine(0.30f, 261.626), sr);
+
+        struct CaseSample
+        {
+            juce::File file;
+            bool hasV = false;
+            int v = 100;
+        };
+        auto writeJson = [&](const juce::String& stem,
+                             const juce::String& instrument,
+                             const std::vector<CaseSample>& entries) {
+            juce::XmlElement x("program");
+            x.setAttribute("family", "Cuerdas");
+            x.setAttribute("instrument", instrument);
+            x.setAttribute("artic", "Longs");
+            auto* ss = new juce::XmlElement("samples");
+            for (const auto& s : entries)
+            {
+                auto* e = new juce::XmlElement("s");
+                e->setAttribute("f", s.file.getFullPathName());
+                e->setAttribute("n", 60);
+                if (s.hasV)
+                    e->setAttribute("v", s.v);
+                e->setAttribute("rr", s.file.getFileNameWithoutExtension());
+                e->setAttribute("k", "n");
+                ss->addChildElement(e);
+            }
+            x.addChildElement(ss);
+            x.writeTo(outDir.getChildFile(stem + ".json"));
+        };
+        const juce::String sL = "Cuerdas_ATestHoldLegacyL_Longs";
+        const juce::String sM = "Cuerdas_ATestHoldLegacyM_Longs";
+        const juce::String sU = "Cuerdas_ATestHoldLegacyU_Longs";
+        const juce::String sR = "Cuerdas_ATestHoldLegacyR_Longs";
+        writeJson(sL, "ATestHoldLegacyL",
+                  { { fa, false, 100 }, { fb, false, 100 } });
+        writeJson(sM, "ATestHoldLegacyM",
+                  { { fa, true, 24 }, { fb, false, 100 } });
+        writeJson(sU, "ATestHoldLegacyU",
+                  { { fa, true, 100 },
+                    { fb, true, 100 },
+                    { fc, true, 100 } });
+        writeJson(sR, "ATestHoldLegacyR",
+                  { { fr1, true, 100 }, { fr2, true, 100 } });
+
+        auto rangesFor = [&](const juce::String& stem) {
+            const auto names = ezorq::availablePrograms();
+            const int idx = names.indexOf(stem);
+            if (idx < 0)
+                return std::vector<std::pair<int, int>> {};
+            ezorq::setProbeProgram(idx);
+            ezorq::clearProgramCache();
+            std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
+            proc->setPlayConfigDetails(0, 2, sr, 512);
+            proc->prepareToPlay(sr, 512);
+            ezorq::waitProgramsLoaded();
+            return ezorq::probeVelocityRanges();
+        };
+        auto normalized = [](std::vector<std::pair<int, int>> v) {
+            std::sort(v.begin(), v.end());
+            return v;
+        };
+        using Ranges = std::vector<std::pair<int, int>>;
+        const Ranges rL = normalized(rangesFor(sL));
+        const Ranges rM = normalized(rangesFor(sM));
+        const Ranges rU = normalized(rangesFor(sU));
+        const Ranges rR = normalized(rangesFor(sR));
+        const bool okL = rL == Ranges { { 0, 63 }, { 64, 127 } };
+        const bool okM = rM == Ranges { { 0, 63 }, { 64, 127 } };
+        const bool okU = rU
+                         == Ranges { { 0, 127 }, { 0, 127 }, { 0, 127 } };
+        const bool okR = rR == Ranges { { 0, 63 }, { 64, 127 } };
+        const bool ok = okL && okM && okU && okR;
+        std::printf("ezorqsustain: JSON legacy  L=%s M=%s U=%s R=%s -> %s\n",
+                    okL ? "ok" : "FAIL", okM ? "ok" : "FAIL",
+                    okU ? "ok" : "FAIL", okR ? "ok" : "FAIL",
+                    ok ? "ok" : "FAIL");
+        if (! ok)
+            ++failures;
+    }
+
     ezorq::setProbeProgram(-1);
     cleanup();
     ezorq::clearProgramCache();

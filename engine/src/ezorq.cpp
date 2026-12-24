@@ -2231,6 +2231,15 @@ public:
     bool isLoading() const { return loading_.load(std::memory_order_relaxed); }
     int rangeLo() const { return rangeLo_.load(std::memory_order_relaxed); }
     int rangeHi() const { return rangeHi_.load(std::memory_order_relaxed); }
+    std::vector<std::pair<int, int>> velocityRanges() const
+    {
+        const auto list = tableRef_.copy();
+        std::vector<std::pair<int, int>> out;
+        out.reserve(list.size());
+        for (const auto& snd : list)
+            out.emplace_back(snd->velLo, snd->velHi);
+        return out;
+    }
     std::uint64_t activeMask() const
     {
         return activeMask_.load(std::memory_order_relaxed);
@@ -4635,6 +4644,15 @@ bool probeRange(int* lo, int* hi)
             }
         }
     return false;
+}
+
+std::vector<std::pair<int, int>> probeVelocityRanges()
+{
+    juce::SpinLock::ScopedLockType lk(EzOrqProcessor::liveLock());
+    for (auto* p : EzOrqProcessor::liveList())
+        if (p->ready())
+            return p->velocityRanges();
+    return {};
 }
 
 bool programSustains(const juce::String& programStem)
