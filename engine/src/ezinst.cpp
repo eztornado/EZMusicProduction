@@ -22,7 +22,9 @@ std::atomic<bool> g_ezinstSkipFluidTeardown{false};
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace ezinst {
@@ -104,30 +106,93 @@ juce::StringArray programChoices()
 // through fromUTF8 or they render as mojibake.
 juce::String u8(const char* s) { return juce::String::fromUTF8(s); }
 
-// SoundFont candidates, quality-ordered (SF3 files need libsndfile in the
-// fluidsynth build — a plain SF2 is the always-works fallback).
+// Where soundfonts live, in priority order: user data first, then the
+// copy bundled inside the app (Contents/Resources/soundfonts) so shipped
+// SF2 files work even without the user installing anything.
+juce::StringArray supportSoundFontDirs()
+{
+    juce::StringArray dirs;
+    const juce::File home =
+        juce::File::getSpecialLocation(juce::File::userHomeDirectory);
+    dirs.add(home
+                 .getChildFile(
+                     "Library/Application Support/EZMusicProduction/soundfonts")
+                 .getFullPathName());
+    dirs.add(juce::File::getSpecialLocation(
+                 juce::File::userApplicationDataDirectory)
+                 .getChildFile("EZMusicProduction")
+                 .getChildFile("soundfonts")
+                 .getFullPathName());
+    if (const char* env = std::getenv("EZ_SOUNDFONT_DIR"); env != nullptr
+        && *env != '\0')
+        dirs.add(juce::String::fromUTF8(env));
+    const juce::File app =
+        juce::File::getSpecialLocation(juce::File::currentApplicationFile);
+    dirs.add(app.getChildFile("Contents/Resources/soundfonts")
+                 .getFullPathName());
+    dirs.add(app.getChildFile("Resources/soundfonts").getFullPathName());
+    dirs.add(app
+                 .getChildFile("Contents/Frameworks/App.framework/Resources/"
+                               "flutter_assets/assets/soundfonts")
+                 .getFullPathName());
+    return dirs;
+}
+
+// Truthful names for the files found in the soundfonts folder. Several
+// legacy filenames do not match their content: MSBasic.sf3 is really
+// MuseScore_General_HQ v0.2 and FluidR3Mono_GM.sf3 is MS_General v0.1
+// (mono), not FluidR3. The filenames stay for compatibility; the editor
+// and the logs tell what is actually loaded.
+juce::String soundFontLabelForFile(const juce::String& fileName)
+{
+    const auto l = fileName.toLowerCase();
+    if (l == "msbasic.sf3")
+        return u8("MuseScore General HQ (archivo MSBasic.sf3)");
+    if (l == "fluidr3mono_gm.sf3")
+        return u8("MuseScore General mono (archivo FluidR3Mono_GM.sf3)");
+    if (l == "timgm6mb.sf2")
+        return u8("TimGM6mb (GM antiguo, 22 kHz)");
+    if (l == "generaluser gs.sf2" || l == "generaluser-gs.sf2")
+        return "GeneralUser GS v2.x";
+    if (l == "musescore_general.sf3")
+        return "MuseScore General (SF3)";
+    if (l == "musescore_general.sf2")
+        return "MuseScore General (SF2)";
+    if (l == "fluidr3_gm.sf2")
+        return "FluidR3 GM";
+    if (l.contains("uprightpiano"))
+        return "Upright Piano KW (CC0)";
+    if (l.contains("salamander"))
+        return "Salamander Grand Piano (CC BY 3.0)";
+    return fileName;
+}
+
+// Main General MIDI banks, quality-ordered. SF3 needs libsndfile in the
+// static/universal build, so SF2 candidates stay high in the list: the
+// release app (CADENCE_SF3=OFF) falls back to general MIDI SF2 instead of
+// the 6 MB TimGM6mb toy piano.
 juce::StringArray soundFontCandidates()
 {
     juce::StringArray out;
-    // macOS standard AND JUCE's userApplicationDataDirectory (~/Library on
-    // this JUCE build) — keep both covered.
-    const juce::String supportDirs[] = {
-        juce::File::getSpecialLocation(juce::File::userHomeDirectory)
-            .getChildFile("Library/Application Support/EZMusicProduction/soundfonts")
-            .getFullPathName(),
-        juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-            .getChildFile("EZMusicProduction")
-            .getChildFile("soundfonts")
-            .getFullPathName(),
-    };
-    for (const auto& dirName : supportDirs)
+    for (const auto& dirName : supportSoundFontDirs())
     {
         const juce::File support(dirName);
-        for (const char* n : { "MSBasic.sf3", "MuseScore_General.sf3",
-                               "FluidR3Mono_GM.sf3", "GeneralUser GS.sf2",
+        if (! support.isDirectory())
+            continue;
+        for (const char* n : { "MuseScore_General.sf3",
+                               "MSBasic.sf3",
+                               "MuseScore_General.sf2",
+                               "GeneralUser GS.sf2",
+                               "GeneralUser-GS.sf2",
+                               "FluidR3_GM.sf2",
+                               "FluidR3Mono_GM.sf3",
+                               "MSBasic.sf2",
                                "TimGM6mb.sf2" })
-            if (support.getChildFile(n).existsAsFile())
-                out.add(support.getChildFile(n).getFullPathName());
+        {
+            const auto f = support.getChildFile(n);
+            if (f.existsAsFile() && ! out.contains(f.getFullPathName()))
+                out.add(f.getFullPathName());
+        }
     }
     for (const char* d : { "/usr/local/share/soundfonts",
                            "/usr/share/soundfonts", "/Library/Sounds" })
@@ -137,7 +202,40 @@ juce::StringArray soundFontCandidates()
             continue;
         for (const auto& f : dir.findChildFiles(
                  juce::File::findFiles, false, "*.sf2;*.sf3"))
-            out.add(f.getFullPathName());
+            if (! out.contains(f.getFullPathName()))
+                out.add(f.getFullPathName());
+    }
+    return out;
+}
+
+// Dedicated acoustic piano banks loaded as a SECOND FluidSynth sfont. The
+// GM bank stays responsible for the rest of the 128 programs; acoustic
+// piano programs select from this one when the SF has those presets.
+juce::StringArray pianoSoundFontCandidates()
+{
+    juce::StringArray out;
+    const juce::StringArray names = {
+        "SalamanderGrandPiano.sf2", "UprightPianoKW.sf2",
+        "UprightPianoKW-20220221.sf2", "Piano.sf2"};
+    for (const auto& dirName : supportSoundFontDirs())
+    {
+        const juce::File support(dirName);
+        if (! support.isDirectory())
+            continue;
+        for (const auto& n : names)
+        {
+            const auto f = support.getChildFile(n);
+            if (f.existsAsFile() && ! out.contains(f.getFullPathName()))
+                out.add(f.getFullPathName());
+        }
+        for (const auto& f : support.findChildFiles(
+                 juce::File::findFiles, false, "*.sf2"))
+        {
+            const auto l = f.getFileName().toLowerCase();
+            if ((l.contains("uprightpiano") || l.contains("salamander"))
+                && ! out.contains(f.getFullPathName()))
+                out.add(f.getFullPathName());
+        }
     }
     return out;
 }
@@ -289,6 +387,35 @@ public:
     juce::AudioParameterFloat* attackParam() { return attackP_; }
     juce::AudioParameterFloat* releaseParam() { return releaseP_; }
 
+    // Immutable snapshot for the editor (written from setupSynth/syncProgram).
+    // The audio thread never takes a mutex the editor timer can hold: readers
+    // atomically load a shared_ptr to a const snapshot and copy its strings.
+    struct SoundFontInfo
+    {
+        juce::String file, label, preset;
+    };
+    juce::String loadedSoundFontLabel() const
+    {
+        const auto info = std::atomic_load(&infoSnapshot_);
+        return info != nullptr ? info->label : juce::String();
+    }
+    juce::String loadedPresetName() const
+    {
+        const auto info = std::atomic_load(&infoSnapshot_);
+        return info != nullptr ? info->preset : juce::String();
+    }
+
+    void publishInfo(const juce::String& file, const juce::String& label,
+                     const juce::String& preset)
+    {
+        auto next = std::make_shared<SoundFontInfo>();
+        next->file = file;
+        next->label = label;
+        next->preset = preset;
+        std::atomic_store(&infoSnapshot_,
+                          std::shared_ptr<const SoundFontInfo>(std::move(next)));
+    }
+
     // ---- state ----
     void getStateInformation(juce::MemoryBlock& dest) override
     {
@@ -344,13 +471,54 @@ private:
 
         // Try candidates in order until one actually loads (an SF3 fails
         // without libsndfile; the SF2 fallback must then kick in).
+        juce::String gmPath;
+        sfid_ = -1;
         for (const auto& path : soundFontCandidates())
         {
             sfid_ = fluid_synth_sfload(synth_, path.toRawUTF8(), 1);
-            juce::Logger::writeToLog("[ezinst] sfload " + path + " -> " +
-                                     juce::String(sfid_));
+            juce::Logger::writeToLog(
+                "[ezinst] sfload " + path + " -> " + juce::String(sfid_)
+                + " (" + soundFontLabelForFile(
+                       juce::File(path).getFileName()) + ")");
             if (sfid_ >= 0)
+            {
+                gmPath = path;
                 break;
+            }
+        }
+
+        // Second, dedicated acoustic-piano SoundFont. Only acoustic piano
+        // programs (0-3) that the SF really contains are redirected; if it
+        // is missing the GM bank keeps playing as before.
+        pianoSfid_ = -1;
+        pianoProgMask_ = 0;
+        for (const auto& path : pianoSoundFontCandidates())
+        {
+            if (gmPath.isNotEmpty() && path == gmPath)
+                continue;
+            const int id = fluid_synth_sfload(synth_, path.toRawUTF8(), 1);
+            juce::Logger::writeToLog(
+                "[ezinst] piano sfload " + path + " -> " + juce::String(id));
+            if (id < 0)
+                continue;
+            pianoSfid_ = id;
+            if (auto* sf = fluid_synth_get_sfont_by_id(synth_, id))
+                for (int prog = 0; prog <= 3; ++prog)
+                    if (fluid_sfont_get_preset(sf, 0, prog) != nullptr)
+                        pianoProgMask_ |= 1u << prog;
+            if (pianoProgMask_ != 0)
+                break;
+            fluid_synth_sfunload(synth_, id, 0);
+            pianoSfid_ = -1;
+        }
+        {
+            const auto file = gmPath.isNotEmpty()
+                                  ? juce::File(gmPath).getFileName()
+                                  : juce::String();
+            publishInfo(file,
+                        gmPath.isNotEmpty() ? soundFontLabelForFile(file)
+                                            : juce::String(),
+                        {});
         }
         progDirty_ = true;
         ctrlDirty_ = true;
@@ -381,6 +549,9 @@ private:
             settings_ = nullptr;
         }
         sfid_ = -1;
+        pianoSfid_ = -1;
+        pianoProgMask_ = 0;
+        publishInfo({}, {}, {});
     }
 
     // Push program/kit parameter state into the synth (changed values only).
@@ -392,10 +563,36 @@ private:
             return;
         if (synth_ == nullptr || sfid_ < 0)
             return;
-        if (kit)
+        bool usedPiano = false;
+        if (! kit && pianoSfid_ >= 0 && prog >= 0 && prog <= 3
+            && (pianoProgMask_ & (1u << prog)) != 0)
+            usedPiano =
+                fluid_synth_program_select(synth_, 0, pianoSfid_, 0, prog)
+                == FLUID_OK;
+        if (usedPiano)
+        {
+            // Acoustic piano comes from the dedicated SF.
+        }
+        else if (kit)
             fluid_synth_program_select(synth_, 9, sfid_, 128, 0);
         else
             fluid_synth_program_select(synth_, 0, sfid_, 0, prog);
+        if (auto* preset = fluid_synth_get_channel_preset(synth_,
+                                                           kit ? 9 : 0))
+        {
+            const juce::String name =
+                juce::String::fromUTF8(fluid_preset_get_name(preset));
+            {
+                const auto current = std::atomic_load(&infoSnapshot_);
+                publishInfo(current != nullptr ? current->file : juce::String(),
+                            current != nullptr ? current->label : juce::String(),
+                            name);
+            }
+            juce::Logger::writeToLog(
+                "[ezinst] program " + juce::String(prog)
+                + (kit ? " (kit)" : "") + " -> " + name + " [sfont "
+                + juce::String(usedPiano ? pianoSfid_ : sfid_) + "]");
+        }
         lastProg_ = prog;
         lastKit_ = kit;
         progDirty_ = false;
@@ -443,7 +640,13 @@ private:
 
     fluid_synth_t* synth_ = nullptr;
     fluid_settings_t* settings_ = nullptr;
-    int sfid_ = -1;
+    int sfid_ = -1;       // main GM bank
+    int pianoSfid_ = -1;  // dedicated acoustic piano bank (optional)
+    unsigned pianoProgMask_ = 0; // programs 0..3 present in pianoSfid_
+    // Immutable info snapshot shared between the audio thread (writer) and
+    // the editor timer (reader) without locks in the render path.
+    std::shared_ptr<const SoundFontInfo> infoSnapshot_
+        = std::make_shared<const SoundFontInfo>();
     double sampleRate_ = 48000.0;
     int lastProg_ = -1;
     bool lastKit_ = false;
@@ -1495,9 +1698,25 @@ public:
 
     void timerCallback() override
     {
+        refreshSoundFontHint();
         dynamics_.repaint();
         env_.repaint();
         keys_.repaint();
+    }
+
+    // Footer line: which SoundFont and preset are actually sounding.
+    void refreshSoundFontHint()
+    {
+        const auto sf = proc_.loadedSoundFontLabel();
+        const auto preset = proc_.loadedPresetName();
+        juce::String text = sf.isEmpty()
+                                ? instText("SIN SOUNDFONT")
+                                : instText("SOUNDFONT: ") + sf;
+        if (preset.isNotEmpty())
+            text += instText("  ·  PRESET: ") + preset;
+        text += instText("  ·  BEND ±2 st  ·  CC7/CC11");
+        if (hints_.getText() != text)
+            hints_.setText(text, juce::dontSendNotification);
     }
 
     void paint(juce::Graphics& g) override
@@ -1702,6 +1921,7 @@ private:
             syncProgramSelection();
         programList_.repaint();
         env_.repaint();
+        refreshSoundFontHint();
     }
 
     struct ProgramModel : juce::ListBoxModel

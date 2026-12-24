@@ -535,12 +535,72 @@ int instrumentRangeHigh(const juce::String& instrumentLower)
 int velocityFromDynamic(const juce::String& dyn)
 {
     if (dyn == "pp") return 24;
-    if (dyn == "p") return 48;
-    if (dyn == "mp") return 72;
+    if (dyn == "p" || dyn == "soft") return 48;
+    if (dyn == "mp" || dyn == "mid") return 72;
     if (dyn == "mf") return 88;
-    if (dyn == "f") return 104;
+    if (dyn == "f" || dyn == "loud" || dyn == "hard") return 104;
     if (dyn == "ff") return 120;
     return 100;
+}
+
+// Library layer tags (`_v1.._v3` in Alpine/VSCO, `_vel_1.._vel_5` in the
+// Violas spiccato pack) are ordinal dynamics: 1 = softest, 5 = loudest.
+// Some packs repeat the five layers for a second take set (`_vel_6..10`);
+// wrapping beyond 5 merges those takes into the same velocity range so the
+// loader cycles them as round-robins instead of inventing middle layers
+// that jump loud→soft.
+int velocityFromLayer(int layer)
+{
+    if (layer < 1)
+        layer = 1;
+    const int wrapped = ((layer - 1) % 5) + 1;
+    return wrapped * 24;
+}
+
+// Dynamics tag encoded in a sample filename, or -1 if it has none.
+// Explicit words (pp..ff, SOFT/MID/LOUD/HARD) win over ordinal layer tags
+// `_vN` / `_vel_N`. Require the underscore separator and a token boundary so
+// version markers such as "Violin v2 C4.wav" are not read as layers.
+// Libraries naming layers `Violin-v2` or `VlnV2` (no underscore) are
+// intentionally not detected here: the supported convention is `_vN`.
+int velocityTagFromStem(const juce::String& stem)
+{
+    const auto tokens = juce::StringArray::fromTokens(stem, "_- .", "");
+    for (const auto& tok : tokens)
+    {
+        const juce::String d = tok.toLowerCase();
+        if (d == "pp" || d == "p" || d == "mp" || d == "mf"
+            || d == "f" || d == "ff" || d == "soft" || d == "mid"
+            || d == "loud" || d == "hard")
+            return velocityFromDynamic(d);
+    }
+    const auto lower = stem.toLowerCase();
+    auto hasUnderscoreTag = [&](const juce::String& tagLower) {
+        const auto needle = "_" + tagLower;
+        int pos = lower.indexOf(needle);
+        while (pos >= 0)
+        {
+            const int after = pos + needle.length();
+            if (after >= lower.length()
+                || juce::String("_- .").containsChar(lower[after]))
+                return true;
+            pos = lower.indexOf(pos + 1, needle);
+        }
+        return false;
+    };
+    for (int ti = 0; ti < tokens.size(); ++ti)
+    {
+        const juce::String d = tokens[ti].toLowerCase();
+        if (d.length() >= 2 && d[0] == 'v'
+            && d.substring(1).containsOnly("0123456789")
+            && hasUnderscoreTag(d))
+            return velocityFromLayer(d.substring(1).getIntValue());
+        if (d == "vel" && ti + 1 < tokens.size()
+            && tokens[ti + 1].containsOnly("0123456789")
+            && hasUnderscoreTag("vel"))
+            return velocityFromLayer(tokens[ti + 1].getIntValue());
+    }
+    return -1;
 }
 
 // Source-family key: separates different sample packs that a scanned JSON
@@ -901,18 +961,13 @@ int scanLibrary(const juce::File& root, const juce::File& outDir)
                              f.getFileName().toRawUTF8(), note, hz);
             }
 
-            // Dynamics token (_ff/_f/_p/_pp/_mf/_mp) if present.
-            int vel = 100;
-            for (const auto& tok : tokens)
-            {
-                const juce::String d = tok.toLowerCase();
-                if (d == "pp" || d == "p" || d == "mp" || d == "mf"
-                    || d == "f" || d == "ff")
-                {
-                    vel = velocityFromDynamic(d);
-                    break;
-                }
-            }
+            // Dynamics token (_ff/_f/_p/_pp/_mf/_mp, SOFT/MID/LOUD/HARD) if
+            // present; otherwise ordinal layer tags `_vN` / `_vel_N` (Alpine,
+            // VSCO). Without this every take landed in the same layer and
+            // real soft/loud layers alternated as bogus round-robins.
+            int vel = velocityTagFromStem(parseStem);
+            if (vel < 0)
+                vel = 100;
 
             // Articulation from path tokens; instrument = the file's parent
             // folder ("Trumpet 1 Samples" → "Trumpet 1", "Violins" → …).
@@ -1171,6 +1226,14 @@ struct OrqSound
     float tuneCents = 0.f;
     int keyLo = 0, keyHi = 127;
     int velLo = 0, velHi = 127;
+    // Dynamics label written by the scanner (p=48, mf=88, ff=120, layer
+    // tags 24..120). Used to group true velocity layers; duplicates with
+    // the same label are round-robin takes, not extra layers.
+    int velTag = 100;
+    // False only for a JSON without `v`/`vel` whose filename also carries no
+    // dynamics marker: such legacy entries fall back to count-based tiling.
+    bool velTagExplicit = true;
+    bool velTagInJson = false;
     juce::String rrKey;
     bool shortMode = false;
     // Provenance of rootNote: 'n' = filename note name, 'i' = calibrated
@@ -1851,8 +1914,16 @@ public:
                     same.push_back(s);
             if (same.size() > 1)
             {
-                rr_ = (rr_ + 1) % (int) same.size();
-                best = same[(size_t) rr_];
+                // Shared per-note counter: a per-voice counter starts at 0
+                // on every fresh voice, so repeated notes sung by different
+                // voices restarted on the same take (machine-gun effect).
+                const auto n = (std::uint32_t) same.size();
+                const std::uint32_t tick =
+                    rrCounters_ != nullptr
+                        ? (*rrCounters_)[(size_t) (note & 127)].fetch_add(
+                              1, std::memory_order_relaxed)
+                        : (std::uint32_t) rr_++;
+                best = same[(size_t) (tick % n)];
             }
             return best;
         }
@@ -1875,13 +1946,15 @@ public:
     void bind(TableRef* tables, const std::atomic<float>* level,
               std::atomic<std::uint64_t>* mask,
               const std::array<std::atomic<float>, 2>* adsr = nullptr,
-              PerformanceParams* perf = nullptr)
+              PerformanceParams* perf = nullptr,
+              std::array<std::atomic<std::uint32_t>, 128>* rrCounters = nullptr)
     {
         tables_ = tables;
         level_ = level;
         mask_ = mask;
         adsr_ = adsr;
         perf_ = perf;
+        rrCounters_ = rrCounters;
     }
 
 private:
@@ -1911,6 +1984,7 @@ private:
     const std::atomic<float>* level_ = nullptr;
     std::atomic<std::uint64_t>* mask_ = nullptr;
     PerformanceParams* perf_ = nullptr;
+    std::array<std::atomic<std::uint32_t>, 128>* rrCounters_ = nullptr;
 
     float velocity_ = 0.8f;
     float velocityGain_ = 1.f;
@@ -2012,11 +2086,13 @@ public:
         addParameter(reverbDamp_);
 
         synth_.addSound(new AnySound());
+        for (auto& c : rrCounter_)
+            c.store(0, std::memory_order_relaxed);
         for (int v = 0; v < 16; ++v)
         {
             auto* voice = new OrqVoice();
             voice->bind(&tableRef_, &voiceLevel_, &activeMask_, &adsr_,
-                        &perf_);
+                        &perf_, &rrCounter_);
             synth_.addVoice(voice);
         }
         {
@@ -2155,6 +2231,15 @@ public:
     bool isLoading() const { return loading_.load(std::memory_order_relaxed); }
     int rangeLo() const { return rangeLo_.load(std::memory_order_relaxed); }
     int rangeHi() const { return rangeHi_.load(std::memory_order_relaxed); }
+    std::vector<std::pair<int, int>> velocityRanges() const
+    {
+        const auto list = tableRef_.copy();
+        std::vector<std::pair<int, int>> out;
+        out.reserve(list.size());
+        for (const auto& snd : list)
+            out.emplace_back(snd->velLo, snd->velHi);
+        return out;
+    }
     std::uint64_t activeMask() const
     {
         return activeMask_.load(std::memory_order_relaxed);
@@ -2470,8 +2555,40 @@ private:
                 snd->rootNote = e->getIntAttribute("n", 60);
                 const auto kind = e->getStringAttribute("k", "d");
                 snd->rootKind = kind.isNotEmpty() ? kind[0] : 'd';
-                snd->velLo = e->getIntAttribute("v", 100) - 16;
-                snd->velHi = e->getIntAttribute("v", 100) + 16;
+                if (e->hasAttribute("v"))
+                {
+                    snd->velTagInJson = true;
+                    snd->velTag = e->getIntAttribute("v", 100);
+                    // JSON from the previous scanner collapsed Alpine `_vN`
+                    // and SOFT/LOUD packs to v=100. Recover their real layers
+                    // from the filename; files with no marker stay at 100.
+                    if (snd->velTag == 100)
+                    {
+                        const int fromName = velocityTagFromStem(
+                            f.getFileNameWithoutExtension());
+                        if (fromName >= 0)
+                            snd->velTag = fromName;
+                    }
+                }
+                else if (e->hasAttribute("vel"))
+                {
+                    // Alternate/legacy schema that named the field `vel`.
+                    snd->velTagInJson = true;
+                    snd->velTag = e->getIntAttribute("vel", 100);
+                }
+                else
+                {
+                    // No stored tag: recover it from the filename dynamics
+                    // (same parser as the scanner). If the name has none,
+                    // grouping falls back to legacy count tiling below.
+                    const int fromName =
+                        velocityTagFromStem(f.getFileNameWithoutExtension());
+                    snd->velTag = fromName >= 0 ? fromName : 100;
+                    snd->velTagExplicit = fromName >= 0;
+                }
+                snd->velLo = snd->velTag - 16;
+                snd->velHi = snd->velTag + 16;
+                snd->rrKey = e->getStringAttribute("rr");
                 snd->shortMode = shortProgram;
                 // AudioBuffer::read does NOT resize the destination —
                 // an unsized buffer reads 0 samples (silent instrument).
@@ -2896,27 +3013,6 @@ private:
             }
         }
 
-        // Velocity layers of the same note tile 0..127: the pack's labels
-        // are dynamics (p/mf/ff), not MIDI velocities, so a plain 100±16
-        // window would leave whole notes unreachable at soft/hard dynamics.
-        {
-            size_t i = 0;
-            while (i < entries.size())
-            {
-                size_t j = i;
-                while (j < entries.size() && entries[j].note == entries[i].note)
-                    ++j;
-                const int layers = (int) (j - i);
-                for (int k = 0; k < layers; ++k)
-                {
-                    auto* snd = entries[i + (size_t) k].sound;
-                    snd->velLo = (k * 128) / layers;
-                    snd->velHi = (((k + 1) * 128) / layers) - 1;
-                }
-                i = j;
-            }
-        }
-
         // Loudness normalization: field-recording packs sit at wildly
         // different levels (Alpine flutes peak at -34 dB). Scale the whole
         // program to 0.5 peak, preserving relative dynamics.
@@ -2940,6 +3036,12 @@ private:
         // Velocity layers must TILE 0..127 per root note — packs ship sparse
         // dynamics (pp=24, ff=120) and a velocity in the gap (e.g. 100)
         // matches NO layer: silent notes.
+        //
+        // Group by the dynamics label, not by sample count: several takes
+        // with the same label are round-robin alternatives of ONE layer.
+        // Counting them as separate layers made repeated notes alternate
+        // between a soft and a loud take ("phantom round-robin") instead of
+        // varying timbre with real dynamics.
         {
             size_t i = 0;
             while (i < entries.size())
@@ -2947,14 +3049,51 @@ private:
                 size_t j = i;
                 while (j < entries.size() && entries[j].note == entries[i].note)
                     ++j;
-                const size_t layers = j - i;
-                for (size_t k = 0; k < layers; ++k)
+                bool anyJsonTag = false, anyUnexplicit = false;
+                for (size_t k = i; k < j; ++k)
                 {
-                    const int vlo = (int) ((k * 128) / layers);
-                    const int vhi = (int) (((k + 1) * 128) / layers) - 1;
-                    auto* snd = entries[i + k].sound;
-                    snd->velLo = vlo;
-                    snd->velHi = vhi;
+                    if (entries[k].sound->velTagInJson)
+                        anyJsonTag = true;
+                    if (! entries[k].sound->velTagExplicit)
+                        anyUnexplicit = true;
+                }
+                // Only a note whose entries carry NO stored JSON tag and
+                // include entries with no name-derived tag is truly legacy.
+                // If any entry came with `v`/`vel`, mixed metadata must not
+                // override the explicit tags with count-based tiling.
+                if (! anyJsonTag && anyUnexplicit)
+                {
+                    // Old JSON without any dynamics metadata: preserve the
+                    // previous count-based layer tiling.
+                    const size_t layers = j - i;
+                    for (size_t k = i; k < j; ++k)
+                    {
+                        entries[k].sound->velLo =
+                            (int) (((k - i) * 128) / layers);
+                        entries[k].sound->velHi =
+                            (int) ((((k - i) + 1) * 128) / layers) - 1;
+                    }
+                }
+                else
+                {
+                    std::vector<int> tags;
+                    tags.reserve(j - i);
+                    for (size_t k = i; k < j; ++k)
+                        tags.push_back(entries[k].sound->velTag);
+                    std::sort(tags.begin(), tags.end());
+                    tags.erase(std::unique(tags.begin(), tags.end()),
+                               tags.end());
+                    const int layers = (int) tags.size();
+                    for (size_t k = i; k < j; ++k)
+                    {
+                        auto* snd = entries[k].sound;
+                        const int rank = (int) (std::lower_bound(
+                                                    tags.begin(), tags.end(),
+                                                    snd->velTag)
+                                                - tags.begin());
+                        snd->velLo = (rank * 128) / layers;
+                        snd->velHi = (((rank + 1) * 128) / layers) - 1;
+                    }
                 }
                 i = j;
             }
@@ -2977,6 +3116,10 @@ private:
     std::array<std::atomic<float>, 2> adsr_ { { 0.f, 0.15f } };
 
     PerformanceParams perf_;
+    // Round-robin tick per MIDI note, shared by all voices so repeated
+    // notes rotate takes even when the synthesizer hands them to a
+    // different voice each time.
+    std::array<std::atomic<std::uint32_t>, 128> rrCounter_ {};
     juce::Synthesiser synth_;
     TableRef tableRef_;
     juce::Reverb reverb_;
@@ -4501,6 +4644,15 @@ bool probeRange(int* lo, int* hi)
             }
         }
     return false;
+}
+
+std::vector<std::pair<int, int>> probeVelocityRanges()
+{
+    juce::SpinLock::ScopedLockType lk(EzOrqProcessor::liveLock());
+    for (auto* p : EzOrqProcessor::liveList())
+        if (p->ready())
+            return p->velocityRanges();
+    return {};
 }
 
 bool programSustains(const juce::String& programStem)

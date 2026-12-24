@@ -7,6 +7,9 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <utility>
+#include <vector>
+
 namespace cadence { class Engine; }
 
 namespace ezorq {
@@ -44,6 +47,9 @@ void clearProgramCache();
 
 // Root-note range of the first ready instance's loaded program (test hook).
 bool probeRange(int* lo, int* hi);
+
+// Per-sound (velLo, velHi) ranges of the first ready instance (test hook).
+std::vector<std::pair<int, int>> probeVelocityRanges();
 
 // True when the program's articulation can be held indefinitely (strings
 // arco/longs/vibrato/tremolo, blown longs/sustain...). Plucked/struck/short

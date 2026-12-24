@@ -85,6 +85,16 @@ jobs:
             "$APP/Contents/Info.plist"
           # Copy engine dylib into the app bundle
           cp "build/engine/libcadence_engine.dylib" "$APP/Contents/MacOS/"
+          # SF2 redistribuibles empaquetados: la build universal no carga SF3
+          # y, sin ellos, EZInstruments cae al TimGM6mb de 6 MB. El script
+          # es best-effort: si falla la red, la app sigue compilando.
+          SF_DIR="$RUNNER_TEMP/soundfonts"
+          bash tools/fetch_soundfonts.sh "$SF_DIR" \
+            || echo "aviso: soundfonts no descargados"
+          mkdir -p "$APP/Contents/Resources/soundfonts"
+          for f in "GeneralUser GS.sf2" "UprightPianoKW-20220221.sf2" "UprightPianoKW.sf2"; do
+            if [ -f "$SF_DIR/$f" ]; then cp "$SF_DIR/$f" "$APP/Contents/Resources/soundfonts/"; fi
+          done
           # Re-sign the dylib and the bundle
           codesign --force --sign - "$APP/Contents/MacOS/libcadence_engine.dylib"
           codesign --force --sign - "$APP"

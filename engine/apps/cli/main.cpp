@@ -3522,6 +3522,36 @@ int cmdEzOrqSustainTest(bool all)
                  s, sr);
     }
 
+    // Velocity-layer tags (`_v1` soft, `_v3` loud) plus a second v1 take:
+    // v1+v1 must share one layer as round-robins, v3 must be the second
+    // layer (not a third "phantom" dynamic).
+    {
+        const int n = (int) (sr * 2.0);
+        auto sine = [&](float amp, double hz = 261.626) {
+            std::vector<float> s((size_t) n);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / sr;
+                s[(size_t) i] = (float) (amp * std::sin(twoPi * hz * t));
+            }
+            return s;
+        };
+        const auto dir = juce::String(
+            "Strings/Samples/ATestHoldLayers/atestholdlayers ");
+        writeWav(root.getChildFile(dir + "C4 _v1_rr1.wav"), sine(0.15f), sr);
+        writeWav(root.getChildFile(dir + "C4 _v1_rr2.wav"), sine(0.17f), sr);
+        writeWav(root.getChildFile(dir + "C4 _v3_rr1.wav"), sine(0.5f), sr);
+        // Named dynamics (SOFT/LOUD): the trumpet/trombone packs use these
+        // words instead of _vN/pp..ff tags.
+        writeWav(root.getChildFile(dir + "E4 soft.wav"),
+                 sine(0.15f, 329.628), sr);
+        writeWav(root.getChildFile(dir + "E4 loud.wav"),
+                 sine(0.5f, 329.628), sr);
+        // Version marker without `_` must NOT be read as a velocity layer.
+        writeWav(root.getChildFile(dir + "D4 v2.wav"),
+                 sine(0.22f, 293.665), sr);
+    }
+
     const auto outDir = juce::File::getSpecialLocation(
                             juce::File::userApplicationDataDirectory)
                             .getChildFile("EZMusicProduction/Orchestra");
@@ -3542,7 +3572,7 @@ int cmdEzOrqSustainTest(bool all)
         cleanup();
         return 1;
     }
-    int sustIdx = -1, pluckIdx = -1, shortIdx = -1;
+    int sustIdx = -1, pluckIdx = -1, shortIdx = -1, layerIdx = -1;
     const auto names = ezorq::availablePrograms();
     for (int i = 0; i < names.size(); ++i)
     {
@@ -3555,12 +3585,15 @@ int cmdEzOrqSustainTest(bool all)
         }
         if (names[i].containsIgnoreCase("ATestHoldPizz"))
             pluckIdx = i;
+        if (names[i].containsIgnoreCase("ATestHoldLayers")
+            && ! names[i].endsWithIgnoreCase("_St"))
+            layerIdx = i;
     }
-    if (sustIdx < 0 || pluckIdx < 0 || shortIdx < 0)
+    if (sustIdx < 0 || pluckIdx < 0 || shortIdx < 0 || layerIdx < 0)
     {
         std::printf("ezorqsustain: FAIL — programas de prueba no encontrados "
-                    "(sust=%d pluck=%d st=%d)\n",
-                    sustIdx, pluckIdx, shortIdx);
+                    "(sust=%d pluck=%d st=%d layers=%d)\n",
+                    sustIdx, pluckIdx, shortIdx, layerIdx);
         cleanup();
         return 1;
     }
@@ -3655,6 +3688,142 @@ int cmdEzOrqSustainTest(bool all)
             ++failures;
     }
 
+    // 4) Velocity layers: `_v1` (two takes) and `_v3` must be TWO layers,
+    // both v1 takes sharing one range as round-robins; a soft velocity
+    // picks the quiet layer and a hard velocity the loud one.
+    {
+        bool tagsOk = false;
+        if (auto x = juce::parseXML(outDir.getChildFile(
+                "Cuerdas_ATestHoldLayers_Longs.json")))
+        {
+            std::vector<int> tags;
+            if (auto* ss = x->getChildByName("samples"))
+                for (auto* e : ss->getChildWithTagNameIterator("s"))
+                    tags.push_back(e->getIntAttribute("v", -1));
+            std::sort(tags.begin(), tags.end());
+            tagsOk = tags == std::vector<int>({ 24, 24, 48, 72, 100, 104 });
+        }
+        const auto soft = renderHeld(layerIdx, 60, 0.25f, 1.2);
+        const auto hard = renderHeld(layerIdx, 60, 0.85f, 1.2);
+        const double rSoft = rms(soft, 0.10, 0.5);
+        const double rHard = rms(hard, 0.10, 0.5);
+        const bool ok = tagsOk && rHard > rSoft * 2.0 && rSoft > 0.01;
+        std::printf("ezorqsustain: capas _vN  tags=%s soft=%.4f hard=%.4f "
+                    "-> %s\n",
+                    tagsOk ? "[24,24,48,72,100,104]" : "mal", rSoft, rHard,
+                    ok ? "ok" : "FAIL");
+        if (! ok)
+            ++failures;
+    }
+
+    // 5) Legacy/mixed JSON velocity grouping regression:
+    //   L = pure legacy (no v/vel, no name marker) -> count tiling;
+    //   M = mixed (one v=24 + one untagged) -> tag grouping {24,100};
+    //   U = uniform v=100 -> one layer 0..127 (all takes round-robin);
+    //   R = v=100 but names carry _v1/_v2 -> two layers recovered.
+    {
+        const auto wavDir
+            = root.getChildFile("Strings/Samples/ATestHoldLegacy");
+        auto makeSine = [&](float amp, double hz) {
+            const int n = (int) (sr * 2.0);
+            std::vector<float> s((size_t) n);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / sr;
+                s[(size_t) i] = (float) (amp * std::sin(twoPi * hz * t));
+            }
+            return s;
+        };
+        const auto fa = wavDir.getChildFile("legacy C4 a.wav");
+        const auto fb = wavDir.getChildFile("legacy C4 b.wav");
+        const auto fc = wavDir.getChildFile("legacy C4 c.wav");
+        const auto fr1 = wavDir.getChildFile("legacyr C4 _v1.wav");
+        const auto fr2 = wavDir.getChildFile("legacyr C4 _v2.wav");
+        writeWav(fa, makeSine(0.20f, 261.626), sr);
+        writeWav(fb, makeSine(0.30f, 261.626), sr);
+        writeWav(fc, makeSine(0.40f, 261.626), sr);
+        writeWav(fr1, makeSine(0.20f, 261.626), sr);
+        writeWav(fr2, makeSine(0.30f, 261.626), sr);
+
+        struct CaseSample
+        {
+            juce::File file;
+            bool hasV = false;
+            int v = 100;
+        };
+        auto writeJson = [&](const juce::String& stem,
+                             const juce::String& instrument,
+                             const std::vector<CaseSample>& entries) {
+            juce::XmlElement x("program");
+            x.setAttribute("family", "Cuerdas");
+            x.setAttribute("instrument", instrument);
+            x.setAttribute("artic", "Longs");
+            auto* ss = new juce::XmlElement("samples");
+            for (const auto& s : entries)
+            {
+                auto* e = new juce::XmlElement("s");
+                e->setAttribute("f", s.file.getFullPathName());
+                e->setAttribute("n", 60);
+                if (s.hasV)
+                    e->setAttribute("v", s.v);
+                e->setAttribute("rr", s.file.getFileNameWithoutExtension());
+                e->setAttribute("k", "n");
+                ss->addChildElement(e);
+            }
+            x.addChildElement(ss);
+            x.writeTo(outDir.getChildFile(stem + ".json"));
+        };
+        const juce::String sL = "Cuerdas_ATestHoldLegacyL_Longs";
+        const juce::String sM = "Cuerdas_ATestHoldLegacyM_Longs";
+        const juce::String sU = "Cuerdas_ATestHoldLegacyU_Longs";
+        const juce::String sR = "Cuerdas_ATestHoldLegacyR_Longs";
+        writeJson(sL, "ATestHoldLegacyL",
+                  { { fa, false, 100 }, { fb, false, 100 } });
+        writeJson(sM, "ATestHoldLegacyM",
+                  { { fa, true, 24 }, { fb, false, 100 } });
+        writeJson(sU, "ATestHoldLegacyU",
+                  { { fa, true, 100 },
+                    { fb, true, 100 },
+                    { fc, true, 100 } });
+        writeJson(sR, "ATestHoldLegacyR",
+                  { { fr1, true, 100 }, { fr2, true, 100 } });
+
+        auto rangesFor = [&](const juce::String& stem) {
+            const auto names = ezorq::availablePrograms();
+            const int idx = names.indexOf(stem);
+            if (idx < 0)
+                return std::vector<std::pair<int, int>> {};
+            ezorq::setProbeProgram(idx);
+            ezorq::clearProgramCache();
+            std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
+            proc->setPlayConfigDetails(0, 2, sr, 512);
+            proc->prepareToPlay(sr, 512);
+            ezorq::waitProgramsLoaded();
+            return ezorq::probeVelocityRanges();
+        };
+        auto normalized = [](std::vector<std::pair<int, int>> v) {
+            std::sort(v.begin(), v.end());
+            return v;
+        };
+        using Ranges = std::vector<std::pair<int, int>>;
+        const Ranges rL = normalized(rangesFor(sL));
+        const Ranges rM = normalized(rangesFor(sM));
+        const Ranges rU = normalized(rangesFor(sU));
+        const Ranges rR = normalized(rangesFor(sR));
+        const bool okL = rL == Ranges { { 0, 63 }, { 64, 127 } };
+        const bool okM = rM == Ranges { { 0, 63 }, { 64, 127 } };
+        const bool okU = rU
+                         == Ranges { { 0, 127 }, { 0, 127 }, { 0, 127 } };
+        const bool okR = rR == Ranges { { 0, 63 }, { 64, 127 } };
+        const bool ok = okL && okM && okU && okR;
+        std::printf("ezorqsustain: JSON legacy  L=%s M=%s U=%s R=%s -> %s\n",
+                    okL ? "ok" : "FAIL", okM ? "ok" : "FAIL",
+                    okU ? "ok" : "FAIL", okR ? "ok" : "FAIL",
+                    ok ? "ok" : "FAIL");
+        if (! ok)
+            ++failures;
+    }
+
     ezorq::setProbeProgram(-1);
     cleanup();
     ezorq::clearProgramCache();
@@ -3683,13 +3852,22 @@ int cmdEzOrqSustainTest(bool all)
                     note = juce::jlimit(lo, hi, (lo + hi) / 2);
             }
             const auto buf = renderHeld(i, note, 0.9f, 5.0);
-            std::vector<double> lateBins;
+            std::vector<double> lateBins, tailBins;
             for (double t = 1.5; t + 0.25 <= 4.9; t += 0.25)
                 lateBins.push_back(rms(buf, t, 0.25));
+            // One-shot articulations may ring for ~2.4 s when a low bass
+            // spiccato root is transposed down; "must die" is checked from
+            // 2.5 s (still covers the whole 2.5–5 s plateau, so a looping
+            // decay would be caught immediately).
+            for (double t = 2.5; t + 0.25 <= 4.9; t += 0.25)
+                tailBins.push_back(rms(buf, t, 0.25));
             std::sort(lateBins.begin(), lateBins.end());
             const double lateMed = lateBins.empty() ? 0.0 : lateBins[lateBins.size() / 2];
             const double lateMin = lateBins.empty() ? 0.0 : lateBins.front();
             const double lateMax = lateBins.empty() ? 0.0 : lateBins.back();
+            const double tailMax =
+                tailBins.empty() ? 0.0 : *std::max_element(tailBins.begin(),
+                                                           tailBins.end());
             const double early = rms(buf, 0.02, 0.3);
             if (sustains)
             {
@@ -3704,12 +3882,12 @@ int cmdEzOrqSustainTest(bool all)
             }
             else
             {
-                const bool ok = early > 0.003 && lateMax < 0.004;
+                const bool ok = early > 0.003 && tailMax < 0.004;
                 if (! ok)
                     ++bad;
                 std::printf("ezorqsustain: %-44s se apaga  early=%.4f "
                             "lateMax=%.4f %s\n",
-                            progNames[i].toRawUTF8(), early, lateMax,
+                            progNames[i].toRawUTF8(), early, tailMax,
                             ok ? "ok" : "FAIL");
             }
         }
