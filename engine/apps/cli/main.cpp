@@ -3788,36 +3788,52 @@ int cmdEzOrqSustainTest(bool all)
         writeJson(sR, "ATestHoldLegacyR",
                   { { fr1, true, 100 }, { fr2, true, 100 } });
 
-        auto rangesFor = [&](const juce::String& stem) {
+        using Ranges = std::vector<std::pair<int, int>>;
+        struct ProbeInfo
+        {
+            std::vector<int> tags;
+            Ranges ranges;
+        };
+        auto probe = [&](const juce::String& stem) {
+            ProbeInfo out;
             const auto names = ezorq::availablePrograms();
             const int idx = names.indexOf(stem);
             if (idx < 0)
-                return std::vector<std::pair<int, int>> {};
+                return out;
             ezorq::setProbeProgram(idx);
             ezorq::clearProgramCache();
             std::unique_ptr<juce::AudioProcessor> proc(ezorq::create());
             proc->setPlayConfigDetails(0, 2, sr, 512);
             proc->prepareToPlay(sr, 512);
             ezorq::waitProgramsLoaded();
-            return ezorq::probeVelocityRanges();
+            out.tags = ezorq::probeVelocityTags();
+            out.ranges = ezorq::probeVelocityRanges();
+            std::sort(out.tags.begin(), out.tags.end());
+            std::sort(out.ranges.begin(), out.ranges.end());
+            return out;
         };
-        auto normalized = [](std::vector<std::pair<int, int>> v) {
-            std::sort(v.begin(), v.end());
-            return v;
-        };
-        using Ranges = std::vector<std::pair<int, int>>;
-        const Ranges rL = normalized(rangesFor(sL));
-        const Ranges rM = normalized(rangesFor(sM));
-        const Ranges rU = normalized(rangesFor(sU));
-        const Ranges rR = normalized(rangesFor(sR));
-        const bool okL = rL == Ranges { { 0, 63 }, { 64, 127 } };
-        const bool okM = rM == Ranges { { 0, 63 }, { 64, 127 } };
-        const bool okU = rU
-                         == Ranges { { 0, 127 }, { 0, 127 }, { 0, 127 } };
-        const bool okR = rR == Ranges { { 0, 63 }, { 64, 127 } };
+        const ProbeInfo pL = probe(sL);
+        const ProbeInfo pM = probe(sM);
+        const ProbeInfo pU = probe(sU);
+        const ProbeInfo pR = probe(sR);
+        const bool okL = pL.tags == std::vector<int> { 100, 100 }
+                         && pL.ranges == Ranges { { 0, 63 }, { 64, 127 } };
+        // Explicitly pin that the untagged mixed entry keeps velTag=100.
+        const bool okM = pM.tags == std::vector<int> { 24, 100 }
+                         && pM.ranges == Ranges { { 0, 63 }, { 64, 127 } };
+        const bool okU = pU.tags == std::vector<int> { 100, 100, 100 }
+                         && pU.ranges
+                                == Ranges { { 0, 127 },
+                                            { 0, 127 },
+                                            { 0, 127 } };
+        const bool okR = pR.tags == std::vector<int> { 24, 48 }
+                         && pR.ranges == Ranges { { 0, 63 }, { 64, 127 } };
         const bool ok = okL && okM && okU && okR;
-        std::printf("ezorqsustain: JSON legacy  L=%s M=%s U=%s R=%s -> %s\n",
+        std::printf("ezorqsustain: JSON legacy  L=%s M=%s M_tags=[%d,%d] "
+                    "U=%s R=%s -> %s\n",
                     okL ? "ok" : "FAIL", okM ? "ok" : "FAIL",
+                    pM.tags.size() > 0 ? pM.tags[0] : -1,
+                    pM.tags.size() > 1 ? pM.tags[1] : -1,
                     okU ? "ok" : "FAIL", okR ? "ok" : "FAIL",
                     ok ? "ok" : "FAIL");
         if (! ok)

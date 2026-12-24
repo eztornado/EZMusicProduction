@@ -50,6 +50,7 @@ bool probeRange(int* lo, int* hi);
 
 // Per-sound (velLo, velHi) ranges of the first ready instance (test hook).
 std::vector<std::pair<int, int>> probeVelocityRanges();
+std::vector<int> probeVelocityTags();
 
 // True when the program's articulation can be held indefinitely (strings
 // arco/longs/vibrato/tremolo, blown longs/sustain...). Plucked/struck/short
