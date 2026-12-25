@@ -1622,8 +1622,9 @@ void RemoteServer::executeCommand(const Command& command)
         analysisRequest.maxIssues = juce::jlimit(1, 32, getInt(request, "maxIssues", 12));
         // Per-style mixing profile from the brain: per-role absolute
         // balances (±24 dB) and the mix guard flags. Applied before the
-        // prompt is interpreted, so prompt wording still wins.
-        if (auto* roles = request.getProperty("roles").getArray();
+        // prompt is interpreted: LUFS/true-peak/profile/flags remain
+        // prompt-overridable, role balances persist for this request.
+        if (auto* roles = getProp(request, "roles").getArray();
             roles != nullptr)
         {
             int index = 0;
@@ -1643,6 +1644,16 @@ void RemoteServer::executeCommand(const Command& command)
                          "rol desconocido: " + role
                              + " (kick, drums, perc, bass, keys, guitar, "
                                "pad, lead, vocal, strings, brass, fx, other)");
+                    return;
+                }
+                const auto alreadySent = std::any_of(
+                    analysisRequest.roleBalances.begin(),
+                    analysisRequest.roleBalances.end(),
+                    [&role](const auto& sent) { return sent.first == role; });
+                if (alreadySent)
+                {
+                    fail("bad_request",
+                         "rol duplicado: " + role);
                     return;
                 }
                 analysisRequest.roleBalances.emplace_back(

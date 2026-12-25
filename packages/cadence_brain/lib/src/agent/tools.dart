@@ -40,6 +40,7 @@ abstract class AgentBrain {
     double targetLufs,
     double truePeak,
     int profile,
+    bool masterOnly,
     Map<String, double>? roleBalanceDb,
     bool? gentle,
     bool? allowEq,
@@ -204,6 +205,7 @@ List<AgentTool> defaultTools({
     double targetLufs,
     double truePeak,
     int profile,
+    bool masterOnly,
     Map<String, double>? roleBalanceDb,
     bool? gentle,
     bool? allowEq,
@@ -535,13 +537,18 @@ List<AgentTool> defaultTools({
           targetLufs: (request.payload['targetLufs'] as num).toDouble(),
           truePeak: (request.payload['truePeak'] as num).toDouble(),
           profile: request.payload['profile'] as int,
+          masterOnly: args['masterOnly'] as bool? ?? false,
           roleBalanceDb:
               request.roleBalanceDb.isEmpty ? null : request.roleBalanceDb,
           gentle: request.payload['gentle'] as bool?,
           allowEq: request.payload['allowEq'] as bool?,
           allowDynamics: request.payload['allowDynamics'] as bool?,
         );
-        return jsonEncode(result);
+        final encoded = jsonEncode(result);
+        final warnings = (result['warnings'] as List?)?.join('; ');
+        return (warnings == null || warnings.isEmpty)
+            ? encoded
+            : 'Aviso (no aplicado por el controlador): $warnings\n$encoded';
       },
     ),
     AgentTool(

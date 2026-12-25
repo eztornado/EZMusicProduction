@@ -155,7 +155,18 @@ void main() {
     });
 
     test('mixAnalyzeForStyle con id desconocido lanza ArgumentError', () {
-      expect(() => kStyleMixProfiles['no-existe'], returnsNormally);
+      final controller = _NoopController();
+      expect(
+        () => mixAnalyzeForStyle(controller, 'no-existe'),
+        throwsArgumentError,
+      );
+      // Y con un estilo válido llega al controlador con el perfil resuelto.
+      expect(
+        mixAnalyzeForStyle(controller, 'lofi').then(
+          (_) => controller.mixAnalyzeCalls,
+        ),
+        completion(1),
+      );
     });
   });
 
@@ -172,6 +183,7 @@ void main() {
           double targetLufs = -14,
           double truePeak = -1,
           int profile = -1,
+          bool masterOnly = false,
           Map<String, double>? roleBalanceDb,
           bool? gentle,
           bool? allowEq,
@@ -219,6 +231,7 @@ void main() {
               double targetLufs = -14,
               double truePeak = -1,
               int profile = -1,
+              bool masterOnly = false,
               Map<String, double>? roleBalanceDb,
               bool? gentle,
               bool? allowEq,
@@ -362,4 +375,60 @@ class FakeEngineServer {
   Future<void> close() async {
     await _server?.close(force: true);
   }
+}
+
+/// Controlador mínimo para ejercitar los helpers top-level de estilo.
+class _NoopController implements AppController {
+  int mixAnalyzeCalls = 0;
+
+  @override
+  Future<Map<String, dynamic>> projectContext({
+    int trackId = -1,
+    double anchor = 0,
+    int bars = 16,
+  }) async => {};
+
+  @override
+  Future<Map<String, dynamic>> applyArrangementPlan(String planJson) async =>
+      {};
+
+  @override
+  Future<Map<String, dynamic>> mixAnalyze({
+    String prompt = '',
+    double targetLufs = -14,
+    double truePeak = -1,
+    int profile = -1,
+    bool masterOnly = false,
+    int maxIssues = 12,
+    Map<String, double>? roleBalanceDb,
+    bool? gentle,
+    bool? allowEq,
+    bool? allowDynamics,
+  }) async {
+    mixAnalyzeCalls++;
+    return {'state': 1};
+  }
+
+  @override
+  Future<Map<String, dynamic>> mixState() async => {};
+
+  @override
+  Future<Map<String, dynamic>> mixApply({String? issueId, String? movesJson}) async =>
+      {};
+
+  @override
+  Future<Map<String, dynamic>> projectState() async => {};
+
+  @override
+  Future<Map<String, dynamic>> setTempo(double bpm) async => {};
+
+  @override
+  Future<Map<String, dynamic>> addTrack(
+    String name, {
+    int colorIndex = 0,
+    bool instrument = true,
+  }) async => {};
+
+  @override
+  Future<void> close() async {}
 }

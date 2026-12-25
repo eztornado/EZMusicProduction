@@ -551,7 +551,7 @@ class McpServer {
         (row as Map<String, dynamic>)['role'] as String:
             (row['db'] as num).toDouble(),
     };
-    await controller!.mixAnalyze(
+    final started = await controller!.mixAnalyze(
       prompt: request.payload['prompt'] as String,
       targetLufs: (request.payload['targetLufs'] as num).toDouble(),
       truePeak: (request.payload['truePeak'] as num).toDouble(),
@@ -568,6 +568,11 @@ class McpServer {
             ? 'objetivos por defecto'
             : 'baseline del estilo $styleId (${profile!.lufs.toStringAsFixed(0)} LUFS, '
                 '${profile.toneProfile})';
+    final warnings = (started['warnings'] as List?)?.join('; ');
+    final notice =
+        (warnings == null || warnings.isEmpty)
+            ? ''
+            : ' Aviso (no aplicado por el controlador): $warnings.';
     return {
       'content': [
         {
@@ -576,7 +581,7 @@ class McpServer {
               'Análisis lanzado con $baseline. Llama a '
               'mix_apply para aplicar las correcciones (el engine procesa el '
               'render offline). Lo que hayas dicho en el prompt gana sobre el '
-              'perfil para lo que sepa expresar.',
+              'perfil para lo que sepa expresar.$notice',
         },
       ],
     };
