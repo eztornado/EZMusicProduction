@@ -23,14 +23,26 @@ void main() {
 
   test('plugin_info solo se expone con knowledge base', () async {
     Future<Map<String, dynamic>> info(
-            String name, int? trackId, int? slot) async =>
-        {'name': name};
+      String name,
+      int? trackId,
+      int? slot,
+    ) async => {'name': name};
     final withKb = defaultTools(
       projectContext: () async => {'has_material': false},
       compose: (_) async => ComposeOutcome(summary: 's', planJson: '{}'),
       planStore: PlanStore(),
       applyPlan: (_) async => {},
-      mixAnalyze: ({prompt = '', targetLufs = -14}) async => {},
+      mixAnalyze:
+          ({
+            prompt = '',
+            targetLufs = -14.0,
+            truePeak = -1.0,
+            profile = -1,
+            roleBalanceDb,
+            gentle,
+            allowEq,
+            allowDynamics,
+          }) async => {},
       mixState: () async => {},
       mixApply: ({issueId, movesJson}) async => {},
       engineCommand: (_, __) async => {},
@@ -43,7 +55,17 @@ void main() {
       compose: (_) async => ComposeOutcome(summary: 's', planJson: '{}'),
       planStore: PlanStore(),
       applyPlan: (_) async => {},
-      mixAnalyze: ({prompt = '', targetLufs = -14}) async => {},
+      mixAnalyze:
+          ({
+            prompt = '',
+            targetLufs = -14.0,
+            truePeak = -1.0,
+            profile = -1,
+            roleBalanceDb,
+            gentle,
+            allowEq,
+            allowDynamics,
+          }) async => {},
       mixState: () async => {},
       mixApply: ({issueId, movesJson}) async => {},
       engineCommand: (_, __) async => {},
@@ -51,27 +73,41 @@ void main() {
     expect(withoutKb.any((t) => t.name == 'plugin_info'), isFalse);
   });
 
-  test('plugin_info responde la ficha y los valores vivos llegan del caller',
-      () async {
-    final withKb = defaultTools(
-      projectContext: () async => {'has_material': false},
-      compose: (_) async => ComposeOutcome(summary: 's', planJson: '{}'),
-      planStore: PlanStore(),
-      applyPlan: (_) async => {},
-      mixAnalyze: ({prompt = '', targetLufs = -14}) async => {},
-      mixState: () async => {},
-      mixApply: ({issueId, movesJson}) async => {},
-      engineCommand: (_, __) async => {},
-      pluginInfo: (name, trackId, slot) async => {
-        'name': name,
-        'summary': 'reverb',
-        if (trackId != null && slot != null)
-          'valores_actuales': {'fx': 'EZ Reverb'},
-      },
-    );
-    final tool = withKb.firstWhere((t) => t.name == 'plugin_info');
-    final result = jsonDecode(await tool.call({'nombre': 'EZ Reverb'}))
-        as Map<String, dynamic>;
-    expect(result['summary'], 'reverb');
-  });
+  test(
+    'plugin_info responde la ficha y los valores vivos llegan del caller',
+    () async {
+      final withKb = defaultTools(
+        projectContext: () async => {'has_material': false},
+        compose: (_) async => ComposeOutcome(summary: 's', planJson: '{}'),
+        planStore: PlanStore(),
+        applyPlan: (_) async => {},
+        mixAnalyze:
+            ({
+              prompt = '',
+              targetLufs = -14.0,
+              truePeak = -1.0,
+              profile = -1,
+              roleBalanceDb,
+              gentle,
+              allowEq,
+              allowDynamics,
+            }) async => {},
+        mixState: () async => {},
+        mixApply: ({issueId, movesJson}) async => {},
+        engineCommand: (_, __) async => {},
+        pluginInfo:
+            (name, trackId, slot) async => {
+              'name': name,
+              'summary': 'reverb',
+              if (trackId != null && slot != null)
+                'valores_actuales': {'fx': 'EZ Reverb'},
+            },
+      );
+      final tool = withKb.firstWhere((t) => t.name == 'plugin_info');
+      final result =
+          jsonDecode(await tool.call({'nombre': 'EZ Reverb'}))
+              as Map<String, dynamic>;
+      expect(result['summary'], 'reverb');
+    },
+  );
 }

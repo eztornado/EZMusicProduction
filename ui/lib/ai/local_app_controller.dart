@@ -66,6 +66,10 @@ class LocalAppController implements CommandController {
     int profile = -1,
     bool masterOnly = false,
     int maxIssues = 12,
+    Map<String, double>? roleBalanceDb,
+    bool? gentle,
+    bool? allowEq,
+    bool? allowDynamics,
   }) async {
     final started = engine.startMixAnalysis(
       prompt: prompt,
@@ -78,7 +82,21 @@ class LocalAppController implements CommandController {
     if (!started) {
       throw ControllerException('bad_request', _lastError ?? 'analysis did not start');
     }
-    return {'state': engine.mixAnalysisState};
+    // El binding C local aún no transporta roles/flags de estilo (solo el
+    // protocolo remoto los soporta); lo reportamos en vez de tragarlo.
+    final notApplied = <String>[
+      if (roleBalanceDb != null && roleBalanceDb.isNotEmpty) 'roleBalanceDb',
+      if (gentle != null) 'gentle',
+      if (allowEq != null) 'allowEq',
+      if (allowDynamics != null) 'allowDynamics',
+    ];
+    return {
+      'state': engine.mixAnalysisState,
+      if (notApplied.isNotEmpty)
+        'warnings': [
+          'el binding local no aplica (solo protocolo remoto): ${notApplied.join(", ")}',
+        ],
+    };
   }
 
   @override

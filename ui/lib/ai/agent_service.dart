@@ -129,9 +129,25 @@ class AgentService {
         _syncUi();
         return result;
       },
-      mixAnalyze:
-          ({String prompt = '', double targetLufs = -14}) =>
-              controller.mixAnalyze(prompt: prompt, targetLufs: targetLufs),
+      mixAnalyze: (
+          {String prompt = '',
+          double targetLufs = -14,
+          double truePeak = -1,
+          int profile = -1,
+          Map<String, double>? roleBalanceDb,
+          bool? gentle,
+          bool? allowEq,
+          bool? allowDynamics}) =>
+          controller.mixAnalyze(
+            prompt: prompt,
+            targetLufs: targetLufs,
+            truePeak: truePeak,
+            profile: profile,
+            roleBalanceDb: roleBalanceDb,
+            gentle: gentle,
+            allowEq: allowEq,
+            allowDynamics: allowDynamics,
+          ),
       mixState: () => _waitMixState(controller),
       mixApply: ({String? issueId, String? movesJson}) async {
         final result = await controller.mixApply(

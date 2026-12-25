@@ -44,7 +44,9 @@ class RemoteAppController implements CommandController {
 
   Future<void> connect() async {
     if (isConnected) return;
-    final socket = await WebSocket.connect('ws://${config.host}:${config.port}/');
+    final socket = await WebSocket.connect(
+      'ws://${config.host}:${config.port}/',
+    );
     _socket = socket;
     socket.listen(
       (data) => _onMessage(data as String),
@@ -81,14 +83,17 @@ class RemoteAppController implements CommandController {
       final ok = message['ok'] == true;
       if (ok) {
         completer.complete(
-          (message['result'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{},
+          (message['result'] as Map?)?.cast<String, dynamic>() ??
+              <String, dynamic>{},
         );
       } else {
         final error = (message['error'] as Map?)?.cast<String, dynamic>() ?? {};
-        completer.completeError(ControllerException(
-          error['code']?.toString() ?? 'unknown',
-          error['message']?.toString() ?? 'unknown error',
-        ));
+        completer.completeError(
+          ControllerException(
+            error['code']?.toString() ?? 'unknown',
+            error['message']?.toString() ?? 'unknown error',
+          ),
+        );
       }
       return;
     }
@@ -109,7 +114,10 @@ class RemoteAppController implements CommandController {
   }
 
   @override
-  Future<Map<String, dynamic>> command(String cmd, Map<String, dynamic> params) async {
+  Future<Map<String, dynamic>> command(
+    String cmd,
+    Map<String, dynamic> params,
+  ) async {
     final socket = _socket;
     if (socket == null) {
       throw const ControllerException('disconnected', 'not connected');
@@ -124,10 +132,13 @@ class RemoteAppController implements CommandController {
       _pending.remove(id);
       throw const ControllerException('disconnected', 'send failed');
     }
-    return completer.future.timeout(config.timeout, onTimeout: () {
-      _pending.remove(id);
-      throw ControllerException('timeout', 'command $cmd timed out');
-    });
+    return completer.future.timeout(
+      config.timeout,
+      onTimeout: () {
+        _pending.remove(id);
+        throw ControllerException('timeout', 'command $cmd timed out');
+      },
+    );
   }
 
   // ---- AppController -------------------------------------------------------
@@ -137,10 +148,13 @@ class RemoteAppController implements CommandController {
     int trackId = -1,
     double anchor = 0,
     int bars = 16,
-  }) =>
-      command('project.context',
-          {'trackId': trackId, 'anchor': anchor, 'bars': bars})
-          .then((result) => (result['context'] as Map?)?.cast<String, dynamic>() ?? {});
+  }) => command('project.context', {
+    'trackId': trackId,
+    'anchor': anchor,
+    'bars': bars,
+  }).then(
+    (result) => (result['context'] as Map?)?.cast<String, dynamic>() ?? {},
+  );
 
   @override
   Future<Map<String, dynamic>> applyArrangementPlan(String planJson) =>
@@ -154,15 +168,28 @@ class RemoteAppController implements CommandController {
     int profile = -1,
     bool masterOnly = false,
     int maxIssues = 12,
-  }) =>
-      command('mix.analyze', {
-        'prompt': prompt,
-        'targetLufs': targetLufs,
-        'truePeak': truePeak,
-        'profile': profile,
-        'masterOnly': masterOnly,
-        'maxIssues': maxIssues,
-      });
+    Map<String, double>? roleBalanceDb,
+    bool? gentle,
+    bool? allowEq,
+    bool? allowDynamics,
+  }) => command('mix.analyze', {
+    'prompt': prompt,
+    'targetLufs': targetLufs,
+    'truePeak': truePeak,
+    'profile': profile,
+    'masterOnly': masterOnly,
+    'maxIssues': maxIssues,
+    // Perfiles de mezcla por estilo (roles en dB absolutos y guardas).
+    // El engine los aplica ANTES de interpretar el prompt.
+    if (roleBalanceDb != null && roleBalanceDb.isNotEmpty)
+      'roles': [
+        for (final entry in roleBalanceDb.entries)
+          {'role': entry.key, 'db': entry.value},
+      ],
+    if (gentle != null) 'gentle': gentle,
+    if (allowEq != null) 'allowEq': allowEq,
+    if (allowDynamics != null) 'allowDynamics': allowDynamics,
+  });
 
   @override
   Future<Map<String, dynamic>> mixState() => command('mix.poll', {});
@@ -182,13 +209,15 @@ class RemoteAppController implements CommandController {
       command('transport.tempo', {'bpm': bpm});
 
   @override
-  Future<Map<String, dynamic>> addTrack(String name,
-          {int colorIndex = 0, bool instrument = true}) =>
-      command('track.add', {
-        'name': name,
-        'colorIndex': colorIndex,
-        'type': instrument ? 'instrument' : 'audio',
-      });
+  Future<Map<String, dynamic>> addTrack(
+    String name, {
+    int colorIndex = 0,
+    bool instrument = true,
+  }) => command('track.add', {
+    'name': name,
+    'colorIndex': colorIndex,
+    'type': instrument ? 'instrument' : 'audio',
+  });
 
   @override
   Future<void> close() async {

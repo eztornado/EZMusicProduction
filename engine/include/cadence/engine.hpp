@@ -16,6 +16,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <thread>
 #include <vector>
 
@@ -957,6 +958,15 @@ public:
         int profile = -1; // -1 = infer from the prompt
         bool masterOnly = false;
         int maxIssues = 12;
+        // Per-style mixing profile (from the brain's style library): role
+        // balances in ABSOLUTE dB keyed by mixai role name ("kick", "bass",
+        // …) and the mix guard flags. Empty flags/roles keep the engine
+        // defaults. Applied BEFORE the prompt is interpreted, so explicit
+        // prompt wording still wins.
+        std::vector<std::pair<juce::String, float>> roleBalances;
+        bool gentle = false;
+        bool allowEq = true;
+        bool allowDynamics = true;
     };
 
     // Analyses an offline render on a worker thread. Poll mixAnalysisState()

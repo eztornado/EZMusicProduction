@@ -40,9 +40,11 @@ class _StrictProvider {
         request.response.write(jsonEncode(response));
       } catch (error) {
         request.response.statusCode = 400;
-        request.response.write(jsonEncode({
-          'error': {'message': '$error'},
-        }));
+        request.response.write(
+          jsonEncode({
+            'error': {'message': '$error'},
+          }),
+        );
       }
       await request.response.close();
     });
@@ -103,24 +105,24 @@ class _StrictProvider {
 
   Map<String, dynamic> _advance(Map<String, dynamic> body) {
     Map<String, dynamic> call(String id, String name, Map args) => {
-          'choices': [
-            {
-              'index': 0,
-              'message': {
-                'role': 'assistant',
-                'content': null,
-                'tool_calls': [
-                  {
-                    'id': id,
-                    'type': 'function',
-                    'function': {'name': name, 'arguments': jsonEncode(args)},
-                  }
-                ],
+      'choices': [
+        {
+          'index': 0,
+          'message': {
+            'role': 'assistant',
+            'content': null,
+            'tool_calls': [
+              {
+                'id': id,
+                'type': 'function',
+                'function': {'name': name, 'arguments': jsonEncode(args)},
               },
-              'finish_reason': 'tool_calls',
-            }
-          ],
-        };
+            ],
+          },
+          'finish_reason': 'tool_calls',
+        },
+      ],
+    };
 
     final last = (body['messages'] as List).last as Map;
     switch (state++) {
@@ -132,8 +134,11 @@ class _StrictProvider {
         }
         // GLM manda seeds fijas en la práctica: la seed es ahora un DIAL de
         // variación (determinista por petición), no un modo repetición.
-        return call('call_2', 'compose',
-            {'prompt': 'trap oscuro', 'style': 'trap', 'seed': 7});
+        return call('call_2', 'compose', {
+          'prompt': 'trap oscuro',
+          'style': 'trap',
+          'seed': 7,
+        });
       case 2:
         if (last['role'] != 'tool' || last['tool_call_id'] != 'call_2') {
           _bad('falta el resultado de call_2');
@@ -156,7 +161,7 @@ class _StrictProvider {
               'index': 0,
               'message': {'role': 'assistant', 'content': 'Listo.'},
               'finish_reason': 'stop',
-            }
+            },
           ],
         };
     }
@@ -168,12 +173,12 @@ class _WireBrain implements AgentBrain {
 
   @override
   Future<Map<String, dynamic>> projectContext() async => {
-        'tempo_bpm': 140,
-        'key': 'A minor',
-        'has_material': false,
-        'beats_per_bar': 4,
-        'tracks': const [],
-      };
+    'tempo_bpm': 140,
+    'key': 'A minor',
+    'has_material': false,
+    'beats_per_bar': 4,
+    'tracks': const [],
+  };
 
   @override
   Future<Map<String, dynamic>> applyPlan(String planJson) async {
@@ -182,42 +187,51 @@ class _WireBrain implements AgentBrain {
   }
 
   @override
-  Future<Map<String, dynamic>> mixAnalyze(
-          {String prompt = '', double targetLufs = -14}) async =>
-      {'state': 1};
+  Future<Map<String, dynamic>> mixAnalyze({
+    String prompt = '',
+    double targetLufs = -14,
+    double truePeak = -1,
+    int profile = -1,
+    Map<String, double>? roleBalanceDb,
+    bool? gentle,
+    bool? allowEq,
+    bool? allowDynamics,
+  }) async => {'state': 1};
 
   @override
   Future<Map<String, dynamic>> mixState() async => {'state': 2};
 
   @override
-  Future<Map<String, dynamic>> mixApply(
-          {String? issueId, String? movesJson}) async =>
-      {'revision': 3};
+  Future<Map<String, dynamic>> mixApply({
+    String? issueId,
+    String? movesJson,
+  }) async => {'revision': 3};
 
   @override
   Future<Map<String, dynamic>> command(
-          String cmd, Map<String, dynamic> params) async =>
-      {'cmd': cmd};
+    String cmd,
+    Map<String, dynamic> params,
+  ) async => {'cmd': cmd};
 }
 
 String _planJson() => jsonEncode({
-      'tracks': [
+  'tracks': [
+    {
+      'name': 'Drums',
+      'role': 'drums',
+      'instrument': 'drums',
+      'clips': [
         {
-          'name': 'Drums',
-          'role': 'drums',
-          'instrument': 'drums',
-          'clips': [
-            {
-              'start_beat': 0,
-              'length_beats': 4,
-              'notes': [
-                {'pitch': 36, 'start_beat': 0, 'length_beats': 0.25},
-              ],
-            },
+          'start_beat': 0,
+          'length_beats': 4,
+          'notes': [
+            {'pitch': 36, 'start_beat': 0, 'length_beats': 0.25},
           ],
         },
       ],
-    });
+    },
+  ],
+});
 
 void main() {
   test('wire OpenAI estricto + secuencia de tool_calls + plan_id', () async {
@@ -241,8 +255,17 @@ void main() {
       },
       planStore: store,
       applyPlan: brain.applyPlan,
-      mixAnalyze: ({String prompt = '', double targetLufs = -14}) async =>
-          {'state': 1},
+      mixAnalyze:
+          ({
+            String prompt = '',
+            double targetLufs = -14,
+            double truePeak = -1,
+            int profile = -1,
+            Map<String, double>? roleBalanceDb,
+            bool? gentle,
+            bool? allowEq,
+            bool? allowDynamics,
+          }) async => {'state': 1},
       mixState: brain.mixState,
       mixApply: ({String? issueId, String? movesJson}) async => {'revision': 3},
       engineCommand: brain.command,
@@ -263,8 +286,11 @@ void main() {
     final turn = await loop.run([AgentMessage.user('trap oscuro y aplícalo')]);
 
     expect(turn.finalText, 'Listo.');
-    expect(turn.toolEvents.map((e) => e.$1),
-        ['project_state', 'compose', 'apply_plan']);
+    expect(turn.toolEvents.map((e) => e.$1), [
+      'project_state',
+      'compose',
+      'apply_plan',
+    ]);
     expect(provider.state, 4, reason: 'secuencia completa');
     expect(provider.planId, isNotNull);
     expect(brain.applied, hasLength(1));
@@ -277,13 +303,15 @@ void main() {
     expect(types.where((t) => t == 'tool_calls'), hasLength(3));
     expect(types.where((t) => t == 'tool_result'), hasLength(3));
     expect(debugEvents.last['type'], 'turn_end');
-    final toolResults = debugEvents
-        .where((e) => e['type'] == 'tool_result')
-        .map((e) => e['name'])
-        .toList();
+    final toolResults =
+        debugEvents
+            .where((e) => e['type'] == 'tool_result')
+            .map((e) => e['name'])
+            .toList();
     expect(toolResults, ['project_state', 'compose', 'apply_plan']);
-    final composeResult = debugEvents
-        .firstWhere((e) => e['type'] == 'tool_result' && e['name'] == 'compose');
+    final composeResult = debugEvents.firstWhere(
+      (e) => e['type'] == 'tool_result' && e['name'] == 'compose',
+    );
     expect((composeResult['result'] as String), contains('plan_id'));
   });
 }

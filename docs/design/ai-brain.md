@@ -55,6 +55,13 @@ engine/src/     remote_server.cpp: project.context · arrange.applyPlan ·
   folk, cinematic, latin, funk, synthwave) con tempos, progresiones
   ponderadas, grooves en rejilla de 16 pasos, formas, orquestación por
   intensidad de sección y perfiles de mezcla compatibles con `mixai`.
+- **mix_profiles.dart**: los perfiles de mezcla por estilo como datos —
+  objetivo LUFS, true-peak, índice de perfil tonal del engine, guardas
+  (gentle / EQ / dinámica) y deltas de balance por rol sobre los defectos de
+  `mixai.cpp` (un test de paridad compara las tablas contra el C++).
+  `buildMixRequestForStyle` produce el payload exacto de `mix.analyze`;
+  el prompt del usuario gana para lo que sepa expresar porque el engine
+  interpreta el prompt DESPUÉS de aplicar el perfil.
 
 ### 2.2 World (`src/world/`)
 
@@ -190,5 +197,8 @@ Reproducible: `dart run packages/cadence_brain/bin/eval_brain.dart`.
 - Exportar corpus del usuario: "aprender de este proyecto" a escala (los
   patrones ya se extraen; falta UI para confirmar).
 - Variación de secciones por retrieval de detalle (groove por sección).
-- Perfiles de mezcla por estilo consumidos por el asistente de mezcla.
+- ~~Perfiles de mezcla por estilo consumidos por el asistente de mezcla~~ →
+  entregado: `knowledge/mix_profiles.dart` + protocolo `mix.analyze`
+  (roles y guardas por estilo); queda llevar roles/flags también por el
+  binding C local (hoy solo el protocolo remoto los transporta).
 - Sincronización de preferencias entre máquinas (fichero portable).

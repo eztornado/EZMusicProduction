@@ -20,6 +20,7 @@ import '../compose/melody_idea.dart';
 import 'dart:convert';
 
 import '../compose/intent.dart' show BrainTask;
+import '../knowledge/mix_profiles.dart';
 import '../world/plan.dart';
 import '../world/project_state.dart';
 
@@ -32,8 +33,18 @@ abstract class AgentBrain {
   /// Validates and applies an arrangement plan as ONE undo entry.
   Future<Map<String, dynamic>> applyPlan(String planJson);
 
-  /// Starts the offline mix analysis. Returns job state.
-  Future<Map<String, dynamic>> mixAnalyze({String prompt, double targetLufs});
+  /// Starts the offline mix analysis. Returns job state. The optional
+  /// style-profile fields mirror [AppController.mixAnalyze].
+  Future<Map<String, dynamic>> mixAnalyze({
+    String prompt,
+    double targetLufs,
+    double truePeak,
+    int profile,
+    Map<String, double>? roleBalanceDb,
+    bool? gentle,
+    bool? allowEq,
+    bool? allowDynamics,
+  });
 
   /// Polls the mix analysis; `report` present when ready.
   Future<Map<String, dynamic>> mixState();
@@ -191,6 +202,12 @@ List<AgentTool> defaultTools({
   required Future<Map<String, dynamic>> Function({
     String prompt,
     double targetLufs,
+    double truePeak,
+    int profile,
+    Map<String, double>? roleBalanceDb,
+    bool? gentle,
+    bool? allowEq,
+    bool? allowDynamics,
   })
   mixAnalyze,
   required Future<Map<String, dynamic>> Function() mixState,
@@ -482,19 +499,47 @@ List<AgentTool> defaultTools({
       name: 'mix_analyze',
       description:
           'Analiza la mezcla con el asistente determinista del engine (LUFS, '
-          'true-peak, enmascaramiento, balance por roles). Es un job asíncrono: '
-          'después llama a mix_state hasta que devuelva el report.',
+          'true-peak, enmascaramiento, balance por roles). Con "style" aplica '
+          'el perfil de mezcla del estilo (LUFS, true-peak, curva tonal y '
+          'balance por roles) como baseline; lo que diga el prompt gana para '
+          'lo que sepa expresar. Es un job asíncrono: después llama a '
+          'mix_state hasta que devuelva el report.',
       parameters: {
         'prompt': {
           'type': 'string',
           'description': 'p.ej. "-14 LUFS electrónico"',
         },
+        'style': {
+          'type': 'string',
+          'description':
+              'id de estilo de la librería: aplica su perfil de mezcla',
+        },
         'targetLufs': {'type': 'number'},
+        'masterOnly': {'type': 'boolean'},
       },
       run: (args) async {
-        final result = await mixAnalyze(
+        final styleId = args['style'] as String?;
+        final profile = styleId == null ? null : mixProfileForStyleId(styleId);
+        if (styleId != null && profile == null) {
+          return 'ERROR: estilo sin perfil de mezcla: $styleId. Estilos: '
+              '${kStyleMixProfiles.keys.join(", ")}';
+        }
+        final request = buildMixRequest(
+          profile: profile,
           prompt: args['prompt'] as String? ?? '',
-          targetLufs: (args['targetLufs'] as num?)?.toDouble() ?? -14,
+          targetLufs: (args['targetLufs'] as num?)?.toDouble(),
+          masterOnly: args['masterOnly'] as bool? ?? false,
+        );
+        final result = await mixAnalyze(
+          prompt: request.payload['prompt'] as String,
+          targetLufs: (request.payload['targetLufs'] as num).toDouble(),
+          truePeak: (request.payload['truePeak'] as num).toDouble(),
+          profile: request.payload['profile'] as int,
+          roleBalanceDb:
+              request.roleBalanceDb.isEmpty ? null : request.roleBalanceDb,
+          gentle: request.payload['gentle'] as bool?,
+          allowEq: request.payload['allowEq'] as bool?,
+          allowDynamics: request.payload['allowDynamics'] as bool?,
         );
         return jsonEncode(result);
       },
@@ -688,8 +733,7 @@ List<AgentTool> defaultTools({
           final results = await findMidi(query);
           return jsonEncode({
             'candidatos': results,
-            'nota':
-                'elige el más fiel al tema original y pásalo a read_midi',
+            'nota': 'elige el más fiel al tema original y pásalo a read_midi',
           });
         },
       ),

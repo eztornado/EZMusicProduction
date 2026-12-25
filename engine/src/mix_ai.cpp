@@ -1059,6 +1059,11 @@ Role inferRole(const juce::String& name, const juce::String& instrument,
     return Role::Other;
 }
 
+Role roleFromName(const juce::String& name)
+{
+    return parseRole(name);
+}
+
 float roleBalanceDb(Role role)
 {
     switch (role)

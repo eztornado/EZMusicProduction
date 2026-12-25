@@ -25,8 +25,10 @@ class FakeLlmServer {
   Future<void> start() async {
     _server = await HttpServer.bind('127.0.0.1', port);
     _server!.listen((request) async {
-      final bytes =
-          await request.fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
+      final bytes = await request.fold<List<int>>(
+        [],
+        (acc, chunk) => acc..addAll(chunk),
+      );
       final bodyText = utf8.decode(bytes);
       receivedBodies.add(jsonDecode(bodyText) as Map<String, dynamic>);
       final next = _queue.isNotEmpty ? _queue.removeAt(0) : null;
@@ -54,55 +56,55 @@ class FakeBrain implements AgentBrain {
 
   @override
   Future<Map<String, dynamic>> projectContext() async => {
-        'tempo_bpm': 140,
-        'key': 'A minor',
-        'has_material': false,
-        'beats_per_bar': 4,
-        'window_beats': 64,
-        'chord_line': 'Am | F | C | G',
-        'tracks': [
+    'tempo_bpm': 140,
+    'key': 'A minor',
+    'has_material': false,
+    'beats_per_bar': 4,
+    'window_beats': 64,
+    'chord_line': 'Am | F | C | G',
+    'tracks': [
+      {
+        'track_id': 1,
+        'name': 'Drums',
+        'type': 'instrument',
+        'role': 'drums',
+        'instrument': 'EZDrums',
+        'volume_db': -2,
+        'pan': 0,
+        'clips': [
           {
-            'track_id': 1,
-            'name': 'Drums',
-            'type': 'instrument',
-            'role': 'drums',
-            'instrument': 'EZDrums',
-            'volume_db': -2,
-            'pan': 0,
-            'clips': [
-              {
-                'clip_id': 7,
-                'start_beat': 0,
-                'length_beats': 16,
-                'note_count': 32,
-                'pitch_low': 36,
-                'pitch_high': 46,
-              }
-            ],
-          },
-          {
-            'track_id': 2,
-            'name': 'Bajo',
-            'type': 'instrument',
-            'role': 'bass',
-            'instrument': 'EZSynth',
-            'instrument_uid': 'ezsynth-bass',
-            'volume_db': -6,
-            'pan': 0,
-            'clips': <Map<String, dynamic>>[],
+            'clip_id': 7,
+            'start_beat': 0,
+            'length_beats': 16,
+            'note_count': 32,
+            'pitch_low': 36,
+            'pitch_high': 46,
           },
         ],
-        'available_instruments': {
-          'tokens': 'drums; ezsynth:<preset>; gm:<n>; ezorq:<program>',
-          'ezsynth_presets': ['Bass · Sub Zero', 'Lead · Neon'],
-          'ezinst_programs': List.filled(128, 'x'),
-          'ezorq_programs': ['violin', 'flute'],
-          'ezdrums_kits': ['Trap 808'],
-          'vst_instruments': [
-            {'token': 'vst:abc', 'name': 'Battery'}
-          ],
-        },
-      };
+      },
+      {
+        'track_id': 2,
+        'name': 'Bajo',
+        'type': 'instrument',
+        'role': 'bass',
+        'instrument': 'EZSynth',
+        'instrument_uid': 'ezsynth-bass',
+        'volume_db': -6,
+        'pan': 0,
+        'clips': <Map<String, dynamic>>[],
+      },
+    ],
+    'available_instruments': {
+      'tokens': 'drums; ezsynth:<preset>; gm:<n>; ezorq:<program>',
+      'ezsynth_presets': ['Bass · Sub Zero', 'Lead · Neon'],
+      'ezinst_programs': List.filled(128, 'x'),
+      'ezorq_programs': ['violin', 'flute'],
+      'ezdrums_kits': ['Trap 808'],
+      'vst_instruments': [
+        {'token': 'vst:abc', 'name': 'Battery'},
+      ],
+    },
+  };
 
   @override
   Future<Map<String, dynamic>> applyPlan(String planJson) async {
@@ -111,24 +113,37 @@ class FakeBrain implements AgentBrain {
   }
 
   @override
-  Future<Map<String, dynamic>> mixAnalyze(
-          {String prompt = '', double targetLufs = -14}) async =>
-      {'state': 1};
+  Future<Map<String, dynamic>> mixAnalyze({
+    String prompt = '',
+    double targetLufs = -14,
+    double truePeak = -1,
+    int profile = -1,
+    Map<String, double>? roleBalanceDb,
+    bool? gentle,
+    bool? allowEq,
+    bool? allowDynamics,
+  }) async => {'state': 1};
 
   @override
   Future<Map<String, dynamic>> mixState() async {
     mixStateCalls++;
-    return {'state': 2, 'report': {'issues': []}};
+    return {
+      'state': 2,
+      'report': {'issues': []},
+    };
   }
 
   @override
-  Future<Map<String, dynamic>> mixApply(
-          {String? issueId, String? movesJson}) async =>
-      {'revision': 3};
+  Future<Map<String, dynamic>> mixApply({
+    String? issueId,
+    String? movesJson,
+  }) async => {'revision': 3};
 
   @override
   Future<Map<String, dynamic>> command(
-      String cmd, Map<String, dynamic> params) async {
+    String cmd,
+    Map<String, dynamic> params,
+  ) async {
     lastCommand = {'cmd': cmd, ...params};
     return {'cmd': cmd, 'params': params};
   }
@@ -136,86 +151,93 @@ class FakeBrain implements AgentBrain {
 
 /// Compositor mínimo real para el test: plan válido de 1 pista.
 String _tinyPlanJson({int notes = 1}) => jsonEncode({
-      'tracks': [
+  'tracks': [
+    {
+      'name': 'Drums',
+      'role': 'drums',
+      'instrument': 'drums',
+      'clips': [
         {
-          'name': 'Drums',
-          'role': 'drums',
-          'instrument': 'drums',
-          'clips': [
-            {
-              'start_beat': 0,
-              'length_beats': 4,
-              'notes': List.generate(
-                notes,
-                (i) => {'pitch': 36, 'start_beat': i.toDouble(),
-                    'length_beats': 0.25},
-              ),
+          'start_beat': 0,
+          'length_beats': 4,
+          'notes': List.generate(
+            notes,
+            (i) => {
+              'pitch': 36,
+              'start_beat': i.toDouble(),
+              'length_beats': 0.25,
             },
-          ],
+          ),
         },
       ],
-    });
+    },
+  ],
+});
 
 AgentConfig _config(int port) => AgentConfig(
-      baseUrl: 'http://127.0.0.1:$port/v1',
-      model: 'test-model',
-      apiKey: 'test-key',
-      temperature: 0.1,
-      maxToolIterations: 6,
-      timeoutSeconds: 10,
-      maxTokens: 1024,
-    );
+  baseUrl: 'http://127.0.0.1:$port/v1',
+  model: 'test-model',
+  apiKey: 'test-key',
+  temperature: 0.1,
+  maxToolIterations: 6,
+  timeoutSeconds: 10,
+  maxTokens: 1024,
+);
 
 Map<String, dynamic> _assistantToolCall(int id, String name, Map args) => {
-      'choices': [
-        {
-          'index': 0,
-          'message': {
-            'role': 'assistant',
-            'content': null,
-            'tool_calls': [
-              {
-                'id': 'call_$id',
-                'type': 'function',
-                'function': {'name': name, 'arguments': jsonEncode(args)},
-              },
-            ],
+  'choices': [
+    {
+      'index': 0,
+      'message': {
+        'role': 'assistant',
+        'content': null,
+        'tool_calls': [
+          {
+            'id': 'call_$id',
+            'type': 'function',
+            'function': {'name': name, 'arguments': jsonEncode(args)},
           },
-          'finish_reason': 'tool_calls',
-        }
-      ],
-    };
+        ],
+      },
+      'finish_reason': 'tool_calls',
+    },
+  ],
+};
 
 /// Igual pero con `arguments` como OBJETO (formato de Ollama/local).
-Map<String, dynamic> _assistantToolCallObjectArgs(int id, String name, Map args) => {
-      'choices': [
-        {
-          'index': 0,
-          'message': {
-            'role': 'assistant',
-            'content': null,
-            'tool_calls': [
-              {
-                'id': 'call_$id',
-                'type': 'function',
-                'function': {'name': name, 'arguments': args},
-              },
-            ],
+Map<String, dynamic> _assistantToolCallObjectArgs(
+  int id,
+  String name,
+  Map args,
+) => {
+  'choices': [
+    {
+      'index': 0,
+      'message': {
+        'role': 'assistant',
+        'content': null,
+        'tool_calls': [
+          {
+            'id': 'call_$id',
+            'type': 'function',
+            'function': {'name': name, 'arguments': args},
           },
-          'finish_reason': 'tool_calls',
-        }
-      ],
-    };
+        ],
+      },
+      'finish_reason': 'tool_calls',
+    },
+  ],
+};
 
 Map<String, dynamic> _assistantText(String text) => {
-      'choices': [
-        {
-          'index': 0,
-          'message': {'role': 'assistant', 'content': text},
-          'finish_reason': 'stop',
-        }
-      ],
-    };
+  'choices': [
+    {
+      'index': 0,
+      'message': {'role': 'assistant', 'content': text},
+      'finish_reason': 'stop',
+    },
+  ],
+};
 
 void main() {
   late FakeLlmServer server;
@@ -240,66 +262,97 @@ void main() {
       },
       planStore: planStore,
       applyPlan: brain.applyPlan,
-      mixAnalyze: ({String prompt = '', double targetLufs = -14}) async =>
-          {'state': 1},
+      mixAnalyze:
+          ({
+            String prompt = '',
+            double targetLufs = -14,
+            double truePeak = -1,
+            int profile = -1,
+            Map<String, double>? roleBalanceDb,
+            bool? gentle,
+            bool? allowEq,
+            bool? allowDynamics,
+          }) async => {'state': 1},
       mixState: brain.mixState,
       mixApply: ({String? issueId, String? movesJson}) async => {'revision': 3},
       engineCommand: brain.command,
-      musicvaeMelody: ({int? trackId, int bars = 8, int? seed}) async =>
-          {'applied_clip': 42, 'bars': bars},
+      musicvaeMelody:
+          ({int? trackId, int bars = 8, int? seed}) async => {
+            'applied_clip': 42,
+            'bars': bars,
+          },
     );
   });
 
-  test('las tools usan el FORMATO OPENAI de tools (type/function/parameters)',
-      () {
-    final names = tools.map((t) => t.name).toSet();
-    expect(names, hasLength(tools.length));
-    for (final tool in tools) {
-      final schema = tool.toSchema();
-      // chat/completions exige exactamente esta forma.
-      expect(schema['type'], 'function', reason: tool.name);
-      final fn = schema['function'] as Map;
-      expect(fn['name'], tool.name);
-      expect((fn['parameters'] as Map)['type'], 'object');
-      expect(fn.containsKey('inputSchema'), isFalse,
-          reason: 'inputSchema es formato Anthropic/MCP, no OpenAI');
-      expect(schema.containsKey('name'), isFalse,
-          reason: 'name va DENTRO de function');
-    }
-    expect(
+  test(
+    'las tools usan el FORMATO OPENAI de tools (type/function/parameters)',
+    () {
+      final names = tools.map((t) => t.name).toSet();
+      expect(names, hasLength(tools.length));
+      for (final tool in tools) {
+        final schema = tool.toSchema();
+        // chat/completions exige exactamente esta forma.
+        expect(schema['type'], 'function', reason: tool.name);
+        final fn = schema['function'] as Map;
+        expect(fn['name'], tool.name);
+        expect((fn['parameters'] as Map)['type'], 'object');
+        expect(
+          fn.containsKey('inputSchema'),
+          isFalse,
+          reason: 'inputSchema es formato Anthropic/MCP, no OpenAI',
+        );
+        expect(
+          schema.containsKey('name'),
+          isFalse,
+          reason: 'name va DENTRO de function',
+        );
+      }
+      expect(
         names,
-        containsAll(['compose', 'project_state', 'catalog', 'apply_plan',
-            'mix_state']));
-  });
+        containsAll([
+          'compose',
+          'project_state',
+          'catalog',
+          'apply_plan',
+          'mix_state',
+        ]),
+      );
+    },
+  );
 
-  test('el bucle ejecuta compose → apply_plan(plan_id) sin reenviar el plan',
-      () async {
-    server
-      ..enqueue(_assistantToolCall(1, 'project_state', {}))
-      ..enqueue(_assistantToolCall(2, 'compose',
-          {'prompt': 'trap oscuro', 'seed': 5, 'style': 'trap'}))
-      ..enqueue(_assistantToolCall(3, 'apply_plan', {
-        'plan_id': 'plan-0',
-      }))
-      ..enqueue(_assistantText('Listo: trap aplicado en Mi menor.'));
+  test(
+    'el bucle ejecuta compose → apply_plan(plan_id) sin reenviar el plan',
+    () async {
+      server
+        ..enqueue(_assistantToolCall(1, 'project_state', {}))
+        ..enqueue(
+          _assistantToolCall(2, 'compose', {
+            'prompt': 'trap oscuro',
+            'seed': 5,
+            'style': 'trap',
+          }),
+        )
+        ..enqueue(_assistantToolCall(3, 'apply_plan', {'plan_id': 'plan-0'}))
+        ..enqueue(_assistantText('Listo: trap aplicado en Mi menor.'));
 
-    final loop = AgentLoop(config: _config(server.port), tools: tools);
-    final result = await loop.run([
-      AgentMessage(role: 'system', content: 'system prompt'),
-      AgentMessage.user('compón un trap oscuro'),
-    ]);
+      final loop = AgentLoop(config: _config(server.port), tools: tools);
+      final result = await loop.run([
+        AgentMessage(role: 'system', content: 'system prompt'),
+        AgentMessage.user('compón un trap oscuro'),
+      ]);
 
-    expect(result.finalText, contains('Listo'));
-    expect(result.toolEvents.length, 3);
-    expect(result.toolEvents[0].$1, 'project_state');
-    expect(result.toolEvents[2].$1, 'apply_plan');
-    // El plan llegó EXACTO al engine (el modelo no lo reescribió).
-    expect(brain.appliedPlans, hasLength(1));
-    expect(jsonDecode(brain.appliedPlans.first), isA<Map>());
-    // El tool result de compose NUNCA incluyó el plan entero.
-    final composeEvent = result.toolEvents[1].$2;
-    expect(composeEvent.contains('Trap en Mi menor'), isTrue);
-  });
+      expect(result.finalText, contains('Listo'));
+      expect(result.toolEvents.length, 3);
+      expect(result.toolEvents[0].$1, 'project_state');
+      expect(result.toolEvents[2].$1, 'apply_plan');
+      // El plan llegó EXACTO al engine (el modelo no lo reescribió).
+      expect(brain.appliedPlans, hasLength(1));
+      expect(jsonDecode(brain.appliedPlans.first), isA<Map>());
+      // El tool result de compose NUNCA incluyó el plan entero.
+      final composeEvent = result.toolEvents[1].$2;
+      expect(composeEvent.contains('Trap en Mi menor'), isTrue);
+    },
+  );
 
   test('apply_plan con plan_id desconocido devuelve error claro', () async {
     server
@@ -321,16 +374,18 @@ void main() {
     expect(result.toolEvents.first.$1, 'set_tempo_command');
   });
 
-  test('tool desconocida devuelve error al modelo sin romper el bucle',
-      () async {
-    server
-      ..enqueue(_assistantToolCall(10, 'no_existe', {}))
-      ..enqueue(_assistantText('perdón, corrijo'));
-    final loop = AgentLoop(config: _config(server.port), tools: tools);
-    final result = await loop.run([AgentMessage.user('hola')]);
-    expect(result.finalText, contains('corrijo'));
-    expect(result.toolEvents.last.$1, 'no_existe');
-  });
+  test(
+    'tool desconocida devuelve error al modelo sin romper el bucle',
+    () async {
+      server
+        ..enqueue(_assistantToolCall(10, 'no_existe', {}))
+        ..enqueue(_assistantText('perdón, corrijo'));
+      final loop = AgentLoop(config: _config(server.port), tools: tools);
+      final result = await loop.run([AgentMessage.user('hola')]);
+      expect(result.finalText, contains('corrijo'));
+      expect(result.toolEvents.last.$1, 'no_existe');
+    },
+  );
 
   test('HTTP error se convierte en AgentException', () async {
     final bad = FakeLlmServer(47956);
@@ -359,54 +414,63 @@ void main() {
     expect(first['max_tokens'], 1024);
   });
 
-  test('el system prompt declara el prompt del usuario como especificación',
-      () {
-    final prompt = agentSystemPrompt(appName: 'EZMusicProduction');
-    expect(prompt, contains('ESPECIFICACIÓN'));
-    expect(prompt, contains('project_state'));
-    expect(prompt, contains('catalog'));
-    expect(prompt, contains('plan_id'));
-    expect(prompt, contains('NUNCA inventes'));
-  });
+  test(
+    'el system prompt declara el prompt del usuario como especificación',
+    () {
+      final prompt = agentSystemPrompt(appName: 'EZMusicProduction');
+      expect(prompt, contains('ESPECIFICACIÓN'));
+      expect(prompt, contains('project_state'));
+      expect(prompt, contains('catalog'));
+      expect(prompt, contains('plan_id'));
+      expect(prompt, contains('NUNCA inventes'));
+    },
+  );
 
   test('validatePlanJson valida como el engine', () {
     expect(validatePlanJson('{"tracks":[]}'), contains('no tracks'));
-    final ok = validatePlanJson(jsonEncode({
-      'tracks': [
-        {
-          'name': 'X',
-          'clips': [
-            {
-              'start_beat': 0,
-              'length_beats': 4,
-              'notes': [
-                {'pitch': 60, 'start_beat': 0, 'length_beats': 1},
-              ],
-            },
-          ],
-        },
-      ],
-    }));
+    final ok = validatePlanJson(
+      jsonEncode({
+        'tracks': [
+          {
+            'name': 'X',
+            'clips': [
+              {
+                'start_beat': 0,
+                'length_beats': 4,
+                'notes': [
+                  {'pitch': 60, 'start_beat': 0, 'length_beats': 1},
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
     expect(ok, 'OK');
   });
 
-  test('project_state resumido omite notas y catálogo pero conserva lo clave',
-      () async {
-    final tool = tools.firstWhere((t) => t.name == 'project_state');
-    final result = await tool.call({});
-    final decoded = jsonDecode(result) as Map<String, dynamic>;
-    expect(decoded['tempo_bpm'], 140);
-    expect(decoded['chord_line'], contains('Am'));
-    final tracks = decoded['tracks'] as List;
-    expect(tracks, hasLength(2));
-    final drums = tracks.first as Map<String, dynamic>;
-    expect(drums['instrument'], 'EZDrums');
-    expect((drums['clips'] as List).first['note_count'], 32);
-    expect(result.contains('available_instruments'), isFalse,
-        reason: 'el catálogo va en la herramienta catalog');
-    // El resultado completo debe caber holgado en el límite del bucle.
-    expect(result.length, lessThan(kMaxToolResultChars));
-  });
+  test(
+    'project_state resumido omite notas y catálogo pero conserva lo clave',
+    () async {
+      final tool = tools.firstWhere((t) => t.name == 'project_state');
+      final result = await tool.call({});
+      final decoded = jsonDecode(result) as Map<String, dynamic>;
+      expect(decoded['tempo_bpm'], 140);
+      expect(decoded['chord_line'], contains('Am'));
+      final tracks = decoded['tracks'] as List;
+      expect(tracks, hasLength(2));
+      final drums = tracks.first as Map<String, dynamic>;
+      expect(drums['instrument'], 'EZDrums');
+      expect((drums['clips'] as List).first['note_count'], 32);
+      expect(
+        result.contains('available_instruments'),
+        isFalse,
+        reason: 'el catálogo va en la herramienta catalog',
+      );
+      // El resultado completo debe caber holgado en el límite del bucle.
+      expect(result.length, lessThan(kMaxToolResultChars));
+    },
+  );
 
   test('catalog lista TODO el catálogo instalado sin truncar', () async {
     final tool = tools.firstWhere((t) => t.name == 'catalog');
@@ -415,8 +479,11 @@ void main() {
     expect((decoded['ezsynth_presets'] as List), hasLength(2));
     expect((decoded['ezinst_programs'] as Map)['nombres'], hasLength(128));
     expect((decoded['vst_instruments'] as List).first, contains('Battery'));
-    expect(result.length, lessThan(kMaxToolResultChars),
-        reason: 'el catálogo completo debe viajar entero');
+    expect(
+      result.length,
+      lessThan(kMaxToolResultChars),
+      reason: 'el catálogo completo debe viajar entero',
+    );
   });
 
   test('musicvae_melody está disponible cuando hay modelos', () async {
