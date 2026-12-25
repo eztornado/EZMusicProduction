@@ -10,6 +10,7 @@ library;
 import 'dart:async';
 
 import '../compose/brain.dart';
+import '../knowledge/mix_profiles.dart';
 import '../world/project_state.dart';
 
 /// Errors surfaced by any controller implementation.
@@ -36,6 +37,12 @@ abstract interface class AppController {
   Future<Map<String, dynamic>> applyArrangementPlan(String planJson);
 
   /// Starts the offline mix analysis. Poll [mixState] until ready.
+  ///
+  /// [roleBalanceDb] carries ABSOLUTE fader balances keyed by engine role
+  /// name ("kick", "bass", …) and the three flags are the mix guard flags
+  /// the engine's mix assistant honours. Only the remote protocol (and the
+  /// brain commands) transport them today; implementers that cannot apply a
+  /// field must report it back instead of dropping it silently.
   Future<Map<String, dynamic>> mixAnalyze({
     String prompt = '',
     double targetLufs = -14,
@@ -43,6 +50,10 @@ abstract interface class AppController {
     int profile = -1,
     bool masterOnly = false,
     int maxIssues = 12,
+    Map<String, double>? roleBalanceDb,
+    bool? gentle,
+    bool? allowEq,
+    bool? allowDynamics,
   });
 
   /// Polls the mix analysis state; `report` present when ready.
@@ -58,8 +69,11 @@ abstract interface class AppController {
   Future<Map<String, dynamic>> setTempo(double bpm);
 
   /// Convenience: add an instrument/audio track.
-  Future<Map<String, dynamic>> addTrack(String name,
-      {int colorIndex = 0, bool instrument = true});
+  Future<Map<String, dynamic>> addTrack(
+    String name, {
+    int colorIndex = 0,
+    bool instrument = true,
+  });
 
   /// Releases the connection/resources.
   Future<void> close();
@@ -86,7 +100,8 @@ Future<Map<String, dynamic>> applyBrainResult(
     for (final track in tracks.whereType<Map>()) {
       final id = (track['id'] as num?)?.toInt() ?? -1;
       if (!result.requiresClearTracks.contains(id)) continue;
-      for (final clip in ((track['clips'] as List?) ?? const []).whereType<Map>()) {
+      for (final clip
+          in ((track['clips'] as List?) ?? const []).whereType<Map>()) {
         await controller.command('clip.remove', {'clipId': clip['id']});
       }
     }
@@ -98,4 +113,68 @@ Future<Map<String, dynamic>> applyBrainResult(
 /// the typed interface (clip moves, fx params…).
 abstract class CommandController implements AppController {
   Future<Map<String, dynamic>> command(String cmd, Map<String, dynamic> params);
+}
+
+/// Starts the mix analysis with a [profile] of the style library as the
+/// baseline: style targets (LUFS, true peak, tone profile, flags, role
+/// balances) apply first and [prompt] wording still wins for anything it
+/// can express (the engine interprets the prompt afterwards).
+Future<Map<String, dynamic>> mixAnalyzeWithProfile(
+  AppController controller,
+  StyleMixProfile profile, {
+  String prompt = '',
+  double? targetLufs,
+  double? truePeak,
+  bool masterOnly = false,
+  int maxIssues = 12,
+}) {
+  final request = buildMixRequest(
+    profile: profile,
+    prompt: prompt,
+    targetLufs: targetLufs,
+    truePeak: truePeak,
+    masterOnly: masterOnly,
+    maxIssues: maxIssues,
+  );
+  return controller.mixAnalyze(
+    prompt: request.payload['prompt'] as String,
+    targetLufs: (request.payload['targetLufs'] as num).toDouble(),
+    truePeak: (request.payload['truePeak'] as num).toDouble(),
+    profile: request.payload['profile'] as int,
+    masterOnly: request.payload['masterOnly'] as bool,
+    maxIssues: request.payload['maxIssues'] as int,
+    roleBalanceDb: request.roleBalanceDb,
+    gentle: request.payload['gentle'] as bool?,
+    allowEq: request.payload['allowEq'] as bool?,
+    allowDynamics: request.payload['allowDynamics'] as bool?,
+  );
+}
+
+/// Style-id convenience over [mixAnalyzeWithProfile].
+Future<Map<String, dynamic>> mixAnalyzeForStyle(
+  AppController controller,
+  String styleId, {
+  String prompt = '',
+  double? targetLufs,
+  double? truePeak,
+  bool masterOnly = false,
+  int maxIssues = 12,
+}) {
+  final profile = mixProfileForStyleId(styleId);
+  if (profile == null) {
+    throw ArgumentError.value(
+      styleId,
+      'styleId',
+      'estilo sin perfil de mezcla: ${kStyleMixProfiles.keys.join(", ")}',
+    );
+  }
+  return mixAnalyzeWithProfile(
+    controller,
+    profile,
+    prompt: prompt,
+    targetLufs: targetLufs,
+    truePeak: truePeak,
+    masterOnly: masterOnly,
+    maxIssues: maxIssues,
+  );
 }

@@ -6677,6 +6677,17 @@ void Engine::runMixAnalysis(std::shared_ptr<const Project> project,
                                         juce::jlimit(0, 5, request.profile))
                                   : mixai::profileFromGenre(request.prompt);
             targets.masterOnly = request.masterOnly;
+            // Per-style mixing profile (brain style library): role balances
+            // and guard flags land BEFORE the prompt is interpreted — a
+            // prompt that says "-16 LUFS" or "sin EQ" still wins, but role
+            // balances belong to the caller for this request (they persist
+            // unless a new request replaces them).
+            for (const auto& balance : request.roleBalances)
+                targets.roles.emplace_back(mixai::roleFromName(balance.first),
+                                           balance.second);
+            targets.gentle = request.gentle;
+            targets.allowEq = request.allowEq;
+            targets.allowDynamics = request.allowDynamics;
             juce::String note;
             targets = mixai::interpretRequest(request.prompt, targets, note);
 

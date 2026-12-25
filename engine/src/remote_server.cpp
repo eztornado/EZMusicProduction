@@ -1,6 +1,7 @@
 #include "remote_server.h"
 
 #include "cadence/engine.hpp"
+#include "mix_ai.h"
 
 #include <juce_events/juce_events.h>
 
@@ -1619,6 +1620,52 @@ void RemoteServer::executeCommand(const Command& command)
         analysisRequest.profile = getInt(request, "profile", -1);
         analysisRequest.masterOnly = getBool(request, "masterOnly", false);
         analysisRequest.maxIssues = juce::jlimit(1, 32, getInt(request, "maxIssues", 12));
+        // Per-style mixing profile from the brain: per-role absolute
+        // balances (±24 dB) and the mix guard flags. Applied before the
+        // prompt is interpreted: LUFS/true-peak/profile/flags remain
+        // prompt-overridable, role balances persist for this request.
+        if (auto* roles = getProp(request, "roles").getArray();
+            roles != nullptr)
+        {
+            int index = 0;
+            for (const auto& item : *roles)
+            {
+                const auto role = getString(item, "role").trim();
+                if (role.isEmpty() || role.length() > 24)
+                {
+                    fail("bad_request",
+                         "rol inválido en roles[" + juce::String(index) + "]");
+                    return;
+                }
+                if (mixai::roleFromName(role) == mixai::Role::Other
+                        && role.toLowerCase() != juce::String("other"))
+                {
+                    fail("bad_request",
+                         "rol desconocido: " + role
+                             + " (kick, drums, perc, bass, keys, guitar, "
+                               "pad, lead, vocal, strings, brass, fx, other)");
+                    return;
+                }
+                const auto alreadySent = std::any_of(
+                    analysisRequest.roleBalances.begin(),
+                    analysisRequest.roleBalances.end(),
+                    [&role](const auto& sent) { return sent.first == role; });
+                if (alreadySent)
+                {
+                    fail("bad_request",
+                         "rol duplicado: " + role);
+                    return;
+                }
+                analysisRequest.roleBalances.emplace_back(
+                    role,
+                    (float) juce::jlimit(-24.0, 24.0,
+                                         getDouble(item, "db", 0.0)));
+                ++index;
+            }
+        }
+        analysisRequest.gentle = getBool(request, "gentle", false);
+        analysisRequest.allowEq = getBool(request, "allowEq", true);
+        analysisRequest.allowDynamics = getBool(request, "allowDynamics", true);
         if (! engine_.startMixAnalysis(analysisRequest))
         {
             fail("bad_request", engineError());

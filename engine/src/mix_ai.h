@@ -40,6 +40,10 @@ enum class Role
 const char* roleName(Role role);
 Role inferRole(const juce::String& name, const juce::String& instrument,
                const juce::StringArray& hints = {});
+// Strict role-name lookup ("kick", "bass", "808", …). Returns Role::Other
+// for unknown names. The remote protocol uses it to validate the per-style
+// role balances before they reach the mixer.
+Role roleFromName(const juce::String& name);
 float roleBalanceDb(Role role);
 float roleHighPassHz(Role role, bool* hasValue = nullptr);
 bool roleSpreads(Role role);
