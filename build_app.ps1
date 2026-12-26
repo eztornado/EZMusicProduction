@@ -22,14 +22,17 @@ Set-Location -LiteralPath $PSScriptRoot
 # Validacion temprana del host: MSVC/Flutter no cruzan x64<->ARM64 (la UI
 # compila para el host y el engine va con -Arch). Sin esta comprobacion,
 # un host que no coincide produce un bundle mixto que solo falla al abrir
-# el engine, no en el build.
-$hostArch = switch ($env:PROCESSOR_ARCHITECTURE) {
+# el engine, no en el build. En ARM64 con PowerShell x64 emulado (WOW64),
+# PROCESSOR_ARCHITECTURE reporta AMD64: el host real esta en
+# PROCESSOR_ARCHITEW6432, que es la variable consultada primero.
+$rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+$hostArch = switch ($rawArch) {
     'AMD64' { 'x64' }
     'ARM64' { 'arm64' }
-    default { "$env:PROCESSOR_ARCHITECTURE".ToLower() }
+    default { "$rawArch".ToLower() }
 }
 if ($hostArch -ne $Arch) {
-    throw "La arquitectura del host ($hostArch) no coincide con -Arch ($Arch): ejecuta el script en un host $Arch."
+    throw "La arquitectura del host ($hostArch; detectada de PROCESSOR_ARCHITEW6432/PROCESSOR_ARCHITECTURE, que evita el falso AMD64 de la emulacion WOW64) no coincide con -Arch ($Arch): ejecuta el script en un host $Arch."
 }
 
 $VSArch = if ($Arch -eq 'x64') { 'x64' } else { 'ARM64' }
@@ -92,10 +95,9 @@ try {
     Write-Output "version: $VERSION"
 
     flutter pub get
-    # La UI compila para el host: en un host ARM64 el target es
-    # windows-arm64 implicito. No pasar --target-platform: Flutter >= 3.50
-    # ya no la acepta para Windows (exit 64) y el script exige un host de
-    # la misma arquitectura que -Arch (MSVC no cruza x64<->ARM64).
+    # La UI compila para el host (ver validacion al inicio). Sin
+    # --target-platform: Flutter >= 3.50 ya no la acepta para Windows
+    # (exit 64); el target se deriva del host, como en la CI.
     flutter build windows --release
 } finally {
     Pop-Location
