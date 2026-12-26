@@ -66,8 +66,9 @@ para reproducción/generación.
   VS 2022 + Flutter 3.29.3, el toolchain probado del repo.
 - Engine: `-A ARM64` con el generador del runner. JUCE 8.0.9 y FluidSynth
   2.6.1 compilan en MSVC ARM64 (sin asm inline).
-- Flutter: `flutter build windows --release --target-platform
-  windows-arm64` en host ARM64.
+- Flutter: `flutter build windows --release` en host ARM64 — el target se
+  deriva del host (arm64 → windows-arm64); con Flutter ≥ 3.50 la flag
+  `--target-platform` ya no existe para Windows (exit 64).
 - `desktop_multi_window` 0.3.1: implementación Windows compilada desde
   fuente (el job ya parchea su incompatibilidad con Flutter 3.29,
   `set_ui_thread_policy`); no hay binarios precompilados x86 que rompan

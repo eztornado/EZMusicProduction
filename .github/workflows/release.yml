@@ -254,7 +254,6 @@ jobs:
             vs-arch: x64
             vs-generator: "Visual Studio 17 2022"
             flutter-version: "3.29.3"
-            flutter-target: ""
           - arch: arm64
             runner: windows-11-arm
             # La imagen windows-11-arm NO trae VS 2022 (solo VS 2026, v18):
@@ -263,7 +262,6 @@ jobs:
             vs-arch: ARM64
             vs-generator: "Visual Studio 18 2026"
             flutter-version: "3.50.4"
-            flutter-target: "--target-platform windows-arm64"
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
@@ -338,7 +336,9 @@ jobs:
           else
             echo "WARNING: flutter_window.cc not found, patching skipped"
           fi
-          flutter build windows --release ${{ matrix.flutter-target }}
+          # El target se deriva del host (x64 -> windows-x64, arm64 ->
+          # windows-arm64); --target-platform ya no existe en Flutter >= 3.50.
+          flutter build windows --release
 
       - name: Package Windows app
         shell: bash

@@ -27,7 +27,6 @@ jobs:
             vs-arch: x64
             vs-generator: "Visual Studio 17 2022"
             flutter-version: "3.29.3"
-            flutter-target: ""
           - arch: arm64
             runner: windows-11-arm
             # La imagen windows-11-arm NO trae VS 2022 (solo VS 2026, v18):
@@ -35,7 +34,6 @@ jobs:
             vs-arch: ARM64
             vs-generator: "Visual Studio 18 2026"
             flutter-version: "3.50.4"
-            flutter-target: "--target-platform windows-arm64"
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
@@ -76,7 +74,8 @@ jobs:
           if [ -n "$FLUTTER_WINDOW_CC" ]; then
             sed -i 's/project\.set_ui_thread_policy(/\/\/ project.set_ui_thread_policy(/' "$FLUTTER_WINDOW_CC"
           fi
-          flutter build windows --release ${{ matrix.flutter-target }}
+          # Target derivado del host (ver release.yml).
+          flutter build windows --release
 
       - name: Verify bundle (exe + DLL juntos)
         shell: bash
