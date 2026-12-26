@@ -35,7 +35,23 @@ if ($hostArch -ne $Arch) {
     throw "La arquitectura del host ($hostArch; detectada de PROCESSOR_ARCHITEW6432/PROCESSOR_ARCHITECTURE, que evita el falso AMD64 de la emulacion WOW64) no coincide con -Arch ($Arch): ejecuta el script en un host $Arch."
 }
 
+# Version de Flutter coherente con el generador: x64 compila con
+# 3.29.x (pubspec fija Dart ^3.7.0); arm64 exige >=3.50 (primer estable
+# con mapeo de generador VS 18). Falla antes de compilar nada.
+$minFlutter = if ($Arch -eq 'x64') { [version]'3.29.0' } else { [version]'3.50.0' }
+$flutterBanner = (flutter --version | Select-Object -First 1)
+if ($flutterBanner -notmatch 'Flutter\s+(\d+\.\d+\.\d+)') {
+    throw "No se pudo determinar la version de Flutter: $flutterBanner"
+}
+if ([version]$Matches[1] -lt $minFlutter) {
+    throw "Flutter $($Matches[1]) es anterior al minimo $minFlutter exigido por -Arch $Arch (docs/design/windows-build.md)."
+}
+
 $VSArch = if ($Arch -eq 'x64') { 'x64' } else { 'ARM64' }
+# Generador VS por arch: el componente ARM64 de VS 2022 no existe; en
+# hosts/imagenes ARM64 se requiere VS 18 2026 (misma eleccion que la
+# matriz de windows-ci.yml y docs/design/windows-build.md).
+$VSGen = if ($Arch -eq 'x64') { 'Visual Studio 17 2022' } else { 'Visual Studio 18 2026' }
 $BUILD_DIR = "build-windows-$Arch"
 
 Write-Output "=== 0/3 Configure engine ($VSArch, FluidSynth estatico, SF2 only) ==="
@@ -45,7 +61,7 @@ Write-Output "=== 0/3 Configure engine ($VSArch, FluidSynth estatico, SF2 only) 
 $cmakeArgs = @(
     '-S', '.',
     '-B', $BUILD_DIR,
-    '-G', 'Visual Studio 17 2022',
+    '-G', $VSGen,
     '-A', $VSArch,
     '-DCMAKE_BUILD_TYPE=Release',
     '-DBUILD_SHARED_LIBS=OFF',
