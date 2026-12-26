@@ -37,14 +37,19 @@ directory. Therefore:
   from a different distro crashes with `GLIBC_PRIVATE` errors, and an older
   bundled libstdc++ can starve other in-process libs of symbols.
 
-### Windows: fluidsynth.dll copied next to the exe
+### Windows: engine autocontenido, una sola DLL
 
-`cadence_engine.dll` links the FetchContent-built FluidSynth. Its DLL (and
-sibling runtime DLLs from `build/_deps/fluidsynth-build`) are copied into the
-release directory; `LoadLibrary` search already includes the executable's
-directory, so no path configuration is needed. CBLAS is optional on Windows —
-without it, AI generation (MusicVAE) is disabled by build definition
-(`CADENCE_NO_CBLAS`).
+`cadence_engine.dll` enlaza FluidSynth **estático** (`BUILD_SHARED_LIBS=OFF`,
+como el universal de macOS): no hay runtime DLLs que copiar y el bundle
+funciona con una única DLL junto al exe; `LoadLibrary` ya busca en el
+directorio del ejecutable. CBLAS es opcional en Windows: sin él, MusicVAE usa
+su fallback de matvec en software (`CADENCE_NO_CBLAS`), que mantiene la
+generación IA funcional (más lenta) sin dependencias externas.
+
+La build de Windows corre en matriz x64 + ARM64 (`windows-2022` y
+`windows-11-arm`) y genera artefactos en cada push a `main`; los releases en
+tags `v*` adjuntan ambos zips. La validación de PRs corre en
+`windows-ci.yml` (misma matriz, `contents: read`, sin artefactos).
 
 ### macOS
 
@@ -71,4 +76,6 @@ build counter). The workflow generates it, it never commits it back:
 
 End-to-end artifact validation happens when a `v*` tag triggers the workflow;
 local verification covered the loader mechanics (RUNPATH `$ORIGIN`, non-
-transitivity, patchelf'd deps) on a synthetic bundle.
+transitivity, patchelf'd deps) on a synthetic bundle. Windows additionally
+builds on every push to `main` (x64 + ARM64 matrix), so regressions surface
+before a tag is cut.

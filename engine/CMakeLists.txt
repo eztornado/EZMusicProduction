@@ -90,12 +90,13 @@ if(APPLE)
 else()
     # MusicVAE makes a single BLAS call (cblas_sgemv); system CBLAS covers it
     # on Linux (pacman: cblas / blas-openblas, apt: libopenblas-dev).
-    # On Windows CBLAS is optional: without it, AI generation is disabled.
+    # On Windows CBLAS is optional: without it, MusicVAE falls back to its
+    # built-in software matvec (slower, still functional — magenta_vae.cpp).
     find_library(CADENCE_CBLAS NAMES cblas openblas)
     if(CADENCE_CBLAS)
         target_link_libraries(cadence_engine PUBLIC ${CADENCE_CBLAS})
     else()
-        message(STATUS "CBLAS not found — AI generation (MusicVAE) will be disabled")
+        message(STATUS "CBLAS not found — MusicVAE uses its software matvec fallback (AI generation stays functional, slower)")
         target_compile_definitions(cadence_engine PUBLIC CADENCE_NO_CBLAS)
     endif()
 endif()
