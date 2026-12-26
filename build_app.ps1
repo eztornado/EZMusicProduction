@@ -55,13 +55,20 @@ try {
     }
     if ($LAST_DATE -eq $VER_DATE) {
         $N = 0
-        if (Test-Path $COUNTER_FILE) { $N = [int](Get-Content $COUNTER_FILE -Raw) }
+        if (Test-Path $COUNTER_FILE) {
+            # Trim: el fichero puede venir de build_app.sh (LF) o llevar BOM;
+            # sin Trim, [int] aborta con $ErrorActionPreference='Stop'.
+            $raw = (Get-Content $COUNTER_FILE -Raw)
+            if (-not [int]::TryParse("$raw".Trim(), [ref]$N)) { $N = 0 }
+        }
         $N = $N + 1
     } else {
         $N = 1
     }
-    Set-Content -Path $LAST_DATE_FILE -Value $VER_DATE
-    Set-Content -Path $COUNTER_FILE -Value $N
+    # ASCII explicito: PS 5.1 (ANSI por defecto) puede emitir BOM y romper
+    # la siguiente lectura.
+    Set-Content -Path $LAST_DATE_FILE -Value $VER_DATE -Encoding ascii
+    Set-Content -Path $COUNTER_FILE -Value $N -Encoding ascii
     $VERSION = "$VER_DATE.$N"
     New-Item -ItemType Directory -Force -Path lib/generated | Out-Null
     $versionDart = "// GENERADO por build_app.ps1 - no editar a mano." + [char]10 +
@@ -98,7 +105,10 @@ Copy-Item (Join-Path $BUILD_DIR 'engine/Release/cadence_engine.dll') $BUNDLE -Fo
 if ($Zip) {
     $zipPath = Join-Path $PSScriptRoot "EZMusicProduction-windows-$Arch.zip"
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-    Compress-Archive -Path (Join-Path $BUNDLE '*') -DestinationPath $zipPath
+    # Comprimir el directorio (no un wildcard): con '$BUNDLE\*' PS aplana
+    # el contenido y deja fuera subdirectorios (data/). Igual que el CI,
+    # el zip incluye el directorio del bundle.
+    Compress-Archive -Path $BUNDLE -DestinationPath $zipPath
     Write-Output "Zip: $zipPath"
 }
 
