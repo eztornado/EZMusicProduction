@@ -1,0 +1,106 @@
+# EZMusicProduction — build para Windows: engine + Flutter + paquete.
+# Gemelo Windows de build_app.sh (issue #1). Requiere:
+#   - CMake y "Desktop development with C++" de Visual Studio 2022
+#     (incluye toolchain ARM64 para -Arch arm64).
+#   - Flutter 3.29.x en PATH (pubspec fija Dart ^3.7.0).
+# El script debe ejecutarse en un host de la misma arquitectura que -Arch:
+# MSVC no cruza x64<->ARM64 y flutter compila la UI para su host.
+#
+# Uso:
+#   powershell -ExecutionPolicy Bypass -File build_app.ps1               # x64
+#   powershell -ExecutionPolicy Bypass -File build_app.ps1 -Arch arm64
+#   powershell -ExecutionPolicy Bypass -File build_app.ps1 -Zip          # x64 + zip
+param(
+    [ValidateSet('x64', 'arm64')]
+    [string]$Arch = 'x64',
+    [switch]$Zip
+)
+
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
+
+$VSArch = if ($Arch -eq 'x64') { 'x64' } else { 'ARM64' }
+$BUILD_DIR = "build-windows-$Arch"
+
+Write-Output "=== 0/3 Configure engine ($VSArch, FluidSynth estatico, SF2 only) ==="
+# FluidSynth estatico y sin libsndfile: engine autocontenido en una sola
+# cadence_engine.dll, sin dependencias del sistema (patron del universal
+# de macOS). SF2 only; SF3 no esta soportado en Windows.
+$cmakeArgs = @(
+    '-S', '.',
+    '-B', $BUILD_DIR,
+    '-G', 'Visual Studio 17 2022',
+    '-A', $VSArch,
+    '-DCMAKE_BUILD_TYPE=Release',
+    '-DBUILD_SHARED_LIBS=OFF',
+    '-DCADENCE_SF3=OFF'
+)
+cmake @cmakeArgs
+
+Write-Output "=== 1/3 Engine (C++/JUCE) ==="
+$nproc = (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
+cmake --build $BUILD_DIR --config Release --target cadence_engine_shared -j $nproc
+
+Write-Output "=== 2/3 Flutter (UI) ==="
+Push-Location ui
+try {
+    # Versionado dinamico estilo Ubuntu: YY.MM.DD.N (N = build del dia),
+    # mismos ficheros de contador que build_app.sh.
+    $VER_DATE = Get-Date -Format 'yy.MM.dd'
+    $COUNTER_FILE = Join-Path (Get-Location) '.build_version_count'
+    $LAST_DATE_FILE = Join-Path (Get-Location) '.build_version_date'
+    $LAST_DATE = ''
+    if (Test-Path $LAST_DATE_FILE) {
+        $LAST_DATE = (Get-Content $LAST_DATE_FILE -Raw).Trim()
+    }
+    if ($LAST_DATE -eq $VER_DATE) {
+        $N = 0
+        if (Test-Path $COUNTER_FILE) { $N = [int](Get-Content $COUNTER_FILE -Raw) }
+        $N = $N + 1
+    } else {
+        $N = 1
+    }
+    Set-Content -Path $LAST_DATE_FILE -Value $VER_DATE
+    Set-Content -Path $COUNTER_FILE -Value $N
+    $VERSION = "$VER_DATE.$N"
+    New-Item -ItemType Directory -Force -Path lib/generated | Out-Null
+    $versionDart = "// GENERADO por build_app.ps1 - no editar a mano." + [char]10 +
+        "const String kAppVersion = '" + $VERSION + "';" + [char]10
+    # Sin BOM (PowerShell 5 no tiene utf8NoBOM; .NET lo permite siempre).
+    $noBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText((Join-Path (Get-Location) 'lib/generated/version.dart'), $versionDart, $noBom)
+    Write-Output "version: $VERSION"
+
+    flutter pub get
+    if ($Arch -eq 'x64') {
+        flutter build windows --release
+    } else {
+        # Solo en un host ARM64: MSVC/Flutter no compilan Windows ARM64
+        # desde x64.
+        flutter build windows --release --target-platform windows-arm64
+    }
+} finally {
+    Pop-Location
+}
+
+Write-Output "=== 3/3 Package (engine DLL junto al exe) ==="
+$exe = Get-ChildItem -Path 'ui/build/windows' -Recurse -Filter 'cadence_ui.exe' |
+    Where-Object { $_.FullName -like '*Release*' } |
+    Select-Object -First 1
+if (-not $exe) {
+    throw "No se encontro cadence_ui.exe bajo ui/build/windows"
+}
+$BUNDLE = $exe.DirectoryName
+Write-Output "Bundle: $BUNDLE"
+# FluidSynth va estatico: una sola DLL, sin runtime DLLs adicionales.
+Copy-Item (Join-Path $BUILD_DIR 'engine/Release/cadence_engine.dll') $BUNDLE -Force
+
+if ($Zip) {
+    $zipPath = Join-Path $PSScriptRoot "EZMusicProduction-windows-$Arch.zip"
+    if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+    Compress-Archive -Path (Join-Path $BUNDLE '*') -DestinationPath $zipPath
+    Write-Output "Zip: $zipPath"
+}
+
+Write-Output "=== Done ==="
+Write-Output "App: $BUNDLE"

@@ -6,9 +6,20 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+  pull_request:
   workflow_dispatch:
+
+# Artefactos de Windows en cada push a main (issue #1); en pull_request
+# la misma matriz valida el PR antes del merge. Un push nuevo cancela la
+# build anterior de la misma rama; en tags no se cancela nada (el release
+# debe completarse).
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: write
@@ -18,6 +29,9 @@ jobs:
   # macOS
   # ------------------------------------------------------------------
   macos:
+    # Release completo solo en tags; en push a main solo se construye
+    # Windows (ver job windows).
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -119,6 +133,9 @@ jobs:
   # Linux
   # ------------------------------------------------------------------
   linux:
+    # Release completo solo en tags; en push a main solo se construye
+    # Windows (ver job windows).
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -221,8 +238,27 @@ jobs:
   # ------------------------------------------------------------------
   # Windows
   # ------------------------------------------------------------------
+  # Matriz x64 + ARM64 (issue #1). windows-11-arm: runners hosted ARM64
+  # gratis para repos publicos. El runner ES la arquitectura objetivo:
+  # MSVC no cruza x64->ARM64 y flutter compila la UI para su host.
   windows:
-    runs-on: windows-2022
+    name: windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2022
+            # windows-2022 en vez de windows-latest (VS 2026 en windows-2025):
+            # el generador "Visual Studio 17 2022" y el toolchain de Flutter
+            # 3.29 estan verificados contra VS 2022; el pin evita sorpresas.
+            vs-arch: x64
+            flutter-target: ""
+          - arch: arm64
+            runner: windows-11-arm
+            vs-arch: ARM64
+            flutter-target: "--target-platform windows-arm64"
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -250,11 +286,25 @@ jobs:
           const String kAppVersion = '$VERSION';
           EOF
 
+      - name: Cache FetchContent (JUCE + FluidSynth)
+        uses: actions/cache@v4
+        with:
+          # Fuentes de JUCE/fluidsynth y arbol de build de fluidsynth. La
+          # clave incluye runner.arch: los .obj de MSVC no son portables
+          # entre x64 y ARM64.
+          path: build/_deps
+          key: fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'engine/CMakeLists.txt') }}
+
       - name: Build engine
         shell: bash
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" \
+          # BUILD_SHARED_LIBS=OFF: FluidSynth estatico -> engine
+          # autocontenido, una sola cadence_engine.dll (patron del
+          # universal de macOS, issue #1). CADENCE_SF3=OFF: SF2 only,
+          # sin libsndfile.
+          cmake -S . -B build -G "Visual Studio 17 2022" -A "${{ matrix.vs-arch }}" \
             -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
             -DCADENCE_SF3=OFF
           cmake --build build --config Release --target cadence_engine_shared -j "$(nproc)"
 
@@ -274,32 +324,36 @@ jobs:
           else
             echo "WARNING: flutter_window.cc not found, patching skipped"
           fi
-          flutter build windows --release
+          flutter build windows --release ${{ matrix.flutter-target }}
 
       - name: Package Windows app
         shell: bash
         run: |
-          BUNDLE="ui/build/windows/x64/runner/Release"
+          # La salida de flutter depende del host (build/windows/x64 en
+          # Intel/AMD, build/windows/arm64 en ARM); localizar el exe evita
+          # acoplar el job a una ruta concreta.
+          EXE=$(find ui/build/windows -name "cadence_ui.exe" -path "*Release*" | head -1)
+          test -n "$EXE" || { echo "cadence_ui.exe no encontrado"; exit 1; }
+          BUNDLE="$(dirname "$EXE")"
+          echo "Bundle: $BUNDLE"
           # Visual Studio puts the DLL in the Release/ subdirectory
           cp "build/engine/Release/cadence_engine.dll" "$BUNDLE/"
-          # FluidSynth (built from source via FetchContent) is a DLL the engine
-          # links against — copy it (fluidsynth[-2].dll under
-          # _deps/fluidsynth-build/src/<Config>/) and any other runtime DLLs
-          # from its build tree. LoadLibrary's search already includes the exe
-          # directory, so no extra path config is required.
+          # FluidSynth va estatico (BUILD_SHARED_LIBS=OFF): el engine es una
+          # unica DLL y no hay runtime DLLs que copiar. Por robustez, si
+          # alguna DLL apareciera en el arbol de fluidsynth se copia.
           find build/_deps/fluidsynth-build -name "*.dll" -print -exec cp {} "$BUNDLE/" \; 2>/dev/null || true
           # Compress the bundle
-          cd "ui/build/windows/x64/runner"
-          7z a "$GITHUB_WORKSPACE/EZMusicProduction-windows.zip" Release/
+          cd "$(dirname "$BUNDLE")"
+          7z a "$GITHUB_WORKSPACE/EZMusicProduction-windows-${{ matrix.arch }}.zip" "$(basename "$BUNDLE")/"
 
       - name: Upload Windows artefact
         uses: actions/upload-artifact@v4
         with:
-          name: EZMusicProduction-windows
-          path: EZMusicProduction-windows.zip
+          name: EZMusicProduction-windows-${{ matrix.arch }}
+          path: EZMusicProduction-windows-${{ matrix.arch }}.zip
 
       - name: Release Windows
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
-          files: EZMusicProduction-windows.zip
+          files: EZMusicProduction-windows-${{ matrix.arch }}.zip
