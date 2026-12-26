@@ -48,7 +48,8 @@ generación IA funcional (más lenta) sin dependencias externas.
 
 La build de Windows corre en matriz x64 + ARM64 (`windows-2022` y
 `windows-11-arm`) y genera artefactos en cada push a `main`; los releases en
-tags `v*` adjuntan ambos zips.
+tags `v*` adjuntan ambos zips. La validación de PRs corre en
+`windows-ci.yml` (misma matriz, `contents: read`, sin artefactos).
 
 ### macOS
 

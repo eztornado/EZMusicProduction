@@ -10,13 +10,12 @@ on:
       - main
     tags:
       - "v*"
-  pull_request:
   workflow_dispatch:
 
-# Artefactos de Windows en cada push a main (issue #1); en pull_request
-# la misma matriz valida el PR antes del merge. Un push nuevo cancela la
-# build anterior de la misma rama; en tags no se cancela nada (el release
-# debe completarse).
+# Artefactos de Windows en cada push a main (issue #1). La validacion de
+# pull requests vive en windows-ci.yml (solo lectura, sin artefactos).
+# Un push nuevo cancela la build anterior de la misma rama; en tags no se
+# cancela nada (el release debe completarse).
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -294,6 +293,14 @@ jobs:
           # entre x64 y ARM64.
           path: build/_deps
           key: fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'engine/CMakeLists.txt') }}
+
+      - name: Reset de arboles de build cacheados
+        shell: bash
+        run: rm -rf build/_deps/*-build
+        # Los *-build (p. ej. fluidsynth-build) llevan CMakeCache.txt y
+        # .vcxproj con rutas absolutas y toolchain de otro run; regenerarlos
+        # evita configuraciones envenenadas. Los clones (*-src) y los stamps
+        # de poblado (*-subbuild) se conservan: el re-clone es lo caro.
 
       - name: Build engine
         shell: bash

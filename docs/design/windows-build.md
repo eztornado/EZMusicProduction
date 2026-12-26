@@ -84,11 +84,17 @@ otro cambio deliberado.
 - Trigger: push a `main` + tags `v*` + dispatch. En push a `main` solo corre
   la matriz Windows (macOS/Linux quedan para tags) y sube artefactos
   `EZMusicProduction-windows-{x64,arm64}`; en tags además publica el release.
+- La validación de PRs vive en `windows-ci.yml`: la misma matriz con
+  `permissions: contents: read`, sin artefactos y sin pasos de release (un
+  run de `pull_request` no necesita escritura).
 - `concurrency` cancela la build previa de la misma rama (los tags nunca se
   cancelan).
 - Cache de `build/_deps` (JUCE + FluidSynth) con clave por OS/arquitectura y
   hash de los CMakeLists: FetchContent pesa y el rebuild completo de JUCE
-  domina el tiempo del job.
+  domina el tiempo del job. Tras restaurar se eliminan los árboles
+  `*-build` (su `CMakeCache.txt`/`.vcxproj` guardan rutas absolutas y el
+  toolchain de otro run): los clones `*-src` y los stamps `*-subbuild` se
+  conservan, que es lo caro de reconstruir.
 - Empaquetado por búsqueda del exe: la ruta de salida de flutter depende del
   host (`build/windows/x64` en Intel/AMD, `build/windows/arm64` en ARM).
 

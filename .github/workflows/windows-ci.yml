@@ -1,0 +1,83 @@
+# CI de Windows para pull requests: solo lectura, sin artefactos.
+# La validacion de un PR no necesita permisos de escritura ni publicar
+# artefactos (finding de Kody: contents:write en pull_request era innecesario);
+# el empaquetado y los artefactos viven en release.yml (push a main y tags).
+
+name: Windows CI (PR)
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2022
+            vs-arch: x64
+            flutter-target: ""
+          - arch: arm64
+            runner: windows-11-arm
+            vs-arch: ARM64
+            flutter-target: "--target-platform windows-arm64"
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download Flutter SDK
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> $GITHUB_PATH
+
+      - name: Cache FetchContent (JUCE + FluidSynth)
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'engine/CMakeLists.txt') }}
+
+      - name: Reset de arboles de build cacheados
+        shell: bash
+        run: rm -rf build/_deps/*-build
+
+      - name: Build engine
+        shell: bash
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A "${{ matrix.vs-arch }}" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCADENCE_SF3=OFF
+          cmake --build build --config Release --target cadence_engine_shared -j "$(nproc)"
+
+      - name: Build Flutter app
+        shell: bash
+        run: |
+          cd ui
+          flutter pub get
+          PUB_CACHE_DIR="${LOCALAPPDATA}/Pub/Cache"
+          FLUTTER_WINDOW_CC=$(find "$PUB_CACHE_DIR" -path "*/desktop_multi_window*/windows/flutter_window.cc" 2>/dev/null | head -1)
+          if [ -n "$FLUTTER_WINDOW_CC" ]; then
+            sed -i 's/project\.set_ui_thread_policy(/\/\/ project.set_ui_thread_policy(/' "$FLUTTER_WINDOW_CC"
+          fi
+          flutter build windows --release ${{ matrix.flutter-target }}
+
+      - name: Verify bundle (exe + DLL juntos)
+        shell: bash
+        run: |
+          EXE=$(find ui/build/windows -name "cadence_ui.exe" -path "*Release*" | head -1)
+          test -n "$EXE" || { echo "cadence_ui.exe no encontrado"; exit 1; }
+          BUNDLE="$(dirname "$EXE")"
+          cp "build/engine/Release/cadence_engine.dll" "$BUNDLE/"
+          test -f "$BUNDLE/cadence_engine.dll"
+          echo "OK: $BUNDLE"
