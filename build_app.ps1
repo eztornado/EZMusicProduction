@@ -79,13 +79,11 @@ try {
     Write-Output "version: $VERSION"
 
     flutter pub get
-    if ($Arch -eq 'x64') {
-        flutter build windows --release
-    } else {
-        # Solo en un host ARM64: MSVC/Flutter no compilan Windows ARM64
-        # desde x64.
-        flutter build windows --release --target-platform windows-arm64
-    }
+    # La UI compila para el host: en un host ARM64 el target es
+    # windows-arm64 implicito. No pasar --target-platform: Flutter >= 3.50
+    # ya no la acepta para Windows (exit 64) y el script exige un host de
+    # la misma arquitectura que -Arch (MSVC no cruza x64<->ARM64).
+    flutter build windows --release
 } finally {
     Pop-Location
 }
