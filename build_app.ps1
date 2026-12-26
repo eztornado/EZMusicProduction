@@ -19,6 +19,19 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
+# Validacion temprana del host: MSVC/Flutter no cruzan x64<->ARM64 (la UI
+# compila para el host y el engine va con -Arch). Sin esta comprobacion,
+# un host que no coincide produce un bundle mixto que solo falla al abrir
+# el engine, no en el build.
+$hostArch = switch ($env:PROCESSOR_ARCHITECTURE) {
+    'AMD64' { 'x64' }
+    'ARM64' { 'arm64' }
+    default { "$env:PROCESSOR_ARCHITECTURE".ToLower() }
+}
+if ($hostArch -ne $Arch) {
+    throw "La arquitectura del host ($hostArch) no coincide con -Arch ($Arch): ejecuta el script en un host $Arch."
+}
+
 $VSArch = if ($Arch -eq 'x64') { 'x64' } else { 'ARM64' }
 $BUILD_DIR = "build-windows-$Arch"
 
