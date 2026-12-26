@@ -59,10 +59,15 @@ para reproducción/generación.
 
 - Runners: `windows-11-arm` (hosted, gratis para repos públicos). El runner
   ES la arquitectura objetivo: MSVC no cruza x64→ARM64.
-- Engine: `-A ARM64` con generador VS 2022. JUCE 8.0.9 y FluidSynth 2.6.1
-  compilan en MSVC ARM64 (sin asm inline).
+- La imagen `windows-11-arm` **no trae VS 2022**: solo VS 2026 (v18). El
+  engine usa el generador `Visual Studio 18 2026` allí, y la UI un Flutter
+  que reconozca ese generador (el mapeo VS 18 llegó a flutter_tools en la
+  serie 3.50; se fija **3.50.4** para el leg ARM64). En x64 se mantienen
+  VS 2022 + Flutter 3.29.3, el toolchain probado del repo.
+- Engine: `-A ARM64` con el generador del runner. JUCE 8.0.9 y FluidSynth
+  2.6.1 compilan en MSVC ARM64 (sin asm inline).
 - Flutter: `flutter build windows --release --target-platform
-  windows-arm64` en host ARM64 (3.29.3 soporta `windows-arm64`).
+  windows-arm64` en host ARM64.
 - `desktop_multi_window` 0.3.1: implementación Windows compilada desde
   fuente (el job ya parchea su incompatibilidad con Flutter 3.29,
   `set_ui_thread_policy`); no hay binarios precompilados x86 que rompan
@@ -70,12 +75,13 @@ para reproducción/generación.
 - Hosting VST3 en ARM64 solo ve plugins nativos ARM64 (ecosistema escaso):
   límite aceptado en el issue.
 
-### x64 en `windows-2022` (no `windows-latest`)
+### x64 en `windows-2022` + Flutter 3.29.3 (no `windows-latest`)
 
 `windows-latest` apunta a la imagen con VS 2026, donde el generador
 "Visual Studio 17 2022" y el toolchain de Flutter 3.29 no están verificados.
-Se fija `windows-2022` (VS 2022) para reproducibilidad; migrar a VS 2026 es
-otro cambio deliberado.
+Se fija `windows-2022` (VS 2022) y la misma Flutter del macOS/Linux local
+(3.29.3) para reproducibilidad; migrar a VS 2026 en x64 es otro cambio
+deliberado.
 
 ## CI
 

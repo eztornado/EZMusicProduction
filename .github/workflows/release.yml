@@ -252,10 +252,17 @@ jobs:
             # el generador "Visual Studio 17 2022" y el toolchain de Flutter
             # 3.29 estan verificados contra VS 2022; el pin evita sorpresas.
             vs-arch: x64
+            vs-generator: "Visual Studio 17 2022"
+            flutter-version: "3.29.3"
             flutter-target: ""
           - arch: arm64
             runner: windows-11-arm
+            # La imagen windows-11-arm NO trae VS 2022 (solo VS 2026, v18):
+            # hay que usar su generador y un Flutter que lo reconozca
+            # (3.29 no mapea VS 18; el primer estable que lo hace es 3.50).
             vs-arch: ARM64
+            vs-generator: "Visual Studio 18 2026"
+            flutter-version: "3.50.4"
             flutter-target: "--target-platform windows-arm64"
     runs-on: ${{ matrix.runner }}
     steps:
@@ -265,7 +272,7 @@ jobs:
       - name: Download Flutter SDK
         shell: bash
         run: |
-          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$HOME/flutter"
+          git clone --depth 1 --branch ${{ matrix.flutter-version }} https://github.com/flutter/flutter.git "$HOME/flutter"
           echo "$HOME/flutter/bin" >> $GITHUB_PATH
 
       - name: Generate app version
@@ -309,7 +316,7 @@ jobs:
           # autocontenido, una sola cadence_engine.dll (patron del
           # universal de macOS, issue #1). CADENCE_SF3=OFF: SF2 only,
           # sin libsndfile.
-          cmake -S . -B build -G "Visual Studio 17 2022" -A "${{ matrix.vs-arch }}" \
+          cmake -S . -B build -G "${{ matrix.vs-generator }}" -A "${{ matrix.vs-arch }}" \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_SHARED_LIBS=OFF \
             -DCADENCE_SF3=OFF
